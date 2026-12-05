@@ -243,6 +243,55 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
         }
     }
 
+    class ImportResult(val created: Int, val updated: Int, val skipped: Int, val alreadyDone: Boolean = false)
+
+    /**
+     * Impor barang dan stok awal dalam satu transaksi. Stok awal hanya untuk barang baru dan dicatat sebagai
+     * pergerakan "STOK AWAL" dengan modal per satuan sebagai modal rata-rata awal. Idempoten per requestId.
+     */
+    suspend fun importProducts(
+        rows: List<ImportRow>, mode: ExistingMode, fileName: String, errorRows: Int, requestId: String, pin: String,
+        operator: Staff, onProgress: (Int) -> Unit = {},
+    ): ImportResult {
+        require(rows.isNotEmpty()) { "Tidak ada baris valid untuk diimpor." }
+        require(rows.size <= IMPORT_MAX_ROWS) { "Lebih dari $IMPORT_MAX_ROWS baris." }
+        authenticate(pin)
+        return database.withTransaction {
+            if (dao.hasAudit(requestId)) return@withTransaction ImportResult(0, 0, 0, alreadyDone = true)
+            val plan = planImport(rows, dao.allProducts())
+            require(plan.errors.isEmpty()) {
+                "Data barang berubah sejak pratinjau (baris ${plan.errors.first().line}: ${plan.errors.first().reason}). Buka berkas lagi."
+            }
+            val time = System.currentTimeMillis()
+            val products = plan.create.map { row ->
+                Product(newId(), row.name, row.category, row.unit.name, row.price, row.cost, row.minimum, row.barcode, null, null) to row
+            }
+            var done = 0
+            for (chunk in products.chunked(500)) {
+                dao.insertProducts(chunk.map { it.first })
+                dao.insertMovements(chunk.filter { it.second.stock > 0 }.map { (product, row) ->
+                    StockMovement(newId(), product.id, row.stock, "STOK AWAL", requestId, operator.id, time)
+                })
+                done += chunk.size
+                onProgress(done)
+            }
+            var updated = 0
+            val audits = ArrayList<AuditEvent>()
+            if (mode == ExistingMode.UPDATE) for ((row, old) in plan.update) {
+                if (old.price == row.price && old.minimum == row.minimum) continue
+                dao.updateProduct(old.copy(price = row.price, minimum = row.minimum))
+                updated++
+                audits.add(AuditEvent(newId(), operator.id, operator.name, old.id,
+                    "Impor memperbarui ${old.name}: harga jual ${moneyLabel(old.price)} → ${moneyLabel(row.price)}, stok minimum ${quantityLabel(old.minimum)} → ${quantityLabel(row.minimum)}", time))
+            }
+            val skipped = plan.update.size - updated
+            audits.add(AuditEvent(newId(), operator.id, operator.name, requestId,
+                "Impor barang dari $fileName: ${products.size} baru, $updated diperbarui, $skipped dilewati, $errorRows baris error dilewati", time))
+            dao.insertAudits(audits)
+            ImportResult(products.size, updated, skipped)
+        }
+    }
+
     suspend fun adjustStock(counts: Map<String, CountedStock>, reason: StockAdjustment, note: String, pin: String, requestId: String, operator: Staff) {
         require(counts.isNotEmpty()) { "Isi jumlah fisik minimal satu barang." }
         require(reason != StockAdjustment.OTHER || note.isNotBlank()) { "Isi keterangan koreksi." }

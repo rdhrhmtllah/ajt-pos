@@ -68,6 +68,7 @@ internal fun Inventory(model: StoreViewModel) {
     var correcting by rememberSaveable { mutableStateOf<String?>(null) }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     var takingStock by rememberSaveable { mutableStateOf(false) }
+    var importing by rememberSaveable { mutableStateOf(false) }
     val low = products.count { it.isLow }
     val out = products.count { it.available <= 0 }
     val matches = findProducts(products, search).filter {
@@ -91,6 +92,8 @@ internal fun Inventory(model: StoreViewModel) {
                     Icon(Icons.Default.Add, null, Modifier.padding(end = Space.xs)); Text("Barang", maxLines = 1)
                 }
             }
+            androidx.compose.material3.TextButton(onClick = { model.clearError(); model.clearImport(); importing = true },
+                modifier = Modifier.heightIn(min = Space.tap)) { Text("Impor barang dari CSV") }
         }
         if (model.ownerMode && products.isNotEmpty()) {
             val value = runCatching { products.fold(0L) { sum, p -> Math.addExact(sum, lineTotal(p.stock.coerceAtLeast(0), p.averageCost)) } }.getOrNull()
@@ -147,6 +150,7 @@ internal fun Inventory(model: StoreViewModel) {
             correct = { detail = null; correcting = item.id })
     }
     if (takingStock) StocktakeDialog(model, products) { takingStock = false }
+    if (importing) ImportDialog(model) { importing = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

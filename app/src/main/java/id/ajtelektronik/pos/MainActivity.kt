@@ -296,6 +296,64 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun dayTotals(from: Long, to: Long) = store.dayTotals(from, to)
     fun dayLines(from: Long, to: Long) = store.dayLines(from, to)
     fun serviceIncome(from: Long, to: Long) = store.serviceIncome(from, to)
+    class ImportPreview(val fileName: String, val parsed: ParsedImport, val plan: ImportPlan)
+    var importPreview by mutableStateOf<ImportPreview?>(null)
+        private set
+    var importProgress by mutableStateOf(0)
+        private set
+    fun clearImport() { importPreview = null; importProgress = 0 }
+
+    private fun displayName(uri: android.net.Uri): String {
+        val resolver = getApplication<Application>().contentResolver
+        return runCatching {
+            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        }.getOrNull() ?: "berkas.csv"
+    }
+
+    fun loadImport(uri: android.net.Uri) = runAction {
+        val resolver = getApplication<Application>().contentResolver
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val bytes = requireNotNull(resolver.openInputStream(uri)) { "Berkas tidak bisa dibuka." }.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    require(out.size() <= IMPORT_MAX_BYTES) { "Berkas lebih dari 2 MB. Pecah menjadi beberapa berkas." }
+                }
+                out.toByteArray()
+            }
+            val parsed = parseProductCsv(bytes)
+            ImportPreview(displayName(uri), parsed, planImport(parsed.rows, database.dao().allProducts()))
+        }
+        importProgress = 0
+        importPreview = loaded
+    }
+
+    fun writeTemplate(uri: android.net.Uri) = runAction {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            requireNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "wt")).use {
+                it.write(TEMPLATE_CSV.toByteArray(Charsets.UTF_8))
+            }
+        }
+        notice = "Templat CSV tersimpan"
+    }
+
+    fun runImport(mode: ExistingMode, requestId: String, pin: String, done: () -> Unit) = runAction {
+        val preview = requireNotNull(importPreview) { "Pilih berkas dahulu." }
+        require(operatorName != null) { "Masuk terlebih dahulu." }
+        val all = preview.plan.create + preview.plan.update.map { it.first }
+        val result = store.importProducts(all, mode, preview.fileName, preview.parsed.errors.size + preview.plan.errors.size,
+            requestId, pin, staff()) { importProgress = it }
+        notice = if (result.alreadyDone) "Impor ini sudah pernah dijalankan"
+            else "Impor selesai: ${result.created} barang baru, ${result.updated} diperbarui"
+        importPreview = null
+        done()
+    }
+
     fun lastReceipt(id: String) = database.dao().lastReceipt(id)
     fun movements(id: String) = database.dao().movements(id)
     fun reverseReceipt(id: String, reason: String, pin: String, done: () -> Unit) = runAction {

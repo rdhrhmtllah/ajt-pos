@@ -198,6 +198,11 @@ interface StoreDao {
     suspend fun markVoid(id: String, at: Long, reason: String, by: String): Int
     @Update suspend fun updateOperator(operator: Operator)
     @Insert suspend fun insertOperator(operator: Operator)
+    @Query("SELECT * FROM Product")
+    suspend fun allProducts(): List<Product>
+    @Insert suspend fun insertProducts(products: List<Product>)
+    @Insert suspend fun insertMovements(movements: List<StockMovement>)
+    @Insert suspend fun insertAudits(events: List<AuditEvent>)
     @Insert suspend fun insertProduct(product: Product)
     @Update suspend fun updateProduct(product: Product)
     @Query("UPDATE Product SET averageCost = :averageCost WHERE id = :id")

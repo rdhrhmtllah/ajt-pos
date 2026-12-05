@@ -276,6 +276,63 @@ class OperationsTest {
         } finally { copy.close() }
     }
 
+    private val csvHeader = "nama;kategori;satuan;harga jual;modal;stok awal;stok minimum;barcode\n"
+    private fun importRows(vararg lines: String) = parseProductCsv((csvHeader + lines.joinToString("\n")).toByteArray()).rows
+
+    @Test fun csvImportCreatesProductsWithOpeningStockAndAuditAndIsIdempotent() = runBlocking {
+        val rows = importRows("Kabel impor;Kabel;m;8.000;5.500;100,5;20;", "Lampu impor;Lampu;pcs;32000;24000;24;5;8999")
+        rejected { store.importProducts(rows, ExistingMode.SKIP, "a.csv", 0, "imp-1", "", staff) }
+        rejected { store.importProducts(rows, ExistingMode.SKIP, "a.csv", 0, "imp-1", "111111", staff) }
+        val first = store.importProducts(rows, ExistingMode.SKIP, "a.csv", 2, "imp-1", pin, staff)
+        assertEquals(2, first.created)
+        val again = store.importProducts(rows, ExistingMode.SKIP, "a.csv", 2, "imp-1", pin, staff)
+        assertTrue(again.alreadyDone)
+        val kabel = db.dao().allProducts().single { it.name == "Kabel impor" }
+        val item = db.dao().item(kabel.id)!!
+        assertEquals(10_050L, item.stock)
+        assertEquals(5_500L, item.averageCost)
+        assertEquals(2, db.dao().allProducts().count { it.name.endsWith("impor") })
+        assertEquals("STOK AWAL", db.dao().lastMovement(kabel.id)!!.kind)
+        assertTrue(store.audit.first().any { "Impor barang dari a.csv: 2 baru" in it.description && "2 baris error" in it.description })
+        assertEquals("8999", db.dao().allProducts().single { it.name == "Lampu impor" }.barcode)
+    }
+
+    @Test fun csvImportRollsBackEveryRowWhenOneInsertFails() = runBlocking {
+        val before = db.dao().allProducts().size
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER fail_import BEFORE INSERT ON StockMovement WHEN NEW.quantityDelta=777 BEGIN SELECT RAISE(ABORT,'uji rollback'); END")
+        val rows = importRows("Satu;K;pcs;1;1;5;0;", "Dua;K;m;1;1;7,77;0;", "Tiga;K;pcs;1;1;5;0;")
+        try { store.importProducts(rows, ExistingMode.SKIP, "b.csv", 0, "imp-2", pin, staff); fail() } catch (_: android.database.sqlite.SQLiteException) {}
+        sql.execSQL("DROP TRIGGER fail_import")
+        assertEquals(before, db.dao().allProducts().size)
+        assertTrue(store.audit.first().none { "Impor barang" in it.description })
+        assertFalse(db.dao().hasAudit("imp-2"))
+        assertEquals(3, store.importProducts(rows, ExistingMode.SKIP, "b.csv", 0, "imp-2", pin, staff).created)
+    }
+
+    @Test fun csvImportExistingProductsAreSkippedOrUpdatedWithoutTouchingStock() = runBlocking {
+        val rows = importRows("part UJI;Lain;pcs;250;1;999;7;", "Baru saja;K;pcs;5;5;3;0;")
+        val skipped = store.importProducts(rows, ExistingMode.SKIP, "c.csv", 0, "imp-3", pin, staff)
+        assertEquals(1, skipped.created); assertEquals(0, skipped.updated); assertEquals(1, skipped.skipped)
+        assertEquals(100L, db.dao().item(product.id)!!.price)
+        val rows2 = importRows("part UJI;Lain;pcs;250;1;999;7;", "Baru dua;K;pcs;5;5;3;0;")
+        val updated = store.importProducts(rows2, ExistingMode.UPDATE, "d.csv", 0, "imp-4", pin, staff)
+        assertEquals(1, updated.updated)
+        val item = db.dao().item(product.id)!!
+        assertEquals(250L, item.price)
+        assertEquals(700L, item.minimum)
+        assertEquals(10L, item.averageCost)
+        assertEquals(1000L, item.stock)
+        assertTrue(store.audit.first().any { "Impor memperbarui Part uji" in it.description })
+    }
+
+    @Test fun csvImportRejectsRowsThatConflictWithDataChangedSincePreview() = runBlocking {
+        val rows = importRows("Barcode baru;K;pcs;1;1;1;0;ZZZ")
+        store.saveProduct(null, ProductDraft("Penghalang", "K", UnitOfSale.PCS, "1", "1", barcode = "zzz"), pin, staff)
+        rejected { store.importProducts(rows, ExistingMode.SKIP, "e.csv", 0, "imp-5", pin, staff) }
+        assertEquals(null, db.dao().allProducts().firstOrNull { it.name == "Barcode baru" })
+    }
+
     @Test fun stocktakePreservesSalesAfterCounting() = runBlocking {
         val counted = mapOf(product.id to CountedStock("9", product.stock))
         store.checkout(listOf(CartLine(product, 200)), 0, "", 200, "", "t", staff)
