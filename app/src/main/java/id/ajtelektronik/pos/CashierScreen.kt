@@ -349,12 +349,13 @@ private fun QuantitySheet(item: StockItem, current: Long, close: () -> Unit, set
                 Column(Modifier.fillMaxWidth().padding(Space.lg), horizontalAlignment = Alignment.End) {
                     Text("${text.ifEmpty { "0" }} ${item.unitOfSale.label}", style = MaterialTheme.typography.displaySmall, maxLines = 1)
                     Text(when {
+                        text.isEmpty() -> "Masukkan jumlah"
                         amount == null -> "Periksa angka"
                         !within -> "Melebihi stok tersedia"
                         total != null -> "Total ${moneyLabel(total)}"
                         else -> " "
                     }, style = MaterialTheme.typography.bodyMedium,
-                        color = if (amount == null || !within) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = if (text.isNotEmpty() && (amount == null || !within)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
