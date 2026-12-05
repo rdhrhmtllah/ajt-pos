@@ -78,6 +78,21 @@ internal object AjtIcons {
             moveTo(12f, 12f); lineTo(12f, 21f)
         }
     }
+    val File: ImageVector by lazy {
+        outline("Berkas") {
+            moveTo(6f, 3f); lineTo(14f, 3f); lineTo(19f, 8f); lineTo(19f, 21f); lineTo(6f, 21f); close()
+            moveTo(14f, 3f); lineTo(14f, 8f); lineTo(19f, 8f)
+            moveTo(9f, 13f); lineTo(16f, 13f)
+            moveTo(9f, 17f); lineTo(16f, 17f)
+        }
+    }
+    val Download: ImageVector by lazy {
+        outline("Unduh") {
+            moveTo(12f, 4f); lineTo(12f, 15f)
+            moveTo(7f, 10.5f); lineTo(12f, 15.5f); lineTo(17f, 10.5f)
+            moveTo(5f, 20f); lineTo(19f, 20f)
+        }
+    }
     val Report: ImageVector by lazy {
         outline("Laporan") {
             moveTo(6f, 20f); lineTo(6f, 12f)

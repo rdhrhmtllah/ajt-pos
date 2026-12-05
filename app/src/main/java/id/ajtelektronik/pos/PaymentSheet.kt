@@ -283,7 +283,7 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit, onVoid: (() 
 }
 
 @Composable
-private fun PaymentSuccessMark() {
+internal fun PaymentSuccessMark() {
     val scale = remember { Animatable(0.72f) }
     val ripple = remember { Animatable(0f) }
     LaunchedEffect(Unit) {

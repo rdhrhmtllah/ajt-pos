@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -97,6 +98,7 @@ fun StoreApp(model: StoreViewModel) {
     val count by model.operatorCount.collectAsStateWithLifecycle()
     val operator = model.operatorName
     var page by rememberSaveable { mutableStateOf(Page.CASHIER) }
+    var importing by rememberSaveable { mutableStateOf(false) }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     fun navigate(destination: Page) {
         model.clearError()
@@ -182,7 +184,7 @@ fun StoreApp(model: StoreViewModel) {
                             else -> when (page) {
                                 Page.CASHIER -> CashierScreen(model, openInventory = { navigate(Page.STOCK) })
                                 Page.REPAIRS -> RepairScreen(model)
-                                Page.STOCK -> CenteredContent(840.dp) { Inventory(model) }
+                                Page.STOCK -> CenteredContent(840.dp) { Inventory(model, openImport = { importing = true }) }
                                 Page.REPORTS -> CenteredContent(840.dp) { ReportsScreen(model, { navigate(Page.REPAIRS) }, { navigate(Page.STOCK) }) }
                                 Page.SETTINGS -> CenteredContent(640.dp) { SettingsScreen(model) }
                             }
@@ -191,6 +193,7 @@ fun StoreApp(model: StoreViewModel) {
                 }
             }
         }
+        if (importing && operator != null) ImportFlow(model) { importing = false }
     }
     model.receipt?.takeUnless { it.justPaid }?.let { receipt ->
         ReceiptHistorySheet(model, receipt, close = model::closeReceipt)
@@ -248,10 +251,16 @@ private fun SignIn(model: StoreViewModel, setup: Boolean) {
 
 internal val StockItem.isLow: Boolean get() = available <= 0 || (minimum > 0 && available <= minimum)
 
+/** Bentuk formulir: dialog kecil untuk konfirmasi singkat, bottom sheet untuk form sedang, layar penuh untuk form panjang. */
+internal enum class FormKind { Dialog, Sheet, Screen }
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun FormDialog(
     model: StoreViewModel, title: String, action: String, close: () -> Unit, submit: () -> Unit,
     enabled: Boolean = true,
+    kind: FormKind = FormKind.Dialog,
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dismiss = { model.clearError(); close() }
@@ -259,22 +268,91 @@ internal fun FormDialog(
         model.formOpened()
         onDispose { model.formClosed() }
     }
-    AlertDialog(
-        onDismissRequest = { if (!model.busy) dismiss() },
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Column(
-                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(Space.sm),
-                    content = content,
-                )
-                ErrorText(model.error)
+    val onDismiss = { if (!model.busy) dismiss() }
+    val body: @Composable ColumnScope.() -> Unit = {
+        FormBody(scrollable, content)
+        ErrorText(model.error)
+    }
+    val actions: @Composable () -> Unit = { FormActions(model, action, dismiss, submit, enabled, stacked = kind == FormKind.Dialog) }
+    when (kind) {
+        FormKind.Dialog -> androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.padding(Space.lg).widthIn(max = 440.dp).fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
+                Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(Space.sm), content = body)
+                    actions()
+                }
             }
-        },
-        confirmButton = { Button(onClick = submit, enabled = enabled && !model.busy) { Text(if (model.busy) "Menyimpan…" else action) } },
-        dismissButton = { TextButton(onClick = dismiss, enabled = !model.busy) { Text("Batal") } },
-    )
+        }
+        FormKind.Sheet -> androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 720.dp).padding(horizontal = Space.lg).padding(bottom = Space.lg),
+                verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(Space.sm), content = body)
+                actions()
+            }
+        }
+        FormKind.Screen -> androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.IconButton(onClick = onDismiss, enabled = !model.busy, modifier = Modifier.size(Space.tap)) {
+                                Icon(androidx.compose.material.icons.Icons.Default.Close, contentDescription = "Tutup")
+                            }
+                            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = Space.xs))
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(horizontal = Space.lg).padding(top = Space.md),
+                            verticalArrangement = Arrangement.spacedBy(Space.sm), content = body)
+                    }
+                    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp, shadowElevation = 6.dp) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.md), contentAlignment = Alignment.Center) {
+                            Box(Modifier.widthIn(max = 640.dp)) { actions() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Isi formulir: bergulir sendiri, atau memberi ruang penuh ke isi yang punya daftar bergulir (mis. opname). */
+@Composable
+private fun ColumnScope.FormBody(scrollable: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    if (scrollable) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = Space.sm),
+        verticalArrangement = Arrangement.spacedBy(Space.sm), content = content)
+    else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm), content = content)
+}
+
+/** Tombol aksi utama selalu satu baris: ditumpuk (utama di atas) pada dialog dan font besar, berdampingan pada layar lebar. */
+@Composable
+private fun FormActions(model: StoreViewModel, action: String, dismiss: () -> Unit, submit: () -> Unit, enabled: Boolean, stacked: Boolean) {
+    val stack = stacked || LocalDensity.current.fontScale > 1.15f
+    val primary: @Composable (Modifier) -> Unit = { m ->
+        Button(onClick = submit, enabled = enabled && !model.busy, modifier = m.heightIn(min = Space.primaryTap)) {
+            if (model.busy) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                Text("Menyimpan…", Modifier.padding(start = Space.sm), maxLines = 1)
+            } else Text(action, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+    val cancel: @Composable (Modifier) -> Unit = { m ->
+        TextButton(onClick = dismiss, enabled = !model.busy, modifier = m.heightIn(min = Space.tap)) { Text("Batal", maxLines = 1) }
+    }
+    if (stack) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        primary(Modifier.fillMaxWidth()); cancel(Modifier.fillMaxWidth())
+    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+        cancel(Modifier); primary(Modifier.weight(1f))
+    }
 }
 
 @Composable

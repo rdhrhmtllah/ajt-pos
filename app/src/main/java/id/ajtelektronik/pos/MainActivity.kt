@@ -301,7 +301,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var importProgress by mutableStateOf(0)
         private set
-    fun clearImport() { importPreview = null; importProgress = 0 }
+    class ImportOutcome(val fileName: String, val created: Int, val updated: Int, val skipped: Int, val errorRows: Int, val alreadyDone: Boolean)
+    var importOutcome by mutableStateOf<ImportOutcome?>(null)
+        private set
+    fun clearImport() { importPreview = null; importProgress = 0; importOutcome = null }
 
     private fun displayName(uri: android.net.Uri): String {
         val resolver = getApplication<Application>().contentResolver
@@ -342,16 +345,16 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         notice = "Templat CSV tersimpan"
     }
 
-    fun runImport(mode: ExistingMode, requestId: String, pin: String, done: () -> Unit) = runAction {
+    fun runImport(mode: ExistingMode, requestId: String, pin: String) = runAction {
         val preview = requireNotNull(importPreview) { "Pilih berkas dahulu." }
         require(operatorName != null) { "Masuk terlebih dahulu." }
         val all = preview.plan.create + preview.plan.update.map { it.first }
-        val result = store.importProducts(all, mode, preview.fileName, preview.parsed.errors.size + preview.plan.errors.size,
-            requestId, pin, staff()) { importProgress = it }
+        val errorRows = preview.parsed.errors.size + preview.plan.errors.size
+        val result = store.importProducts(all, mode, preview.fileName, errorRows, requestId, pin, staff()) { importProgress = it }
         notice = if (result.alreadyDone) "Impor ini sudah pernah dijalankan"
             else "Impor selesai: ${result.created} barang baru, ${result.updated} diperbarui"
+        importOutcome = ImportOutcome(preview.fileName, result.created, result.updated, result.skipped, errorRows, result.alreadyDone)
         importPreview = null
-        done()
     }
 
     fun lastReceipt(id: String) = database.dao().lastReceipt(id)

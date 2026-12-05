@@ -57,7 +57,7 @@ private fun movementLabel(kind: String) = when (kind) {
 }
 
 @Composable
-internal fun Inventory(model: StoreViewModel) {
+internal fun Inventory(model: StoreViewModel, openImport: () -> Unit) {
     val products by model.products.collectAsStateWithLifecycle()
     val ready by model.inventoryReady.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
@@ -68,7 +68,6 @@ internal fun Inventory(model: StoreViewModel) {
     var correcting by rememberSaveable { mutableStateOf<String?>(null) }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     var takingStock by rememberSaveable { mutableStateOf(false) }
-    var importing by rememberSaveable { mutableStateOf(false) }
     val low = products.count { it.isLow }
     val out = products.count { it.available <= 0 }
     val matches = findProducts(products, search).filter {
@@ -92,7 +91,7 @@ internal fun Inventory(model: StoreViewModel) {
                     Icon(Icons.Default.Add, null, Modifier.padding(end = Space.xs)); Text("Barang", maxLines = 1)
                 }
             }
-            androidx.compose.material3.TextButton(onClick = { model.clearError(); model.clearImport(); importing = true },
+            TextButton(onClick = { model.clearError(); model.clearImport(); openImport() },
                 modifier = Modifier.heightIn(min = Space.tap)) { Text("Impor barang dari CSV") }
         }
         if (model.ownerMode && products.isNotEmpty()) {
@@ -150,7 +149,6 @@ internal fun Inventory(model: StoreViewModel) {
             correct = { detail = null; correcting = item.id })
     }
     if (takingStock) StocktakeDialog(model, products) { takingStock = false }
-    if (importing) ImportDialog(model) { importing = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -251,7 +249,7 @@ private fun ProductDialog(model: StoreViewModel, item: StockItem?, all: List<Sto
     val cost = draft.cost.toLongOrNull()
     FormDialog(model, if (item == null) "Barang baru" else "Ubah barang", "Simpan", close,
         { model.saveProduct(item?.id, draft, pin, close) },
-        enabled = draft.name.isNotBlank() && draft.category.isNotBlank() && validExistingPin(pin)) {
+        enabled = draft.name.isNotBlank() && draft.category.isNotBlank() && validExistingPin(pin), kind = FormKind.Screen) {
         SectionHeader("Identitas")
         Field("Nama barang", draft.name) { draft = draft.copy(name = it) }
         Field("Kategori", draft.category) { draft = draft.copy(category = it) }
@@ -299,15 +297,14 @@ private fun CorrectionDialog(model: StoreViewModel, item: StockItem, close: () -
     var pin by androidx.compose.runtime.remember { mutableStateOf("") }
     FormDialog(model, "Koreksi stok", "Simpan", close,
         { reason?.let { model.adjustStock(mapOf(item.id to CountedStock(count, baseline)), it, note, pin, requestId, close) } },
-        enabled = reason != null && count.isNotBlank() && validExistingPin(pin)) {
+        enabled = reason != null && count.isNotBlank() && validExistingPin(pin), kind = FormKind.Sheet) {
         Text(item.name, style = MaterialTheme.typography.titleMedium)
         CountField(item, count, baseline) { count = it }
         Text("Alasan (wajib dipilih)", style = MaterialTheme.typography.labelLarge)
-        StockAdjustment.entries.filter { it != StockAdjustment.STOCKTAKE }.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                row.forEach { option ->
-                    FilterChip(selected = reason == option, onClick = { reason = option }, label = { Text(option.label) })
-                }
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            StockAdjustment.entries.filter { it != StockAdjustment.STOCKTAKE }.forEach { option ->
+                FilterChip(selected = reason == option, onClick = { reason = option }, label = { Text(option.label) })
             }
         }
         Field(if (reason == StockAdjustment.OTHER) "Keterangan" else "Keterangan (opsional)", note) { note = it }
@@ -326,29 +323,35 @@ private fun StocktakeDialog(model: StoreViewModel, products: List<StockItem>, cl
     }
     FormDialog(model, "Stok opname", if (review) "Simpan opname" else "Tinjau selisih", close, {
         if (review) model.submitOpname(pin, close) else review = true
-    }, enabled = counts.isNotEmpty() && (!review || validExistingPin(pin))) {
+    }, enabled = counts.isNotEmpty() && (!review || validExistingPin(pin)), kind = FormKind.Screen, scrollable = false) {
         if (!review) Field("Saring kategori", category) { category = it }
         Text(if (review) "Periksa selisih sebelum disimpan." else "Isi barang yang dihitung. Kolom kosong dilewati. Draf tersimpan otomatis.",
             style = MaterialTheme.typography.bodyMedium)
-        LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             if (visible.isEmpty()) item { Text("Kategori tidak ditemukan.") }
             items(if (review) products.filter { it.id in counts } else visible, key = { it.id }) { item ->
-                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Text(item.name, style = MaterialTheme.typography.titleSmall)
-                    val entry = counts[item.id]
-                    if (review && entry != null) {
-                        val delta = runCatching { quantity(entry.text, item.unitOfSale, allowZero = true) - entry.baseline }.getOrNull()
-                        Text("Acuan ${quantityLabel(entry.baseline)} · Fisik ${entry.text} ${item.unitOfSale.label}" +
-                            (delta?.let { " · Selisih ${if (it > 0) "+" else ""}${quantityLabel(it)}" } ?: ""))
-                    } else CountField(item, entry?.text.orEmpty(), entry?.baseline ?: item.stock) { model.countStock(item, it) }
+                OutlinedPanel(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        val entry = counts[item.id]
+                        if (review && entry != null) {
+                            val delta = runCatching { quantity(entry.text, item.unitOfSale, allowZero = true) - entry.baseline }.getOrNull()
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Acuan ${quantityLabel(entry.baseline)} → Fisik ${entry.text} ${item.unitOfSale.label}", Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium)
+                                if (delta != null) StatusChip(if (delta == 0L) Tone.Neutral else Tone.Warning,
+                                    (if (delta > 0) "+" else "") + quantityLabel(delta))
+                            }
+                        } else CountField(item, entry?.text.orEmpty(), entry?.baseline ?: item.stock) { model.countStock(item, it) }
+                    }
                 }
             }
         }
-        Text("${counts.size} barang diisi", style = MaterialTheme.typography.labelLarge)
-        if (review) {
-            TextButton(onClick = { review = false }) { Text("Ubah hitungan") }
-            PinField(pin) { pin = it }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("${counts.size} barang diisi", style = MaterialTheme.typography.labelLarge)
+            if (review) TextButton(onClick = { review = false }) { Text("Ubah hitungan") }
         }
+        if (review) PinField(pin) { pin = it }
     }
 }
 
@@ -380,7 +383,7 @@ private fun ReceiveStockDialog(model: StoreViewModel, item: StockItem, close: ()
     FormDialog(model, "Barang masuk", "Simpan", close,
         { model.receiveStock(item, amount, packages, paid, supplier, requestId, confirmed, pin, close) },
         enabled = received != null && total != null && (check == CostCheck.OK || confirmed) &&
-            (check != CostCheck.OWNER || validExistingPin(pin))) {
+            (check != CostCheck.OWNER || validExistingPin(pin)), kind = FormKind.Sheet) {
         Text(item.name, style = MaterialTheme.typography.titleMedium)
         item.purchaseUnit?.let { pack ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {

@@ -128,7 +128,8 @@ class ImportRow(
     val price: Long, val cost: Long, val stock: Long, val minimum: Long, val barcode: String?,
 )
 
-class ImportError(val line: Int, val reason: String)
+/** Galat satu baris. [short] adalah pesan ringkas untuk daftar; [column] dan [value] menunjuk isian yang bermasalah. */
+class ImportError(val line: Int, val reason: String, val short: String = reason, val column: String? = null, val value: String? = null)
 
 class ParsedImport(val rows: List<ImportRow>, val errors: List<ImportError>, val dataRows: Int)
 
@@ -157,39 +158,41 @@ fun parseProductCsv(bytes: ByteArray): ParsedImport {
     val firstByBarcode = HashMap<String, Int>()
     for (record in records.drop(1)) {
         fun cell(key: String) = index[key]?.let { record.cells.getOrNull(it) }.orEmpty().trim()
-        fun fail(reason: String) { errors.add(ImportError(record.line, reason)) }
+        fun fail(reason: String, short: String = reason, column: String? = null, value: String? = null) { errors.add(ImportError(record.line, reason, short, column, value)) }
         if (record.cells.size > header.size && record.cells.drop(header.size).any { it.isNotBlank() }) {
-            fail("Kolom lebih banyak dari judul. Beri tanda kutip bila nama memuat pemisah."); continue
+            fail("Kolom lebih banyak dari judul. Beri tanda kutip bila nama memuat pemisah.", "Kolom lebih banyak dari judul", value = record.cells.drop(header.size).filter { it.isNotBlank() }.joinToString(" ; ")); continue
         }
         val name = cell("name").replace(Regex("\\s+"), " ")
         val category = cell("category").replace(Regex("\\s+"), " ")
-        if (name.isEmpty()) { fail("Nama kosong."); continue }
-        if (name.length > 120) { fail("Nama lebih dari 120 karakter."); continue }
-        if (category.isEmpty()) { fail("Kategori kosong."); continue }
+        if (name.isEmpty()) { fail("Nama kosong.", "Nama kosong", "nama"); continue }
+        if (name.length > 120) { fail("Nama lebih dari 120 karakter.", "Nama lebih dari 120 karakter", "nama", name.take(40) + "…"); continue }
+        if (category.isEmpty()) { fail("Kategori kosong.", "Kategori kosong", "kategori"); continue }
         val unit = when (cell("unit").lowercase()) {
             "pcs", "pc" -> UnitOfSale.PCS
             "m", "meter" -> UnitOfSale.METER
-            else -> { fail("Satuan \"${cell("unit")}\" salah. Isi pcs atau m."); continue }
+            else -> { fail("Satuan \"${cell("unit")}\" salah. Isi pcs atau m.", "Satuan harus pcs atau m", "satuan", cell("unit")); continue }
         }
-        val price = parseRupiahCell(cell("price")) ?: run { fail("Harga jual \"${cell("price")}\" bukan rupiah bulat yang valid (maksimal Rp1.000.000.000)."); null } ?: continue
-        val cost = parseRupiahCell(cell("cost")) ?: run { fail("Modal \"${cell("cost")}\" bukan rupiah bulat yang valid (maksimal Rp1.000.000.000)."); null } ?: continue
+        val price = parseRupiahCell(cell("price")) ?: run { fail("Harga jual \"${cell("price")}\" bukan rupiah bulat yang valid (maksimal Rp1.000.000.000).", "Harga jual bukan rupiah bulat (maks Rp1.000.000.000)", "harga jual", cell("price")); null } ?: continue
+        val cost = parseRupiahCell(cell("cost")) ?: run { fail("Modal \"${cell("cost")}\" bukan rupiah bulat yang valid (maksimal Rp1.000.000.000).", "Modal bukan rupiah bulat (maks Rp1.000.000.000)", "modal", cell("cost")); null } ?: continue
         val stock = parseQuantityCell(cell("stock"), unit) ?: run {
-            fail(if (unit == UnitOfSale.PCS) "Stok awal \"${cell("stock")}\" harus bilangan bulat." else "Stok awal \"${cell("stock")}\" tidak valid. Meter boleh sampai 2 desimal.")
+            fail(if (unit == UnitOfSale.PCS) "Stok awal \"${cell("stock")}\" harus bilangan bulat." else "Stok awal \"${cell("stock")}\" tidak valid. Meter boleh sampai 2 desimal.",
+                if (unit == UnitOfSale.PCS) "Stok awal harus bilangan bulat" else "Stok awal tidak valid (maks 2 desimal)", "stok awal", cell("stock"))
             null
         } ?: continue
         val minimum = parseQuantityCell(cell("minimum"), unit) ?: run {
-            fail(if (unit == UnitOfSale.PCS) "Stok minimum \"${cell("minimum")}\" harus bilangan bulat." else "Stok minimum \"${cell("minimum")}\" tidak valid.")
+            fail(if (unit == UnitOfSale.PCS) "Stok minimum \"${cell("minimum")}\" harus bilangan bulat." else "Stok minimum \"${cell("minimum")}\" tidak valid.",
+                if (unit == UnitOfSale.PCS) "Stok minimum harus bilangan bulat" else "Stok minimum tidak valid (maks 2 desimal)", "stok minimum", cell("minimum"))
             null
         } ?: continue
-        if (stock > MAX_UNITS || minimum > MAX_UNITS) { fail("Jumlah melebihi 100.000."); continue }
+        if (stock > MAX_UNITS || minimum > MAX_UNITS) { fail("Jumlah melebihi 100.000.", "Jumlah melebihi 100.000", if (stock > MAX_UNITS) "stok awal" else "stok minimum", cell(if (stock > MAX_UNITS) "stock" else "minimum")); continue }
         val barcode = cell("barcode").ifEmpty { null }
-        if (barcode != null && barcode.length > 64) { fail("Barcode lebih dari 64 karakter."); continue }
+        if (barcode != null && barcode.length > 64) { fail("Barcode lebih dari 64 karakter.", "Barcode lebih dari 64 karakter", "barcode", barcode.take(40) + "…"); continue }
         val nameKey = name.lowercase()
         val duplicateOf = firstByName[nameKey]
-        if (duplicateOf != null) { fail("Nama sama dengan baris $duplicateOf di berkas ini."); continue }
+        if (duplicateOf != null) { fail("Nama sama dengan baris $duplicateOf di berkas ini.", "Nama sama dengan baris $duplicateOf", "nama", name); continue }
         if (barcode != null) {
             val key = barcode.lowercase()
-            if (key in firstByBarcode) { fail("Barcode sama dengan baris ${firstByBarcode[key]} di berkas ini."); continue }
+            if (key in firstByBarcode) { fail("Barcode sama dengan baris ${firstByBarcode[key]} di berkas ini.", "Barcode sama dengan baris ${firstByBarcode[key]}", "barcode", barcode); continue }
             firstByBarcode[key] = record.line
         }
         firstByName[nameKey] = record.line
@@ -214,9 +217,13 @@ fun planImport(rows: List<ImportRow>, existing: List<Product>): ImportPlan {
         val sameBarcode = row.barcode?.let { byBarcode[it.lowercase()] }
         when {
             sameBarcode != null && sameBarcode.id != sameName?.id ->
-                errors.add(ImportError(row.line, "Barcode sudah dipakai barang lain (${sameBarcode.name})."))
+                errors.add(ImportError(row.line, "Barcode sudah dipakai barang lain (${sameBarcode.name}).", "Barcode dipakai ${sameBarcode.name}", "barcode", row.barcode))
             sameName != null && sameName.unit != row.unit.name ->
-                errors.add(ImportError(row.line, "Satuan berbeda dari barang yang sudah ada (${sameName.unit.lowercase().let { if (it == "pcs") "pcs" else "m" }})."))
+                {
+                val existingUnit = sameName.unit.lowercase().let { if (it == "pcs") "pcs" else "m" }
+                errors.add(ImportError(row.line, "Satuan berbeda dari barang yang sudah ada ($existingUnit).",
+                    "Satuan beda dari barang yang ada ($existingUnit)", "satuan", row.unit.label))
+            }
             sameName != null -> update.add(row to sameName)
             else -> create.add(row)
         }
