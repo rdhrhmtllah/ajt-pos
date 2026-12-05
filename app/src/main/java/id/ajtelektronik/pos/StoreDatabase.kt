@@ -123,8 +123,17 @@ data class AuditEvent(
     val createdAt: Long,
 )
 
+data class DayTotals(val total: Long, val n: Int, val discount: Long)
+
 @Dao
 interface StoreDao {
+    @Query("SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS n, COALESCE(SUM(discount),0) AS discount FROM Sale WHERE createdAt >= :from AND createdAt < :to")
+    fun dayTotals(from: Long, to: Long): Flow<DayTotals>
+    @Query("SELECT l.* FROM SaleLine l JOIN Sale s ON s.id = l.saleId WHERE s.createdAt >= :from AND s.createdAt < :to")
+    fun dayLines(from: Long, to: Long): Flow<List<SaleLine>>
+    @Query("SELECT COALESCE(SUM(price),0) FROM Ticket WHERE stage='COLLECTED' AND cancelled=0 AND pickedAt >= :from AND pickedAt < :to")
+    fun serviceIncome(from: Long, to: Long): Flow<Long>
+
     @Query("SELECT * FROM PinAttempts WHERE id=1")
     suspend fun attempts(): PinAttempts?
     @androidx.room.Upsert suspend fun attempts(value: PinAttempts)
@@ -155,6 +164,9 @@ interface StoreDao {
         WHERE p.id = :id GROUP BY p.id
     """)
     suspend fun item(id: String): StockItem?
+
+    @Query("SELECT COUNT(*) FROM Product WHERE name = :name COLLATE NOCASE AND id != :productId")
+    suspend fun matchingName(name: String, productId: String): Int
 
     @Query("SELECT COUNT(*) FROM Product WHERE barcode = :barcode COLLATE NOCASE AND id != :productId")
     suspend fun matchingBarcode(barcode: String, productId: String): Int

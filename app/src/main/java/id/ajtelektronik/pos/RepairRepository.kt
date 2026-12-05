@@ -13,11 +13,14 @@ sealed interface RepairAction {
     data class Reprice(val amount: String, val reason: String = "") : RepairAction
     data class Ready(val amount: String, val reason: String = "") : RepairAction
     data class Collect(val cash: String) : RepairAction
+    data class Abandon(val reason: String, val consumed: Map<String, String>) : RepairAction
 }
 
 class RepairRepository(private val db: StoreDatabase, private val store: StoreRepository) {
     private val dao = db.repairs()
     fun tickets(query: String, stage: Stage?, limit: Int) = dao.tickets(query.trim(), stage?.name.orEmpty(), limit)
+    val stageCounts = dao.stageCounts()
+    fun oldest(stage: Stage, limit: Int) = dao.oldest(stage.name, limit)
     fun observeTicket(id: String) = dao.observeTicket(id)
     fun parts(id: String) = dao.parts(id)
 
@@ -44,7 +47,8 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
         }
         val observed = requireNotNull(dao.ticket(expected.id)) { "Tiket tidak ditemukan." }
         val needsApproval = quotedPrice != null && quotedPrice != observed.approved
-        if (needsApproval || action is RepairAction.Cancel) store.authenticate(pin)
+        if (action is RepairAction.Abandon) require(action.reason.isNotBlank()) { "Isi alasan penutupan tiket." }
+        if (needsApproval || action is RepairAction.Cancel || action is RepairAction.Abandon) store.authenticate(pin)
         if (needsApproval && observed.approved != null || action is RepairAction.Reprice) {
             val reason = if (action is RepairAction.Ready) action.reason else (action as RepairAction.Reprice).reason
             require(reason.isNotBlank()) { "Isi alasan penetapan harga." }
@@ -113,6 +117,22 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                     }
                     t.copy(stage = Stage.READY.name, price = 0, cancelled = true)
                 }
+                is RepairAction.Abandon -> {
+                    allow(Stage.RECEIVED, Stage.WORKING, Stage.WAITING, Stage.READY)
+                    val parts = dao.partList(t.id)
+                    require(parts.map { it.productId }.toSet() == action.consumed.keys) { "Tentukan pemakaian setiap suku cadang." }
+                    val time = System.currentTimeMillis()
+                    for (part in parts) {
+                        val item = requireNotNull(db.dao().item(part.productId))
+                        val used = quantity(action.consumed.getValue(item.id), item.unitOfSale, allowZero = true)
+                        require(used <= part.quantity && used <= item.stock) { "Jumlah terpakai melebihi reservasi atau stok." }
+                        dao.put(part.copy(consumed = used, unitCost = item.averageCost))
+                        if (used > 0) db.dao().insertMovement(StockMovement(UUID.randomUUID().toString(), item.id,
+                            -used, "SERVIS", t.id, operator.id, time))
+                        log(operator, t.id, "${item.name}: terpakai ${quantityLabel(used)}, kembali layak jual ${quantityLabel(part.quantity - used)} ${item.unitOfSale.label}")
+                    }
+                    t.copy(stage = Stage.COLLECTED.name, price = 0, cancelled = true, cash = 0, pickedAt = time)
+                }
                 is RepairAction.Collect -> {
                     allow(Stage.READY)
                     val cash = rupiah(action.cash)
@@ -137,6 +157,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                     is RepairAction.Approve -> " · disetujui ${moneyLabel(next.approved!!)}"
                     is RepairAction.Cancel -> " · batal servis, gratis"
                     is RepairAction.Ready -> " · harga final ${moneyLabel(next.price!!)}"
+                    is RepairAction.Abandon -> " · ditutup tanpa pengambilan: ${action.reason.trim()}"
                     is RepairAction.Collect -> " · tunai ${moneyLabel(next.cash!!)}, kembali ${moneyLabel(next.cash - next.price!!)}"
                     else -> ""
                 }

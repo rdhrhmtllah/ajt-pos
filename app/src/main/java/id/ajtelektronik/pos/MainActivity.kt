@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -84,6 +85,11 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 } finally { snapshot.delete() }
             }
         }
+        if (restore) notice = "Data dipulihkan. Pilih nama petugas." else {
+            lastBackupAt = System.currentTimeMillis()
+            drafts.edit().putLong("cadangan-terakhir", lastBackupAt).apply()
+            notice = "Cadangan tersimpan"
+        }
         done()
     }
 
@@ -112,6 +118,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     val products = store.inventory.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val sales = store.sales.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val audit = store.audit.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val inventoryReady = store.inventory.map { true }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val salesReady = store.sales.map { true }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val operatorCount = store.operatorCount.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     var operatorName by mutableStateOf<String?>(null)
@@ -211,6 +219,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val drafts = application.getSharedPreferences("draf-operasional", android.content.Context.MODE_PRIVATE)
+    var lastBackupAt by mutableStateOf(drafts.getLong("cadangan-terakhir", 0L))
+        private set
     val counts = androidx.compose.runtime.mutableStateMapOf<String, CountedStock>()
     private var opnameId = ""
     private fun opnameKey() = "opname:" + staff().id
@@ -243,6 +253,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         done()
     }
 
+    fun dayTotals(from: Long, to: Long) = store.dayTotals(from, to)
+    fun dayLines(from: Long, to: Long) = store.dayLines(from, to)
+    fun serviceIncome(from: Long, to: Long) = store.serviceIncome(from, to)
     fun lastReceipt(id: String) = database.dao().lastReceipt(id)
     fun movements(id: String) = database.dao().movements(id)
     fun reverseReceipt(id: String, reason: String, pin: String, done: () -> Unit) = runAction {

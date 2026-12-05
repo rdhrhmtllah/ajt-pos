@@ -30,8 +30,14 @@ data class RepairPart(val ticketId: String, val productId: String, val quantity:
 @Entity
 data class PinAttempts(@PrimaryKey val id: Int = 1, val failures: Int = 0, val retryAfter: Long = 0)
 
+data class StageCount(val stage: String, val n: Int)
+
 @Dao
 interface RepairDao {
+    @Query("SELECT stage, COUNT(*) AS n FROM Ticket GROUP BY stage")
+    fun stageCounts(): Flow<List<StageCount>>
+    @Query("SELECT * FROM Ticket WHERE stage=:stage ORDER BY createdAt, id LIMIT :limit")
+    fun oldest(stage: String, limit: Int): Flow<List<Ticket>>
     @Query("""SELECT * FROM Ticket WHERE (:stage = '' OR stage = :stage)
         AND (instr(lower(id), lower(:query)) > 0 OR instr(lower(customer), lower(:query)) > 0 OR instr(phone, :query) > 0)
         ORDER BY createdAt DESC, id LIMIT :limit""")

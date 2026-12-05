@@ -114,13 +114,14 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                RupiahField("Uang diterima", cash, enabled = !busy, modifier = Modifier.weight(1.4f)) {
-                    cash = it
-                    model.clearError()
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.md), horizontalAlignment = Alignment.End) {
+                    Text("Uang diterima", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Rp " + (if (cash.isEmpty()) "0" else groupedRupiahDigits(cash)), style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 1, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-
             }
+            Numpad("000") { key -> if (!busy) { cash = appendRupiah(cash, key); model.clearError() } }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = MaterialTheme.shapes.medium,
@@ -168,7 +169,7 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
 }
 
 @Composable
-private fun RupiahField(
+internal fun RupiahField(
     label: String, value: String, enabled: Boolean,
     modifier: Modifier = Modifier.fillMaxWidth(), onChange: (String) -> Unit,
 ) {
@@ -187,7 +188,7 @@ private fun RupiahField(
     )
 }
 
-private object RupiahGrouping : VisualTransformation {
+internal object RupiahGrouping : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val grouped = groupedRupiahDigits(text.text)
         val digitEnds = grouped.indices.filter { grouped[it] != '.' }.map { it + 1 }
@@ -230,12 +231,12 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit) {
         }
         LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             item {
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
+                Surface(color = Ajt.colors.success.container, shape = MaterialTheme.shapes.large) {
                     Column(Modifier.fillMaxWidth().padding(Space.md)) {
-                        Text("Kembalian", style = MaterialTheme.typography.bodySmall)
+                        Text("Kembalian", style = MaterialTheme.typography.bodyMedium, color = Ajt.colors.success.onContainer)
                         Text(moneyLabel(sale.cashReceived - sale.total),
-                            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
+                            color = Ajt.colors.success.onContainer)
                     }
                 }
             }
@@ -269,7 +270,7 @@ private fun PaymentSuccessMark() {
         launch { scale.animateTo(1f, tween(320)) }
         launch { ripple.animateTo(1f, tween(520)) }
     }
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = Ajt.colors.success.color
     Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.size(56.dp).graphicsLayer {
             scaleX = 1f + ripple.value * 0.28f

@@ -1,7 +1,10 @@
 package id.ajtelektronik.pos
 
 import androidx.compose.material3.*
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 
 @Composable
 internal fun OwnerGate(model: StoreViewModel, close: () -> Unit) {
@@ -33,9 +36,9 @@ internal fun OwnerSettings(model: StoreViewModel) {
     var opening by remember { mutableStateOf(false) }
     var changing by remember { mutableStateOf(false) }
     if (model.ownerMode) {
-        TextButton(onClick = { changing = true }) { Text("Ganti PIN pemilik") }
-        TextButton(onClick = model::closeOwnerMode) { Text("Tutup mode pemilik") }
-    } else TextButton(onClick = { model.clearError(); opening = true }) { Text("Buka mode pemilik") }
+        OutlinedButton(onClick = { changing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) { Text("Ganti PIN pemilik") }
+        OutlinedButton(onClick = model::closeOwnerMode, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) { Text("Tutup mode pemilik") }
+    } else Button(onClick = { model.clearError(); opening = true }, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) { Text("Buka mode pemilik") }
     if (opening && !model.ownerMode) OwnerGate(model) { opening = false }
     if (opening && model.ownerMode) LaunchedEffect(Unit) { opening = false }
     if (changing) ChangeOwnerPin(model) { changing = false }

@@ -46,6 +46,9 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
     val audit = dao.audit()
     val operatorCount = dao.operatorCount()
     val staffNames = dao.staffNames()
+    fun dayTotals(from: Long, to: Long) = dao.dayTotals(from, to)
+    fun dayLines(from: Long, to: Long) = dao.dayLines(from, to)
+    fun serviceIncome(from: Long, to: Long) = dao.serviceIncome(from, to)
 
     suspend fun createOperator(name: String, pin: String) {
         require(name.isNotBlank()) { "Isi nama pemilik." }
@@ -124,6 +127,7 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
             require(product.barcode == null || dao.matchingBarcode(product.barcode, product.id) == 0) {
                 "Barcode sudah dipakai barang lain."
             }
+            require(dao.matchingName(product.name, product.id) == 0) { "Nama barang sudah dipakai barang lain." }
             val time = System.currentTimeMillis()
             if (productId == null) {
                 dao.insertProduct(product)

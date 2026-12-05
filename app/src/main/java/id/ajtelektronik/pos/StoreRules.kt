@@ -6,6 +6,8 @@ import java.text.NumberFormat
 import java.util.Locale
 
 const val CASH_METHOD = "Tunai"
+const val MAX_RUPIAH = 1_000_000_000L
+const val MAX_UNITS = 10_000_000L
 
 enum class UnitOfSale(val label: String) {
     PCS("pcs"), METER("m")
@@ -19,7 +21,7 @@ fun quantity(text: String, unit: UnitOfSale, allowZero: Boolean = false): Long {
         else "Jumlah meter boleh memakai sampai 2 angka desimal."
     }
     val scaled = value.toBigDecimal().movePointRight(2)
-    require(scaled <= BigDecimal.valueOf(Long.MAX_VALUE)) { "Jumlah terlalu besar." }
+    require(scaled <= BigDecimal.valueOf(MAX_UNITS)) { "Jumlah terlalu besar. Maksimal 100.000." }
     return scaled.longValueExact().also {
         require(allowZero || it > 0) { "Jumlah harus lebih dari nol." }
     }
@@ -31,6 +33,7 @@ fun convertedQuantity(packages: String, saleUnitsPerPackage: Long): Long =
 fun rupiah(text: String): Long {
     val value = text.trim().toLongOrNull()
     require(value != null && value >= 0) { "Masukkan nominal rupiah bulat, tanpa titik atau koma." }
+    require(value <= MAX_RUPIAH) { "Nominal terlalu besar. Maksimal Rp1.000.000.000." }
     return value
 }
 
@@ -54,6 +57,15 @@ fun totalAfterDiscount(subtotal: Long, discount: Long, reason: String): Long {
     return subtotal - discount
 }
 
+/** Laba kotor = total nota setelah potongan dikurangi modal rata-rata saat dijual. */
+fun grossProfit(total: Long, lines: List<SaleLine>): Long =
+    lines.fold(total) { sum, line -> Math.subtractExact(sum, lineTotal(line.quantity, line.averageCost)) }
+
+/** Selisih persen terhadap pembanding; null bila pembanding nol. */
+fun deltaPercent(today: Long, before: Long): Int? =
+    if (before <= 0L) null else BigDecimal.valueOf(today - before).multiply(BigDecimal(100))
+        .divide(BigDecimal.valueOf(before), 0, RoundingMode.HALF_UP).toInt()
+
 fun quantityLabel(units: Long): String =
     BigDecimal.valueOf(units, 2).stripTrailingZeros().toPlainString().replace('.', ',')
 
@@ -76,4 +88,23 @@ fun rupiahInputDigits(input: String): String? {
         else -> return null
     }
     return digits.takeIf { it.isEmpty() || it.toLongOrNull() != null }
+}
+
+/** Papan angka rupiah: tambah digit, "000", atau hapus. Mengabaikan nilai di atas batas. */
+fun appendRupiah(current: String, key: String): String {
+    if (key == "⌫") return current.dropLast(1)
+    if (key.any { it !in '0'..'9' }) return current
+    val next = (current + key).trimStart('0')
+    return if (next.isEmpty()) "" else if (next.toLongOrNull()?.let { it <= MAX_RUPIAH } == true) next else current
+}
+
+/** Papan angka jumlah: koma desimal hanya untuk meter, maksimal 2 desimal. */
+fun appendQuantity(current: String, key: String, decimal: Boolean): String {
+    if (key == "⌫") return current.dropLast(1)
+    if (key == ",") return if (decimal && ',' !in current) (current.ifEmpty { "0" } + ",") else current
+    if (key.length != 1 || key[0] !in '0'..'9') return current
+    val comma = current.indexOf(',')
+    if (comma >= 0) return if (current.length - comma > 2) current else current + key
+    val next = (current + key).trimStart('0')
+    return if (next.length > 6) current else next
 }

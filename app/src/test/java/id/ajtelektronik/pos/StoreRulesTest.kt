@@ -76,6 +76,25 @@ class StoreRulesTest {
         assertEquals(0L, pinWaitMillis(5, deadline, 9, 40000, 0))
     }
 
+    @Test fun domainLimitsRejectAbsurdValuesBeforeTheyReachTheCart() {
+        assertEquals(MAX_RUPIAH, rupiah("1000000000"))
+        assertThrows(IllegalArgumentException::class.java) { rupiah("1000000001") }
+        assertThrows(IllegalArgumentException::class.java) { rupiah("9000000000000000") }
+        assertEquals(MAX_UNITS, quantity("100000", UnitOfSale.METER))
+        assertThrows(IllegalArgumentException::class.java) { quantity("100000,01", UnitOfSale.METER) }
+        assertThrows(IllegalArgumentException::class.java) { quantity("100001", UnitOfSale.PCS) }
+        assertEquals(MAX_RUPIAH * 100_000, lineTotal(MAX_UNITS, MAX_RUPIAH))
+    }
+
+    @Test fun repeatedPinAndSequentialPinsAreRejectedForNewPins() {
+        listOf("111111", "123456", "654321", "12345", "1234567890123").forEach {
+            assertThrows(IllegalArgumentException::class.java) { requireNewPin(it) }
+        }
+        requireNewPin("275368")
+        assertEquals(true, validExistingPin("1234"))
+        assertEquals(false, validExistingPin("12345"))
+    }
+
     @Test
     fun pastedRupiahNeverSilentlyDropsDecimalsOrOverflow() {
         assertEquals("100000", rupiahInputDigits("Rp 100.000"))
@@ -83,5 +102,39 @@ class StoreRulesTest {
         assertNull(rupiahInputDigits("Rp1.000,50"))
         assertNull(rupiahInputDigits("-10000"))
         assertNull(rupiahInputDigits("9223372036854775808"))
+    }
+
+    @Test fun numpadBuildsRupiahAndMeterQuantitiesWithoutInvalidStates() {
+        assertEquals("", appendRupiah("", "0"))
+        assertEquals("1000", appendRupiah("1", "000"))
+        assertEquals("1", appendRupiah("10", "⌫"))
+        assertEquals("1000000000", appendRupiah("1000000", "000"))
+        assertEquals("1000000000", appendRupiah("1000000000", "0"))
+        assertEquals("0,", appendQuantity("", ",", decimal = true))
+        assertEquals("", appendQuantity("", ",", decimal = false))
+        assertEquals("2,5", appendQuantity("2,", "5", true))
+        assertEquals("2,55", appendQuantity("2,5", "5", true))
+        assertEquals("2,55", appendQuantity("2,55", "7", true))
+        assertEquals("2,5", appendQuantity("2,5", ",", true))
+        assertEquals("25", appendQuantity("2", "5", false))
+        assertEquals("999999", appendQuantity("999999", "1", false))
+    }
+
+    @Test fun dashboardMathUsesSnapshotCostAndHandlesNoBaseline() {
+        fun line(qty: Long, cost: Long) = SaleLine("l", "s", "p", "Kabel", qty, "METER", 5_000, cost, 0)
+        assertEquals(7_500L, grossProfit(20_000, listOf(line(250, 3_000), line(100, 5_000))))
+        assertEquals(20_000L, grossProfit(20_000, emptyList()))
+        assertEquals(null, deltaPercent(100, 0))
+        assertEquals(50, deltaPercent(150, 100))
+        assertEquals(-25, deltaPercent(75, 100))
+        assertEquals(0, deltaPercent(100, 100))
+    }
+
+    @Test fun ticketNumbersAreShortUnambiguousAndUnique() {
+        val numbers = (1..500).map { newTicketNumber() }.toSet()
+        assertEquals(500, numbers.size)
+        numbers.forEach {
+            assert(Regex("AJT-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}").matches(it)) { it }
+        }
     }
 }

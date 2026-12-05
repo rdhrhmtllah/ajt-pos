@@ -4,35 +4,35 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 
 @Composable
 fun BackupControl(model: StoreViewModel, restore: Boolean) {
-    val context = LocalContext.current
     var uri by rememberSaveable { mutableStateOf<String?>(null) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri = it?.toString() }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri = it?.toString() }
     val title = if (restore) "Pulihkan cadangan" else "Cadangkan data"
-    TextButton(enabled = !model.busy, onClick = {
+    val launch = {
         model.clearError()
         if (restore) open.launch(arrayOf("*/*")) else save.launch("AJT-${java.time.LocalDate.now()}.ajt")
-    }) { Text(title) }
+    }
+    if (restore) androidx.compose.material3.OutlinedButton(enabled = !model.busy, onClick = launch,
+        modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(min = Space.primaryTap)) { Text(title) }
+    else androidx.compose.material3.Button(enabled = !model.busy, onClick = launch,
+        modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(min = Space.primaryTap)) { Text("Cadangkan sekarang") }
     uri?.let { destination ->
         var password by remember { mutableStateOf("") }
         var confirm by remember { mutableStateOf("") }
         var pin by remember { mutableStateOf("") }
         FormDialog(model, title, title, { uri = null }, {
-            model.backup(Uri.parse(destination), password, pin, restore) {
-                uri = null
-                Toast.makeText(context, if (restore) "Data dipulihkan. Pilih nama petugas." else "Cadangan disimpan.", Toast.LENGTH_LONG).show()
-            }
+            model.backup(Uri.parse(destination), password, pin, restore) { uri = null }
         }, enabled = password.length >= 10 && validExistingPin(pin) && (restore || password == confirm)) {
+            if (restore) InlineBanner("Memulihkan data menggantikan seluruh isi aplikasi ini. Pastikan berkas dan sandi benar.", tone = Tone.Warning)
             Text(if (restore) "Masukkan sandi cadangan dan PIN pemilik yang berlaku saat cadangan dibuat."
                  else "Simpan sandi cadangan terpisah dari berkas. Sandi ini diperlukan untuk mengembalikan inventori, transaksi, tiket, dan PIN.")
             Field("Sandi cadangan (minimal 10 karakter)", password, KeyboardType.Password, PasswordVisualTransformation()) { password = it }

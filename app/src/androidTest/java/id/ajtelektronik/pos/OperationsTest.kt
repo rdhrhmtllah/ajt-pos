@@ -146,6 +146,46 @@ class OperationsTest {
         assertTrue(store.audit.first().any { it.operatorName == staff.name && "Harga final diubah" in it.description })
     }
 
+    @Test fun receiptReversalRestoresStockAndCostOnlyWhenNothingChanged() = runBlocking {
+        val costBefore = db.dao().item(product.id)!!.averageCost
+        store.receiveStock(product.id, "5", false, "5000", "Pemasok salah", staff, "salah")
+        assertTrue(db.dao().item(product.id)!!.averageCost != costBefore)
+        rejected { store.reverseReceipt("salah", "", pin, staff) }
+        rejected { store.reverseReceipt("salah", "Salah ketik", "", staff) }
+        store.reverseReceipt("salah", "Salah ketik", pin, staff)
+        store.reverseReceipt("salah", "Salah ketik", pin, staff)
+        rejected { store.reverseReceipt("salah", "Alasan lain", pin, staff) }
+        val after = db.dao().item(product.id)!!
+        assertEquals(1000L, after.stock)
+        assertEquals(costBefore, after.averageCost)
+        assertTrue(store.audit.first().any { "Membatalkan penerimaan" in it.description })
+        store.receiveStock(product.id, "5", false, "100", "", staff, "lain")
+        store.checkout(listOf(CartLine(db.dao().item(product.id)!!, 100)), 0, "", 100, "", "jual-setelah", staff)
+        rejected { store.reverseReceipt("lain", "Terlambat", pin, staff) }
+    }
+
+    @Test fun repairPartCostIsSnapshottedAtPickupAndAbandonedTicketReleasesStock() = runBlocking {
+        reserve()
+        act(RepairAction.Quote("300"))
+        rejected { repairs.apply(ticket(), RepairAction.Abandon(" ", mapOf(product.id to "1")), pin, staff) }
+        repairs.apply(ticket(), RepairAction.Abandon("Tidak diambil 60 hari", mapOf(product.id to "1")), pin, staff)
+        val closed = ticket()
+        assertEquals(Stage.COLLECTED.name, closed.stage)
+        assertEquals(0L, closed.cash!!)
+        val part = db.repairs().partList("uji").single()
+        assertEquals(100L, part.consumed)
+        assertEquals(10L, part.unitCost)
+        val item = db.dao().item(product.id)!!
+        assertEquals(900L, item.stock)
+        assertEquals(0L, item.reserved)
+        assertTrue(store.audit.first().any { "ditutup tanpa pengambilan" in it.description })
+    }
+
+    @Test fun duplicateProductNamesAndHugePricesAreRejected() = runBlocking {
+        rejected { store.saveProduct(null, ProductDraft("part UJI", "Lain", UnitOfSale.PCS, "100", "10"), pin, staff) }
+        rejected { store.saveProduct(null, ProductDraft("Baru", "Lain", UnitOfSale.PCS, "9000000000000000", "10"), pin, staff) }
+    }
+
     @Test fun stocktakePreservesSalesAfterCounting() = runBlocking {
         val counted = mapOf(product.id to CountedStock("9", product.stock))
         store.checkout(listOf(CartLine(product, 200)), 0, "", 200, "", "t", staff)
