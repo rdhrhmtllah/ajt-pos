@@ -125,7 +125,7 @@ fun StoreApp(model: StoreViewModel) {
         CompositionLocalProvider(LocalSnack provides snack) {
             Row(Modifier.fillMaxSize()) {
                 if (rail && operator != null) {
-                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface,
+                    CappedFontScale { NavigationRail(containerColor = MaterialTheme.colorScheme.surface,
                         header = { Image(painterResource(R.drawable.ic_ajt_pos), null, Modifier.size(36.dp)) }) {
                         Page.entries.forEach { destination ->
                             NavigationRailItem(
@@ -134,7 +134,7 @@ fun StoreApp(model: StoreViewModel) {
                                 label = { Text(destination.navLabel, maxLines = 1) }, alwaysShowLabel = true,
                             )
                         }
-                    }
+                    } }
                 }
                 Scaffold(
                     modifier = Modifier.weight(1f),
@@ -162,7 +162,7 @@ fun StoreApp(model: StoreViewModel) {
                     },
                     bottomBar = {
                         if (operator != null && !rail && !keyboardOpen) {
-                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                            CappedFontScale { NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                                 Page.entries.forEach { destination ->
                                     NavigationBarItem(
                                         selected = page == destination, onClick = { navigate(destination) },
@@ -171,7 +171,7 @@ fun StoreApp(model: StoreViewModel) {
                                         alwaysShowLabel = true,
                                     )
                                 }
-                            }
+                            } }
                         }
                     },
                 ) { inset ->
@@ -196,6 +196,13 @@ fun StoreApp(model: StoreViewModel) {
         ReceiptHistorySheet(model, receipt, close = model::closeReceipt)
     }
     model.recoveryCode?.let { code -> RecoveryCodeDialog(code, close = model::dismissRecovery) }
+}
+
+/** Label navigasi hanya diperbesar sampai 115% supaya lima item tetap muat; isi layar mengikuti ukuran font penuh. */
+@Composable
+private fun CappedFontScale(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, 1.15f))) { content() }
 }
 
 @Composable
