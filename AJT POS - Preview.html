@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AJT POS · Prototipe mobile</title>
+  <style>
+    :root {
+      --bg:#f3f5f1; --paper:#fff; --ink:#12231f; --muted:#465c53; --line:#d9e3dc;
+      --primary:#0d5345; --soft:#e1f0e8; --deep:#103b33; --on-dark:#d6e7dc;
+      --lime:#deefac; --warn:#754408; --warn-bg:#fff0d7; --danger:#9e2b24;
+      --s4:4px; --s8:8px; --s12:12px; --s16:16px; --s20:20px; --s24:24px; --s32:32px;
+      --r12:12px; --r16:16px; --r20:20px; --tap:48px;
+      font-family:Inter,system-ui,sans-serif; color:var(--ink); background:var(--bg);
+      font-variant-numeric:tabular-nums;
+    }
+    * { box-sizing:border-box }
+    body { margin:0 }
+    button,input,select { font:inherit }
+    button { color:inherit; cursor:pointer; touch-action:manipulation }
+    button:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid var(--primary); outline-offset:3px }
+    button[disabled] { background:var(--line); color:var(--muted); cursor:default }
+    p,h1,h2,h3 { margin:0 }
+    header { height:64px; max-width:1080px; margin:auto; display:flex; align-items:center; justify-content:space-between; padding:0 var(--s16) }
+    .wordmark,.line { display:flex; align-items:center; gap:var(--s8) }
+    .wordmark { font-size:19px; letter-spacing:-.4px; font-weight:800 }
+    .mark { width:34px; height:34px; background:var(--primary); color:#fff; display:grid; place-items:center; border-radius:10px }
+    svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none }
+    .demo { color:var(--muted); font-size:12px; padding:6px 9px; border:1px solid var(--line); border-radius:8px }
+    .app { max-width:1080px; margin:auto }
+    main { min-height:calc(100dvh - 148px); padding:var(--s12) var(--s16) 164px }
+    .stack { display:grid; gap:var(--s16); align-content:start }
+    .split { display:flex; align-items:center; justify-content:space-between; gap:var(--s12) }
+    h1 { font-size:29px; line-height:1.12; letter-spacing:-.8px; margin-bottom:var(--s4) }
+    h2 { font-size:18px; letter-spacing:-.3px }
+    h3 { font-size:15px }
+    p { font-size:14px; line-height:1.45 }
+    small,.muted { color:var(--muted); font-size:12px; line-height:1.4 }
+    .hero { border-radius:var(--r16); padding:var(--s16); background:var(--deep); color:#fff; display:grid; gap:var(--s4) }
+    .hero small,.hero p { color:var(--on-dark) }
+    .hero strong { color:var(--lime); font-size:28px; letter-spacing:-.6px }
+    .search,.field { display:flex; align-items:center; gap:var(--s8); min-height:var(--tap); background:var(--paper); border:1px solid var(--line); border-radius:var(--r12); padding:0 var(--s12); color:var(--muted) }
+    .search input,.field input,.field select { color:var(--ink); background:transparent; border:0; width:100%; min-width:0; height:46px }
+    .field input:focus,.search input:focus,.field select:focus { outline:none }
+    .field:focus-within,.search:focus-within { outline:2px solid var(--primary); outline-offset:2px }
+    .filters { display:flex; flex-wrap:wrap; gap:var(--s8) }
+    .filter,.secondary,.primary,.iconbtn { border:1px solid transparent; min-height:var(--tap); border-radius:var(--r12); padding:0 var(--s12); font-size:14px; font-weight:700 }
+    .filter,.secondary { border-color:var(--line); background:var(--paper); color:var(--primary) }
+    .filter[aria-pressed=true],.iconbtn { background:var(--soft); border-color:transparent; color:var(--primary) }
+    .primary { background:var(--primary); color:#fff; width:100% }
+    .iconbtn { width:var(--tap); padding:0; display:grid; place-items:center; flex:none }
+    .list { display:grid; align-content:start }
+    .item { border:none; background:transparent; text-align:left; border-bottom:1px solid var(--line); min-height:70px; display:grid; grid-template-columns:40px minmax(0,1fr) auto; align-items:center; gap:var(--s12); padding:8px 0; width:100% }
+    .item.onsale { grid-template-columns:40px minmax(0,1fr) auto 48px }
+    .item:last-child { border-bottom:none }
+    .item .identity { display:grid; gap:3px; min-width:0; overflow-wrap:anywhere }
+    .item .value { display:grid; gap:3px; text-align:right; white-space:nowrap; font-size:14px }
+    .item .value small { font-size:11px }
+    .product-icon { width:40px; height:40px; border-radius:var(--r12); display:grid; place-items:center; background:var(--soft); color:var(--primary) }
+    .warn { color:var(--warn) }
+    .product-icon.warn { background:var(--warn-bg) }
+    .dock { background:var(--paper); border-top:1px solid var(--line); position:fixed; inset:auto 0 0; z-index:2; padding:var(--s8) var(--s16) max(var(--s12),env(safe-area-inset-bottom)); display:grid; gap:var(--s8) }
+    .nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--s4); background:var(--paper) }
+    .nav button { display:grid; gap:3px; place-items:center; background:transparent; border:0; border-radius:var(--r12); padding:5px 0; min-height:52px; font-size:11px; color:var(--muted) }
+    .nav button[aria-current=page] { color:var(--primary); background:var(--soft); font-weight:800 }
+    .cart-actions { display:flex; gap:var(--s8) }
+    .cart-actions .secondary { flex:none }
+    .panel { background:var(--paper); border:1px solid var(--line); border-radius:var(--r16); padding:var(--s16); display:grid; gap:var(--s12) }
+    .desktop-cart { display:none }
+    .amount { font-weight:800; font-size:29px; letter-spacing:-.6px }
+    .rule { border:0; height:1px; background:var(--line); margin:0 }
+    dialog { width:min(100%,440px); max-height:min(88dvh,740px); margin:auto auto 0; border:0; border-radius:var(--r20) var(--r20) 0 0; padding:0; background:var(--paper); color:var(--ink) }
+    dialog::backdrop { background:#10241e6b }
+    .dialog-body { padding:var(--s20); display:grid; gap:var(--s16) }
+    .dialog-body .iconbtn { background:transparent }
+    .error { color:var(--danger); font-weight:700; min-height:0 }
+    .empty { border:1px dashed var(--line); border-radius:var(--r16); padding:var(--s20); color:var(--muted) }
+    label.stack { gap:6px }
+    output { font-weight:800 }
+    [hidden] { display:none!important }
+    @media (min-width:720px) {
+      header,main { padding-left:var(--s24); padding-right:var(--s24) }
+      main { padding-bottom:90px }
+      .catalog-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(250px,.65fr); gap:var(--s24); align-items:start }
+      .desktop-cart { display:grid; position:sticky; top:var(--s16) }
+      .dock { padding-left:max(var(--s24),calc((100vw - 1032px)/2)); padding-right:max(var(--s24),calc((100vw - 1032px)/2)) }
+      .dock .cart-actions { display:none }
+      dialog { margin:auto; border-radius:var(--r20) }
+    }
+    @media (max-width:370px) {
+      .item.onsale { grid-template-columns:minmax(0,1fr) auto 48px; gap:8px }
+      .item.onsale .product-icon { display:none }
+      .cart-actions .primary { font-size:13px }
+    }
+  </style>
+</head>
+<body>
+  <header><div class="wordmark"><span class="mark" id="brand" aria-hidden="true"></span>AJT POS</div><span class="demo">Data contoh</span></header>
+  <div class="app"><main id="screen"></main><footer class="dock" id="dock"></footer></div>
+  <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+  <script>
+    const icons = {
+      zap:'<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
+      search:'<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
+      cart:'<path d="M3 5h2l2 10h11l2-7H6"/><circle cx="9" cy="19" r="1"/><circle cx="17" cy="19" r="1"/>',
+      stock:'<path d="m12 3 9 5v8l-9 5-9-5V8l9-5Z M3 8l9 5 9-5 M12 13v8"/>',
+      receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z M9 8h6 M9 12h6"/>',
+      log:'<path d="M5 4h14v16H5z M9 8h6 M9 12h6 M9 16h4"/>',
+      cable:'<path d="M4 5h5v5H4z M15 14h5v5h-5z M6 10v5a3 3 0 0 0 3 3h6 M7 2v3 M4 2v3"/>',
+      plug:'<path d="M9 3v4m6-4v4 M7 7h10v3a5 5 0 0 1-10 0V7Z M12 15v6"/>',
+      bulb:'<path d="M9 18h6m-5 3h4 M9 16c0-2-4-3-4-7a7 7 0 0 1 14 0c0 4-4 5-4 7"/>',
+      plus:'<path d="M12 5v14 M5 12h14"/>',
+      close:'<path d="m6 6 12 12 M18 6 6 18"/>',
+      check:'<path d="m5 12 5 5L20 7"/>'
+    };
+    const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
+    const rupiah = cents => 'Rp' + new Intl.NumberFormat('id-ID').format(cents);
+    const quantity = number => new Intl.NumberFormat('id-ID',{maximumFractionDigits:2}).format(number/100);
+    const items = [
+      {id:1,name:'Kabel NYM 2×1,5',category:'Kabel',unit:'m',price:5000,stock:9750,min:1000,icon:'cable'},
+      {id:2,name:'Stopkontak 2 lubang',category:'Aksesori',unit:'pcs',price:18000,stock:400,min:500,icon:'plug'},
+      {id:3,name:'Lampu LED 9 W',category:'Penerangan',unit:'pcs',price:24000,stock:1200,min:300,icon:'bulb'},
+      {id:4,name:'Isolasi listrik hitam',category:'Aksesori',unit:'pcs',price:7500,stock:1800,min:300,icon:'stock'}
+    ];
+    const tabs = [['Kasir','cart'],['Stok','stock'],['Penjualan','receipt'],['Log','log']];
+    const cart = new Map();
+    const sales = [{total:12000, paid:15000, change:3000, at:'09:18'}];
+    const logs = [{title:'Barang masuk · Kabel NYM 2×1,5',details:'+100 m · 09:03 WIB'}];
+    const screen = document.querySelector('#screen');
+    const dock = document.querySelector('#dock');
+    const dialog = document.querySelector('#modal');
+    const itemFor = id => items.find(item => item.id === id);
+    const time = () => new Intl.DateTimeFormat('id-ID',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jakarta'}).format(new Date());
+    const sum = () => [...cart].reduce((total,[id,qty]) => total + Math.round(itemFor(id).price * qty / 100),0);
+    let page = 'Kasir', filter = 'Semua';
+    document.querySelector('#brand').innerHTML = icon('zap');
+    const button = (v,a,cls='primary',extra='') => `<button class="${cls}" data-action="${a}" ${extra}>${v}</button>`;
+    const heading = (title,desc) => `<div><h1>${title}</h1>${desc ? '<p class="muted">'+desc+'</p>' : ''}</div>`;
+    const pair = (label,value) => `<div class="split"><small>${label}</small><strong>${value}</strong></div>`;
+    const field = (label,id,mode='numeric',value='') => `<label class="stack"><small>${label}</small><span class="field"><input id="${id}" inputmode="${mode}" value="${value}" autocomplete="off"></span></label>`;
+    const itemRow = (item,sell) => {
+      const count = quantity(item.stock)+' '+item.unit, low = item.stock <= item.min;
+      const badge = `<span class="product-icon ${low && !sell ? 'warn' : ''}">${icon(item.icon)}</span>`;
+      const name = `<span class="identity"><h3>${item.name}</h3><small>${item.category} · per ${item.unit === 'm' ? 'meter' : 'pcs'}</small></span>`;
+      const value = `<span class="value"><strong>${sell ? rupiah(item.price) : count}</strong><small class="${low ? 'warn' : ''}">${sell ? count : low ? 'Menipis' : rupiah(item.price)}</small></span>`;
+      if (!sell) return `<button class="item" data-action="stock:${item.id}">${badge}${name}${value}</button>`;
+      return `<div class="item onsale">${badge}${name}${value}<button class="iconbtn" data-action="qty:${item.id}" aria-label="Tambah ${item.name}">${icon('plus')}</button></div>`;
+    };
+    function drawList(query='') {
+      const matches = items.filter(i => (i.name+' '+i.category).toLowerCase().includes(query.toLowerCase().trim()) &&
+        (filter === 'Semua' || filter === i.category || (filter === 'Menipis' && i.stock <= i.min)));
+      const list = document.querySelector('#products');
+      if (list) {
+        list.innerHTML = matches.map(i => itemRow(i,page === 'Kasir')).join('') || '<p class="empty">Tidak ada barang yang cocok.</p>';
+        document.querySelector('#result-count').textContent = matches.length + ' barang';
+      }
+    }
+    function draw() {
+      const nav = `<nav class="nav" aria-label="Menu utama">${tabs.map(([label,i]) => `<button data-action="page:${label}" ${page===label?'aria-current="page"':''}>${icon(i)}${label}</button>`).join('')}</nav>`;
+      const cartBar = `<div class="cart-actions">${button('Keranjang ('+cart.size+')','cart','secondary')}${button('Bayar · '+rupiah(sum()),'pay','primary',cart.size?'':'disabled')}</div>`;
+      dock.innerHTML = (page === 'Kasir' ? cartBar : '') + nav;
+      if (page === 'Kasir' || page === 'Stok') {
+        const sell = page === 'Kasir';
+        const chips = (sell ? ['Semua','Kabel','Aksesori'] : ['Semua','Menipis','Kabel']).map(v => `<button class="filter" data-action="filter:${v}" aria-pressed="${filter===v}">${v}${v==='Menipis'?' ('+items.filter(i=>i.stock<=i.min).length+')':''}</button>`).join('');
+        const catalog = `<section class="stack">${heading(sell?'Kasir':'Inventori')}
+          <label class="search">${icon('search')}<input id="search" aria-label="Cari barang" placeholder="Cari nama atau kategori"></label>
+          <div class="filters" aria-label="Filter barang">${chips}</div>
+          <div class="split"><h2>${sell?'Barang':'Daftar stok'}</h2><small id="result-count" aria-live="polite"></small></div><div id="products" class="list"></div></section>`;
+        screen.innerHTML = sell ? `<div class="catalog-layout">${catalog}<aside class="panel desktop-cart"><h2>Keranjang</h2>${cartRows()}${pair('Subtotal',rupiah(sum()))}${button('Bayar tunai','pay','primary',cart.size?'':'disabled')}</aside></div>` : catalog;
+        drawList();
+        return;
+      }
+      const total = sales.reduce((a,s) => a+s.total,0);
+      screen.innerHTML = page === 'Penjualan' ? `<section class="stack">${heading('Penjualan','Riwayat transaksi tunai · WIB')}
+        <div class="hero"><small>Penjualan hari ini</small><strong>${rupiah(total)}</strong><p>${sales.length} transaksi lunas</p></div>
+        <h2>Transaksi terakhir</h2><div class="list">${sales.map((s,i) => `<button class="item" data-action="receipt:${i}"><span class="product-icon">${icon('receipt')}</span><span class="identity"><h3>Penjualan tunai</h3><small>${s.at} WIB · Pemilik</small></span><span class="value"><strong>${rupiah(s.total)}</strong><small>Lunas</small></span></button>`).join('')}</div></section>`
+        : `<section class="stack">${heading('Log aktivitas','Perubahan stok dan transaksi terbaru.')}
+        <div class="list">${logs.map(l => `<div class="item"><span class="product-icon">${icon('log')}</span><span class="identity"><h3>${l.title}</h3><small>${l.details}</small></span></div>`).join('')}</div></section>`;
+    }
+    function cartRows() {
+      return cart.size ? [...cart].map(([id,qty]) => {
+        const i = itemFor(id);
+        return `<div class="split"><div><h3>${i.name}</h3><small>${quantity(qty)} ${i.unit} · ${rupiah(Math.round(i.price*qty/100))}</small></div>${button('Ubah','qty:'+id,'secondary')}</div>`;
+      }).join('') : '<p class="empty">Keranjang kosong. Tambahkan barang dari daftar.</p>';
+    }
+    function show(title,body) {
+      dialog.innerHTML = `<section class="dialog-body"><div class="split"><h2 id="dialog-title">${title}</h2>${button(icon('close'),'close','iconbtn','aria-label="Tutup"')}</div>${body}</section>`;
+      if (!dialog.open) dialog.showModal();
+    }
+    function qtyDialog(id) {
+      const i = itemFor(id);
+      const actual = cart.get(id) || 100;
+      show('Jumlah barang',`<div><h3>${i.name}</h3><small>Stok tersedia ${quantity(i.stock)} ${i.unit}</small></div>${field('Jumlah ('+i.unit+')','qty',i.unit==='m'?'decimal':'numeric',quantity(actual))}
+        <p id="error" class="error" role="alert"></p>${button('Simpan jumlah','save:'+id)}${cart.has(id)?button('Hapus dari keranjang','remove:'+id,'secondary'):''}`);
+    }
+    function payDialog() {
+      if (!cart.size) return;
+      show('Bayar tunai',`<div class="hero"><small>Total awal</small><strong>${rupiah(sum())}</strong></div>
+        ${field('Potongan (opsional)','discount')}<label class="stack" id="reason-wrap" hidden><small>Alasan potongan</small><span class="field"><input id="reason"></span></label>
+        ${field('Uang diterima (Rp)','cash')}<div class="split"><small>Total akhir</small><output id="due">${rupiah(sum())}</output></div>
+        <div class="split"><small>Kembalian</small><output id="change">—</output></div><p id="error" class="error" role="alert"></p>${button('Simpan lunas','complete')}`);
+    }
+    function receipt(s) {
+      show('Penjualan lunas',`<div class="hero"><small>${s.at} WIB · Tunai</small><strong>${rupiah(s.total)}</strong></div>${pair('Uang diterima',rupiah(s.paid))}${pair('Kembalian',rupiah(s.change))}${button('Selesai','close')}`);
+    }
+    const integer = id => {
+      const input = document.getElementById(id).value.trim();
+      return /^\d+$/.test(input) ? Number(input) : 0;
+    };
+    function feedback(text) { document.getElementById('error').textContent = text; }
+    document.addEventListener('input', e => {
+      if (e.target.id === 'search') drawList(e.target.value);
+      if (e.target.id === 'cash' || e.target.id === 'discount') {
+        const discount = integer('discount'), due = sum() - discount;
+        document.querySelector('#reason-wrap').hidden = !discount;
+        document.querySelector('#due').textContent = due >= 0 ? rupiah(due) : 'Periksa potongan';
+        document.querySelector('#change').textContent = due >= 0 && integer('cash') >= due ? rupiah(integer('cash')-due) : '—';
+        feedback('');
+      }
+    });
+    document.addEventListener('click', e => {
+      const trigger = e.target.closest('[data-action]');
+      if (!trigger) return;
+      const [action,argument] = trigger.dataset.action.split(':');
+      const id = Number(argument);
+      if (action === 'page' || action === 'filter') {
+        if (action === 'page') { page = argument; filter = 'Semua'; window.scrollTo(0,0); }
+        else filter = argument;
+        draw();
+      } else if (action === 'qty') qtyDialog(id);
+      else if (action === 'close') dialog.close();
+      else if (action === 'remove') { cart.delete(id); dialog.close(); draw(); }
+      else if (action === 'cart') show('Keranjang',cartRows()+pair('Subtotal',rupiah(sum()))+button('Bayar tunai','pay','primary',cart.size?'':'disabled'));
+      else if (action === 'pay') payDialog();
+      else if (action === 'receipt') receipt(sales[id]);
+      else if (action === 'stock') {
+        const i = itemFor(id);
+        show(i.name,pair('Stok fisik',quantity(i.stock)+' '+i.unit)+pair('Stok minimum',quantity(i.min)+' '+i.unit)+pair('Harga jual',rupiah(i.price))+button('Tutup','close'));
+      } else if (action === 'save') {
+        const i = itemFor(id), raw = document.querySelector('#qty').value.trim().replace(',','.');
+        const pattern = i.unit === 'm' ? /^\d+(\.\d{1,2})?$/ : /^\d+$/;
+        const current = Math.round(Number(raw)*100);
+        if (!pattern.test(raw) || current <= 0) return feedback('Masukkan jumlah yang valid.');
+        if (current > i.stock) return feedback('Jumlah melebihi stok tersedia.');
+        cart.set(id,current); dialog.close(); draw();
+      } else if (action === 'complete') {
+        const discount = integer('discount'), paid = integer('cash'), total = sum()-discount;
+        if (total < 0) return feedback('Potongan melebihi subtotal.');
+        if (discount && !document.querySelector('#reason').value.trim()) return feedback('Isi alasan potongan.');
+        if (paid < total) return feedback('Uang diterima masih kurang.');
+        for (const [itemId,count] of cart) itemFor(itemId).stock -= count;
+        const sale = {total,paid,change:paid-total,at:time()};
+        sales.unshift(sale);
+        logs.unshift({title:'Penjualan tunai · '+rupiah(total),details:sale.at+' WIB · Pemilik'});
+        cart.clear(); draw(); receipt(sale);
+      }
+    });
+    draw();
+  </script>
+</body>
+</html>

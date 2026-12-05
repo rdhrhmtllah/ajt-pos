@@ -1,0 +1,228 @@
+package id.ajtelektronik.pos
+
+import android.util.Base64
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.UUID
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+data class ProductDraft(
+    val name: String = "",
+    val category: String = "",
+    val unit: UnitOfSale = UnitOfSale.PCS,
+    val price: String = "",
+    val cost: String = "",
+    val minimum: String = "0",
+    val barcode: String = "",
+    val purchaseUnit: String = "",
+    val purchaseFactor: String = "",
+)
+
+data class CartLine(val item: StockItem, val quantity: Long) {
+    val total: Long get() = lineTotal(quantity, item.price)
+}
+
+enum class StockAdjustment(val label: String) {
+    DAMAGED("Rusak"), LOST("Hilang"), INPUT("Salah input"), SCRAP("Sisa potongan kabel"),
+    OTHER("Lainnya"), STOCKTAKE("Opname"),
+}
+
+class StoreRepository(private val database: StoreDatabase) {
+    private val dao = database.dao()
+    val inventory = dao.inventory()
+    val sales = dao.sales()
+    val audit = dao.audit()
+    val operatorCount = dao.operatorCount()
+
+    suspend fun createOperator(name: String, pin: String) {
+        require(name.isNotBlank()) { "Isi nama pemilik." }
+        require(pin.matches(Regex("[0-9]{4}"))) { "PIN harus 4 angka." }
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val operator = Operator(newId(), name.trim(), encode(salt), encode(hash(pin, salt)))
+        database.withTransaction {
+            require(dao.operator() == null) { "Pemilik sudah terdaftar." }
+            dao.insertOperator(operator)
+            audit(operator, operator.id, "Mendaftarkan PIN pemilik", System.currentTimeMillis())
+        }
+    }
+
+    suspend fun authenticate(pin: String): Operator {
+        require(pin.matches(Regex("[0-9]{4}"))) { "PIN harus 4 angka." }
+        return database.withTransaction {
+            val attempts = dao.attempts() ?: PinAttempts()
+            val now = System.currentTimeMillis()
+            require(now >= attempts.retryAfter) { "Terlalu banyak percobaan PIN. Tunggu sebentar." }
+            val operator = requireNotNull(dao.operator()) { "Daftarkan pemilik dahulu." }
+            val actual = hash(pin, Base64.decode(operator.pinSalt, Base64.NO_WRAP))
+            if (MessageDigest.isEqual(Base64.decode(operator.pinHash, Base64.NO_WRAP), actual)) {
+                if (attempts.failures > 0) dao.attempts(PinAttempts())
+                operator
+            } else {
+                val failures = (attempts.failures + 1).coerceAtMost(10)
+                val delay = if (failures < 5) 0L else (30_000L shl (failures - 5))
+                dao.attempts(PinAttempts(failures = failures, retryAfter = now + delay))
+                null
+            }
+        } ?: throw IllegalArgumentException("PIN salah.")
+    }
+
+    suspend fun saveProduct(productId: String?, draft: ProductDraft, pin: String) {
+        require(draft.name.isNotBlank() && draft.category.isNotBlank()) { "Isi nama dan kategori barang." }
+        val operator = authenticate(pin)
+        val factor = draft.purchaseFactor.takeIf { it.isNotBlank() }?.let { quantity(it, draft.unit) }
+        val purchaseUnit = draft.purchaseUnit.trim().ifEmpty { null }
+        require((purchaseUnit == null) == (factor == null)) { "Isi satuan beli dan konversinya bersamaan." }
+        val minimum = quantity(draft.minimum, draft.unit, allowZero = true)
+        val product = Product(
+            productId ?: newId(), draft.name.trim(), draft.category.trim(), draft.unit.name,
+            rupiah(draft.price), rupiah(draft.cost), minimum,
+            draft.barcode.trim().ifEmpty { null }, purchaseUnit, factor,
+        )
+        database.withTransaction {
+            require(product.barcode == null || dao.matchingBarcode(product.barcode, product.id) == 0) {
+                "Barcode sudah dipakai barang lain."
+            }
+            val time = System.currentTimeMillis()
+            if (productId == null) {
+                dao.insertProduct(product)
+                audit(operator, product.id, "Menambah barang ${product.name}", time)
+            } else {
+                val previous = requireNotNull(dao.item(productId)) { "Barang tidak ditemukan." }.asProduct()
+                require(previous.unit == product.unit) { "Satuan jual barang yang sudah dibuat tidak bisa diubah." }
+                if (previous != product) {
+                    dao.updateProduct(product)
+                    val changes = buildList {
+                        if (previous.name != product.name) add("nama ${previous.name} → ${product.name}")
+                        if (previous.category != product.category) add("kategori ${previous.category} → ${product.category}")
+                        if (previous.price != product.price) add("harga jual ${moneyLabel(previous.price)} → ${moneyLabel(product.price)}")
+                        if (previous.averageCost != product.averageCost) add("modal ${moneyLabel(previous.averageCost)} → ${moneyLabel(product.averageCost)}")
+                        if (previous.minimum != product.minimum) add("stok minimum ${quantityLabel(previous.minimum)} → ${quantityLabel(product.minimum)}")
+                        if (previous.barcode != product.barcode) add("barcode")
+                        if (previous.purchaseUnit != product.purchaseUnit || previous.purchaseFactor != product.purchaseFactor) add("konversi satuan beli")
+                    }
+                    audit(operator, product.id, "Mengubah ${product.name}: ${changes.joinToString()}", time)
+                }
+            }
+        }
+    }
+
+    suspend fun adjustStock(counts: Map<String, String>, reason: StockAdjustment, note: String, pin: String, requestId: String) {
+        require(counts.isNotEmpty()) { "Isi jumlah fisik minimal satu barang." }
+        require(reason != StockAdjustment.OTHER || note.isNotBlank()) { "Isi keterangan koreksi." }
+        val operator = authenticate(pin)
+        database.withTransaction {
+            val reference = requestId
+            if (dao.hasAudit(reference)) return@withTransaction
+            val time = System.currentTimeMillis()
+            for ((id, count) in counts) {
+                val product = requireNotNull(dao.item(id)) { "Barang tidak ditemukan." }
+                val actual = quantity(count, product.unitOfSale, allowZero = true)
+                require(actual >= product.reserved) { "Stok fisik kurang dari jumlah yang ditahan untuk servis." }
+                val delta = actual - product.stock
+                if (delta != 0L) {
+                    val kind = if (reason == StockAdjustment.STOCKTAKE) "OPNAME" else "KOREKSI"
+                    dao.insertMovement(StockMovement(newId(), id, delta, kind, reference, operator.id, time))
+                }
+                val result = "${quantityLabel(product.stock)} → ${quantityLabel(actual)} ${product.unitOfSale.label}"
+                val description = "${reason.label} ${product.name}: $result"
+                audit(operator, reference, if (note.isBlank()) description else "$description · ${note.trim()}", time)
+            }
+        }
+    }
+
+    suspend fun receiveStock(
+        productId: String, amount: String, inPurchaseUnit: Boolean, paid: String, supplier: String, pin: String, requestId: String,
+    ) {
+        val operator = authenticate(pin)
+        val amountPaid = rupiah(paid)
+        database.withTransaction {
+            val product = requireNotNull(dao.item(productId)) { "Barang tidak ditemukan." }
+            val received = if (inPurchaseUnit) {
+                val factor = requireNotNull(product.purchaseFactor) { "Konversi belum diatur." }
+                convertedQuantity(amount, factor)
+            } else {
+                quantity(amount, product.unitOfSale)
+            }
+            val id = requestId
+            dao.receipt(id)?.let { previous ->
+                require(previous.productId == productId && previous.quantity == received &&
+                    previous.amountPaid == amountPaid && previous.supplier.orEmpty() == supplier.trim()) {
+                    "Nomor penerimaan sudah digunakan untuk data berbeda."
+                }
+                return@withTransaction
+            }
+            val time = System.currentTimeMillis()
+            dao.insertReceipt(StockReceipt(id, productId, received, amountPaid,
+                supplier.trim().ifEmpty { null }, operator.id, time))
+            dao.insertMovement(StockMovement(newId(), productId, received, "MASUK", id, operator.id, time))
+            dao.updateCost(productId, averageCost(product.stock, product.averageCost, received, amountPaid))
+            audit(operator, id, "Barang masuk: ${product.name} +${quantityLabel(received)} ${product.unitOfSale.label}", time)
+        }
+    }
+
+    suspend fun checkout(
+        cart: List<CartLine>, discount: Long, reason: String, cash: Long, pin: String, requestId: String,
+    ): Pair<Sale, List<SaleLine>> {
+        require(cart.isNotEmpty()) { "Keranjang masih kosong." }
+        require(cart.map { it.item.id }.distinct().size == cart.size) { "Ada barang ganda dalam keranjang." }
+        val operator = authenticate(pin)
+        return database.withTransaction {
+            val id = requestId
+            dao.sale(id)?.let { prior ->
+                val lines = dao.saleLines(id)
+                val ordered = cart.associate { it.item.id to (it.quantity to it.item.price) }
+                require(lines.associate { it.productId to (it.quantity to it.price) } == ordered &&
+                    prior.discount == discount && prior.cashReceived == cash &&
+                    prior.discountReason.orEmpty() == (if (discount > 0) reason.trim() else "")) {
+                    "Nomor penjualan sudah digunakan untuk data berbeda."
+                }
+                return@withTransaction prior to lines
+            }
+            val time = System.currentTimeMillis()
+            val lines = cart.map { (item, amount) ->
+                val current = requireNotNull(dao.item(item.id)) { "Barang tidak ditemukan." }
+                require(amount in 1..current.available) { "Stok ${current.name} tidak cukup." }
+                require(current.unitOfSale != UnitOfSale.PCS || amount % 100 == 0L) { "Jumlah pcs harus bulat." }
+                require(current.price == item.price) { "Harga ${current.name} sudah berubah. Tambahkan ulang barang." }
+                SaleLine(newId(), id, current.id, current.name, amount, current.unit, current.price,
+                    current.averageCost, lineTotal(amount, current.price))
+            }
+            val subtotal = lines.fold(0L) { sum, line -> Math.addExact(sum, line.total) }
+            val total = totalAfterDiscount(subtotal, discount, reason)
+            require(cash >= total) { "Uang diterima masih kurang." }
+            val sale = Sale(id, operator.id, operator.name, time, subtotal, discount,
+                reason.trim().takeIf { discount > 0 }, total, cash)
+            dao.insertSale(sale)
+            dao.insertLines(lines)
+            for (line in lines) {
+                dao.insertMovement(StockMovement(newId(), line.productId, -line.quantity,
+                    "PENJUALAN", id, operator.id, time))
+            }
+            audit(operator, id, "Penjualan tunai ${moneyLabel(total)}", time)
+            if (discount > 0) audit(operator, id, "Potongan ${moneyLabel(discount)}: ${reason.trim()}", time)
+            sale to lines
+        }
+    }
+
+    suspend fun saleLines(saleId: String) = dao.saleLines(saleId)
+
+    private suspend fun audit(operator: Operator, referenceId: String, what: String, time: Long) {
+        dao.insertAudit(AuditEvent(newId(), operator.id, operator.name, referenceId, what, time))
+    }
+
+    private fun newId(): String = UUID.randomUUID().toString()
+    private fun encode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+    private suspend fun hash(pin: String, salt: ByteArray): ByteArray = withContext(Dispatchers.Default) {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, 120_000, 256)
+        try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+}

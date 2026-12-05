@@ -1,0 +1,57 @@
+package id.ajtelektronik.pos
+
+import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+enum class Stage(val label: String) {
+    RECEIVED("Diterima"), WORKING("Dikerjakan"), WAITING("Menunggu persetujuan"),
+    READY("Siap diambil"), COLLECTED("Sudah diambil")
+}
+
+@Entity
+data class Ticket(
+    @PrimaryKey val id: String,
+    val customer: String, val phone: String, val address: String, val device: String, val complaint: String,
+    val createdAt: Long, val stage: String = Stage.RECEIVED.name, val technician: String = "",
+    val estimate: Long? = null, val approved: Long? = null, val price: Long? = null,
+    val cancelled: Boolean = false, val cash: Long? = null, val pickedAt: Long? = null,
+    val revision: Long = 0,
+)
+
+@Entity(primaryKeys = ["ticketId", "productId"], foreignKeys = [
+    ForeignKey(entity = Ticket::class, parentColumns = ["id"], childColumns = ["ticketId"]),
+    ForeignKey(entity = Product::class, parentColumns = ["id"], childColumns = ["productId"])
+], indices = [Index("productId")])
+data class RepairPart(val ticketId: String, val productId: String, val quantity: Long, val consumed: Long?)
+
+@Entity
+data class PinAttempts(@PrimaryKey val id: Int = 1, val failures: Int = 0, val retryAfter: Long = 0)
+
+@Dao
+interface RepairDao {
+    @Query("SELECT * FROM Ticket ORDER BY createdAt DESC, id")
+    fun tickets(): Flow<List<Ticket>>
+    @Query("SELECT * FROM Ticket WHERE id=:id")
+    suspend fun ticket(id: String): Ticket?
+    @Query("SELECT * FROM RepairPart WHERE ticketId=:id ORDER BY productId")
+    fun parts(id: String): Flow<List<RepairPart>>
+    @Query("SELECT * FROM RepairPart WHERE ticketId=:id ORDER BY productId")
+    suspend fun partList(id: String): List<RepairPart>
+    @Insert suspend fun insert(ticket: Ticket)
+    @Update suspend fun update(ticket: Ticket)
+    @Upsert suspend fun put(part: RepairPart)
+    @Query("DELETE FROM RepairPart WHERE ticketId=:ticket AND productId=:product")
+    suspend fun remove(ticket: String, product: String)
+}
+
+val migration1To2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE PinAttempts (id INTEGER NOT NULL PRIMARY KEY, failures INTEGER NOT NULL, retryAfter INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE Ticket (id TEXT NOT NULL PRIMARY KEY, customer TEXT NOT NULL, phone TEXT NOT NULL, address TEXT NOT NULL, device TEXT NOT NULL, complaint TEXT NOT NULL, createdAt INTEGER NOT NULL, stage TEXT NOT NULL, technician TEXT NOT NULL, estimate INTEGER, approved INTEGER, price INTEGER, cancelled INTEGER NOT NULL, cash INTEGER, pickedAt INTEGER, revision INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE RepairPart (ticketId TEXT NOT NULL, productId TEXT NOT NULL, quantity INTEGER NOT NULL, consumed INTEGER, PRIMARY KEY(ticketId, productId), FOREIGN KEY(ticketId) REFERENCES Ticket(id) ON UPDATE NO ACTION ON DELETE NO ACTION, FOREIGN KEY(productId) REFERENCES Product(id) ON UPDATE NO ACTION ON DELETE NO ACTION)")
+        db.execSQL("CREATE INDEX index_RepairPart_productId ON RepairPart(productId)")
+    }
+}
+

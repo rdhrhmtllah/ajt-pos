@@ -1,0 +1,192 @@
+package id.ajtelektronik.pos
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Entity
+data class Operator(
+    @PrimaryKey val id: String,
+    val name: String,
+    val pinSalt: String,
+    val pinHash: String,
+)
+
+@Entity(indices = [Index(value = ["barcode"], unique = true)])
+data class Product(
+    @PrimaryKey val id: String,
+    val name: String,
+    val category: String,
+    val unit: String,
+    val price: Long,
+    val averageCost: Long,
+    val minimum: Long,
+    val barcode: String?,
+    val purchaseUnit: String?,
+    val purchaseFactor: Long?,
+)
+
+data class StockItem(
+    val id: String,
+    val name: String,
+    val category: String,
+    val unit: String,
+    val price: Long,
+    val averageCost: Long,
+    val minimum: Long,
+    val barcode: String?,
+    val purchaseUnit: String?,
+    val purchaseFactor: Long?,
+    val stock: Long,
+    val reserved: Long = 0,
+) {
+    val available: Long get() = stock - reserved
+    val unitOfSale: UnitOfSale get() = UnitOfSale.valueOf(unit)
+    fun asProduct() = Product(id, name, category, unit, price, averageCost, minimum, barcode, purchaseUnit, purchaseFactor)
+}
+
+@Entity(
+    foreignKeys = [ForeignKey(entity = Product::class, parentColumns = ["id"], childColumns = ["productId"])],
+    indices = [Index("productId")],
+)
+data class StockMovement(
+    @PrimaryKey val id: String,
+    val productId: String,
+    val quantityDelta: Long,
+    val kind: String,
+    val referenceId: String,
+    val operatorId: String,
+    val createdAt: Long,
+)
+
+@Entity
+data class Sale(
+    @PrimaryKey val id: String,
+    val operatorId: String,
+    val operatorName: String,
+    val createdAt: Long,
+    val subtotal: Long,
+    val discount: Long,
+    val discountReason: String?,
+    val total: Long,
+    val cashReceived: Long,
+    val paymentMethod: String = "Tunai",
+)
+
+@Entity(
+    foreignKeys = [
+        ForeignKey(entity = Sale::class, parentColumns = ["id"], childColumns = ["saleId"]),
+        ForeignKey(entity = Product::class, parentColumns = ["id"], childColumns = ["productId"]),
+    ],
+    indices = [Index("saleId"), Index("productId")],
+)
+data class SaleLine(
+    @PrimaryKey val id: String,
+    val saleId: String,
+    val productId: String,
+    val productName: String,
+    val quantity: Long,
+    val unit: String,
+    val price: Long,
+    val averageCost: Long,
+    val total: Long,
+)
+
+@Entity
+data class StockReceipt(
+    @PrimaryKey val id: String,
+    val productId: String,
+    val quantity: Long,
+    val amountPaid: Long,
+    val supplier: String?,
+    val operatorId: String,
+    val createdAt: Long,
+)
+
+@Entity
+data class AuditEvent(
+    @PrimaryKey val id: String,
+    val operatorId: String,
+    val operatorName: String,
+    val referenceId: String,
+    val description: String,
+    val createdAt: Long,
+)
+
+@Dao
+interface StoreDao {
+    @Query("SELECT * FROM PinAttempts WHERE id=1")
+    suspend fun attempts(): PinAttempts?
+    @androidx.room.Upsert suspend fun attempts(value: PinAttempts)
+
+    @Query("SELECT * FROM Operator LIMIT 1")
+    suspend fun operator(): Operator?
+
+    @Query("SELECT COUNT(*) FROM Operator")
+    fun operatorCount(): Flow<Int>
+
+    @Query("""
+        SELECT p.*, COALESCE(SUM(m.quantityDelta), 0) AS stock,
+            COALESCE((SELECT SUM(COALESCE(r.consumed, r.quantity)) FROM RepairPart r
+                JOIN Ticket t ON t.id=r.ticketId WHERE r.productId=p.id AND t.stage != 'COLLECTED'), 0) AS reserved
+        FROM Product p LEFT JOIN StockMovement m ON m.productId = p.id
+        GROUP BY p.id ORDER BY p.name COLLATE NOCASE, p.id
+    """)
+    fun inventory(): Flow<List<StockItem>>
+
+    @Query("""
+        SELECT p.*, COALESCE(SUM(m.quantityDelta), 0) AS stock,
+            COALESCE((SELECT SUM(COALESCE(r.consumed, r.quantity)) FROM RepairPart r
+                JOIN Ticket t ON t.id=r.ticketId WHERE r.productId=p.id AND t.stage != 'COLLECTED'), 0) AS reserved
+        FROM Product p LEFT JOIN StockMovement m ON m.productId = p.id
+        WHERE p.id = :id GROUP BY p.id
+    """)
+    suspend fun item(id: String): StockItem?
+
+    @Query("SELECT COUNT(*) FROM Product WHERE barcode = :barcode AND id != :productId")
+    suspend fun matchingBarcode(barcode: String, productId: String): Int
+
+    @Query("SELECT * FROM Sale ORDER BY createdAt DESC, id DESC")
+    fun sales(): Flow<List<Sale>>
+
+    @Query("SELECT * FROM SaleLine WHERE saleId = :saleId ORDER BY productName COLLATE NOCASE")
+    suspend fun saleLines(saleId: String): List<SaleLine>
+
+    @Query("SELECT * FROM AuditEvent ORDER BY createdAt DESC, id DESC")
+    fun audit(): Flow<List<AuditEvent>>
+
+    @Query("SELECT * FROM Sale WHERE id=:id")
+    suspend fun sale(id: String): Sale?
+    @Insert suspend fun insertOperator(operator: Operator)
+    @Insert suspend fun insertProduct(product: Product)
+    @Update suspend fun updateProduct(product: Product)
+    @Query("UPDATE Product SET averageCost = :averageCost WHERE id = :id")
+    suspend fun updateCost(id: String, averageCost: Long)
+    @Query("SELECT * FROM StockReceipt WHERE id=:id")
+    suspend fun receipt(id: String): StockReceipt?
+    @Query("SELECT EXISTS(SELECT 1 FROM AuditEvent WHERE referenceId=:id)")
+    suspend fun hasAudit(id: String): Boolean
+    @Insert suspend fun insertReceipt(receipt: StockReceipt)
+    @Insert suspend fun insertMovement(movement: StockMovement)
+    @Insert suspend fun insertSale(sale: Sale)
+    @Insert suspend fun insertLines(lines: List<SaleLine>)
+    @Insert suspend fun insertAudit(event: AuditEvent)
+}
+
+@Database(
+    entities = [Operator::class, Product::class, StockMovement::class, StockReceipt::class,
+        Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class],
+    version = 2,
+)
+abstract class StoreDatabase : RoomDatabase() {
+    abstract fun repairs(): RepairDao
+    abstract fun dao(): StoreDao
+}

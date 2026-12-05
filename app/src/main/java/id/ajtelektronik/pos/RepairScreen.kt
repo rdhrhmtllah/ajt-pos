@@ -1,0 +1,196 @@
+package id.ajtelektronik.pos
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
+import java.util.UUID
+
+private enum class Step(val label: String) {
+    START("Mulai pengerjaan"), ASSIGN("Ubah teknisi"), PART("Atur suku cadang"), QUOTE("Minta persetujuan"),
+    APPROVE("Catat persetujuan"), CANCEL("Batalkan servis"), READY("Siap diambil"), COLLECT("Catat pengambilan")
+}
+
+@Composable
+fun RepairScreen(model: StoreViewModel) {
+    val tickets by model.repairs.tickets.collectAsStateWithLifecycle(emptyList())
+    var query by rememberSaveable { mutableStateOf("") }
+    var active by rememberSaveable { mutableStateOf<String?>(null) }
+    var newTicket by rememberSaveable { mutableStateOf(false) }
+    val ticket = tickets.find { it.id == active }
+    if (ticket != null) {
+        androidx.activity.compose.BackHandler { active = null }
+        TicketDetail(model, ticket) { active = null }
+    } else {
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Tiket servis", style = MaterialTheme.typography.headlineSmall)
+                Button(onClick = { model.clearError(); newTicket = true }) { Text("Tiket baru") }
+            }
+            Field("Cari nomor servis atau nama pelanggan", query) { query = it }
+            val matches = tickets.filter { it.id.contains(query.trim(), true) || it.customer.contains(query.trim(), true) }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (matches.isEmpty()) item { Text("Tidak ada tiket yang cocok.") }
+                items(matches, key = { it.id }) { row ->
+                    Card(Modifier.fillMaxWidth().clickable { active = row.id }) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("${row.customer} · ${row.device}")
+                            Text(row.id)
+                            Text(status(row))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (newTicket) NewTicket(model, { newTicket = false }) { active = it; newTicket = false }
+}
+
+private fun status(t: Ticket) = Stage.valueOf(t.stage).label + if (t.cancelled) " · Batal servis" else ""
+
+@Composable
+private fun NewTicket(model: StoreViewModel, close: () -> Unit, select: (String) -> Unit) {
+    val id = rememberSaveable { "AJT-" + UUID.randomUUID().toString().replace("-", "").take(12).uppercase() }
+    var name by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
+    var device by rememberSaveable { mutableStateOf("") }
+    var complaint by rememberSaveable { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    FormDialog(model, "Terima barang servis", "Simpan", close, {
+        model.createTicket(id, name, phone, address, device, complaint, pin) { select(id) }
+    }) {
+        Text("Nomor label: $id")
+        Field("Nama pelanggan", name) { name = it }
+        Field("Nomor telepon", phone, KeyboardType.Phone) { phone = it }
+        Field("Alamat", address) { address = it }
+        Field("Barang", device) { device = it }
+        Field("Keluhan", complaint) { complaint = it }
+        PinField(pin) { pin = it }
+    }
+}
+
+@Composable
+private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
+    val parts by remember(t.id) { model.repairs.parts(t.id) }.collectAsStateWithLifecycle(emptyList())
+    val products by model.products.collectAsStateWithLifecycle()
+    var step by remember(t.id) { mutableStateOf<Step?>(null) }
+    val stage = Stage.valueOf(t.stage)
+    val options = when (stage) {
+        Stage.RECEIVED -> listOf(Step.START, Step.ASSIGN, Step.CANCEL)
+        Stage.WORKING -> listOf(Step.PART, Step.ASSIGN, Step.QUOTE, Step.READY, Step.CANCEL)
+        Stage.WAITING -> listOf(Step.APPROVE, Step.ASSIGN, Step.CANCEL)
+        Stage.READY -> if (t.cancelled) listOf(Step.COLLECT) else listOf(Step.PART, Step.COLLECT)
+        Stage.COLLECTED -> emptyList()
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = close) { Text("Kembali ke daftar") }
+        Text(t.id, style = MaterialTheme.typography.headlineSmall)
+        Text(status(t))
+        Text("${t.device} · ${t.complaint}")
+        Text("${t.customer} · ${t.phone}\n${t.address}")
+        Text("Teknisi: ${t.technician.ifBlank { "Belum ditentukan" }}")
+        t.estimate?.let { Text("Estimasi: ${moneyLabel(it)}") }
+        t.approved?.let { Text("Disetujui: ${moneyLabel(it)}") }
+        t.price?.let { Text("Harga final: ${moneyLabel(it)}") }
+        t.cash?.let { Text("Tunai: ${moneyLabel(it)} · Kembali: ${moneyLabel(it - requireNotNull(t.price))}") }
+        t.pickedAt?.let { Text("Diambil: ${dateFormat.format(Instant.ofEpochMilli(it))}") }
+        for (part in parts) {
+            products.find { it.id == part.productId }?.let { item ->
+                Text("${item.name} · ${quantityLabel(part.quantity)} ${item.unitOfSale.label}")
+                part.consumed?.let { Text("Terpakai ${quantityLabel(it)} · Kembali layak jual ${quantityLabel(part.quantity - it)}") }
+            }
+        }
+        options.forEach { option ->
+            OutlinedButton(onClick = { model.clearError(); step = option }, modifier = Modifier.fillMaxWidth()) { Text(option.label) }
+        }
+    }
+    step?.let { selected ->
+        key(selected, t.id) { ChangeTicket(model, t, selected, parts, products) { step = null } }
+    }
+}
+
+@Composable
+private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: List<RepairPart>,
+                         products: List<StockItem>, close: () -> Unit) {
+    var value by remember { mutableStateOf(when (step) {
+        Step.ASSIGN -> t.technician
+        Step.APPROVE -> t.estimate?.toString().orEmpty()
+        Step.COLLECT -> t.price?.toString().orEmpty()
+        else -> ""
+    }) }
+    val expected = remember { t }
+    var query by remember { mutableStateOf("") }
+    var product by remember { mutableStateOf<StockItem?>(null) }
+    val used = remember { mutableStateMapOf<String, String>() }
+    var pin by remember { mutableStateOf("") }
+    FormDialog(model, step.label, "Konfirmasi", close, {
+        val action = when (step) {
+            Step.START -> RepairAction.Start
+            Step.ASSIGN -> RepairAction.Assign(value)
+            Step.PART -> RepairAction.Reserve(requireNotNull(product).id, value)
+            Step.QUOTE -> RepairAction.Quote(value)
+            Step.APPROVE -> RepairAction.Approve(value)
+            Step.READY -> RepairAction.Ready(value)
+            Step.CANCEL -> RepairAction.Cancel(used.toMap())
+            Step.COLLECT -> RepairAction.Collect(value)
+        }
+        model.repairAction(expected, action, pin, close)
+    }, enabled = step != Step.PART || product != null) {
+        when (step) {
+            Step.START -> Text("Mulai pengerjaan ${t.device}?")
+            Step.ASSIGN -> Field("Nama teknisi (boleh kosong)", value) { value = it }
+            Step.PART -> {
+                Field("Cari suku cadang", query) { query = it }
+                LazyColumn(Modifier.heightIn(max = 180.dp)) {
+                    items(findProducts(products, query), key = { it.id }) { item ->
+                        TextButton(onClick = {
+                            product = item
+                            value = parts.find { it.productId == item.id }?.quantity?.let(::quantityLabel).orEmpty()
+                        }) { Text("${item.name} · tersedia ${quantityLabel(item.available)} ${item.unitOfSale.label}") }
+                    }
+                }
+                product?.let { Field("Total ${it.name} (${it.unitOfSale.label}), 0 untuk melepas", value, quantityKeyboard(it.unitOfSale)) { v -> value = v } }
+            }
+            Step.CANCEL -> {
+                Text("Pengecekan gratis. Isi jumlah terpakai setiap part, termasuk 0 bila semua kembali layak jual.")
+                for (p in parts) {
+                    val item = products.find { it.id == p.productId } ?: continue
+                    val count = used[p.productId].orEmpty()
+                    Field("Terpakai dari ${quantityLabel(p.quantity)} ${item.unitOfSale.label} ${item.name}", count, quantityKeyboard(item.unitOfSale)) {
+                        used[p.productId] = it
+                    }
+                    runCatching { quantity(count, item.unitOfSale, true) }.getOrNull()?.takeIf { it <= p.quantity }?.let {
+                        Text("Kembali layak jual: ${quantityLabel(p.quantity - it)} ${item.unitOfSale.label}")
+                    }
+                }
+            }
+            Step.COLLECT -> {
+                Text("Tagihan ${moneyLabel(requireNotNull(t.price))}. Konfirmasi jumlah akhir suku cadang:")
+                if (parts.isEmpty()) Text("Tanpa suku cadang")
+                for (p in parts) products.find { it.id == p.productId }?.let {
+                    Text("${it.name}: ${quantityLabel(p.consumed ?: p.quantity)} ${it.unitOfSale.label}")
+                }
+                Field("Uang tunai diterima (Rp)", value, KeyboardType.Number, enabled = !t.cancelled) { value = it }
+            }
+            else -> Field(when (step) {
+                Step.QUOTE -> "Estimasi (Rp)"
+                Step.APPROVE -> "Nominal disetujui pelanggan (Rp)"
+                else -> "Harga final (Rp)"
+            }, value, KeyboardType.Number) { value = it }
+        }
+        PinField(pin) { pin = it }
+    }
+}
+

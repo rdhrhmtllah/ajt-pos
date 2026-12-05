@@ -1,0 +1,289 @@
+package id.ajtelektronik.pos
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+@Composable
+internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int) {
+    var cash by rememberSaveable { mutableStateOf("") }
+    var discount by rememberSaveable { mutableStateOf("") }
+    var reason by rememberSaveable { mutableStateOf("") }
+    var editDiscount by rememberSaveable { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val busy = model.busy
+    val discountValue = discount.ifBlank { "0" }.toLongOrNull()?.takeIf { it <= subtotal }
+    val total = discountValue?.let { subtotal - it }
+    val paid = cash.toLongOrNull()
+
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Pembayaran tunai", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("$itemCount jenis barang · Subtotal ${moneyLabel(subtotal)}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Total yang harus dibayar", style = MaterialTheme.typography.bodySmall)
+                    Text(total?.let(::moneyLabel) ?: "Periksa potongan",
+                        style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (total != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (listOf(total) + cashSuggestions(total)).forEach { amount ->
+                        val choose = { focus.clearFocus(); cash = amount.toString(); model.clearError() }
+                        val label = if (amount == total) "Uang pas" else moneyLabel(amount)
+                        val buttonModifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        if (paid == amount) {
+                            FilledTonalButton(onClick = choose, enabled = !busy, modifier = buttonModifier,
+                                contentPadding = PaddingValues(horizontal = 6.dp)) { Text(label) }
+                        } else {
+                            OutlinedButton(onClick = choose, enabled = !busy, modifier = buttonModifier,
+                                contentPadding = PaddingValues(horizontal = 6.dp)) { Text(label) }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RupiahField("Uang diterima", cash, enabled = !busy, modifier = Modifier.weight(1.4f)) {
+                    cash = it
+                    model.clearError()
+                }
+                PinField(pin, label = "PIN", enabled = !busy, modifier = Modifier.weight(1f)) {
+                    pin = it
+                    model.clearError()
+                }
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Box(Modifier.fillMaxWidth().padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                    val short = total != null && paid != null && paid < total
+                    val value = if (total == null || paid == null) "—" else moneyLabel(if (short) total - paid else paid - total)
+                    AmountRow(if (short) "Kurang" else "Kembalian", value)
+                }
+            }
+            if (editDiscount) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Potongan", style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = {
+                        editDiscount = false
+                        discount = ""
+                        reason = ""
+                        model.clearError()
+                    }, enabled = !busy) { Text("Hapus potongan") }
+                }
+                RupiahField("Nominal potongan", discount, enabled = !busy) { discount = it; model.clearError() }
+                if (discountValue != null && discountValue > 0) Field("Alasan potongan", reason,
+                    enabled = !busy) { reason = it; model.clearError() }
+            } else {
+                TextButton(onClick = { editDiscount = true }, enabled = !busy) { Text("+ Tambah potongan") }
+            }
+        }
+        ErrorText(model.error)
+        Button(
+            onClick = { focus.clearFocus(); model.checkout(discount, reason, cash, pin) },
+            enabled = !busy && total != null && paid != null && paid >= total && pin.length == 4,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            if (busy) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text("Memproses pembayaran…")
+                }
+            } else Text("Bayar")
+        }
+    }
+}
+
+@Composable
+private fun RupiahField(
+    label: String, value: String, enabled: Boolean,
+    modifier: Modifier = Modifier.fillMaxWidth(), onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { rupiahInputDigits(it)?.let(onChange) },
+        modifier = modifier,
+        enabled = enabled,
+        label = { Text(label) },
+        prefix = { Text("Rp") },
+        placeholder = { Text("0") },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        visualTransformation = RupiahGrouping,
+    )
+}
+
+private object RupiahGrouping : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val grouped = groupedRupiahDigits(text.text)
+        val digitEnds = grouped.indices.filter { grouped[it] != '.' }.map { it + 1 }
+        return TransformedText(AnnotatedString(grouped), object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = if (offset == 0) 0 else digitEnds[offset - 1]
+            override fun transformedToOriginal(offset: Int): Int = digitEnds.count { it <= offset }
+        })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReceiptHistorySheet(receipt: SaleReceipt, close: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface) {
+        ReceiptPanel(receipt, close)
+    }
+}
+
+@Composable
+internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit) {
+    val sale = receipt.sale
+    var expanded by rememberSaveable(sale.id) { mutableStateOf(!receipt.justPaid) }
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            horizontalAlignment = if (receipt.justPaid) Alignment.CenterHorizontally else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (receipt.justPaid) PaymentSuccessMark()
+            Text(if (receipt.justPaid) "Pembayaran berhasil" else "Rincian penjualan",
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} WIB · Tunai",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Petugas ${sale.operatorName} · ${receipt.lines.size} jenis barang",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("Kembalian", style = MaterialTheme.typography.bodySmall)
+                        Text(moneyLabel(sale.cashReceived - sale.total),
+                            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+            item { AmountRow("Total penjualan", moneyLabel(sale.total)) }
+            item { AmountRow("Uang diterima", moneyLabel(sale.cashReceived)) }
+            if (sale.discount > 0) item { AmountRow("Potongan", moneyLabel(sale.discount)) }
+            if (receipt.justPaid) item {
+                OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (expanded) "Sembunyikan rincian barang" else "Rincian barang")
+                }
+            }
+            if (expanded) {
+                item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
+                items(receipt.lines, key = { it.id }) { line ->
+                    AmountRow("${line.productName} · ${quantityLabel(line.quantity)} ${UnitOfSale.valueOf(line.unit).label}",
+                        moneyLabel(line.total))
+                }
+            }
+        }
+        Button(onClick = finish, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(if (receipt.justPaid) "Transaksi baru" else "Tutup rincian")
+        }
+    }
+}
+
+@Composable
+private fun PaymentSuccessMark() {
+    val scale = remember { Animatable(0.72f) }
+    val ripple = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch { scale.animateTo(1f, tween(320)) }
+        launch { ripple.animateTo(1f, tween(520)) }
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp).graphicsLayer {
+            scaleX = 1f + ripple.value * 0.28f
+            scaleY = scaleX
+            alpha = (1f - ripple.value) * 0.45f
+        }.border(BorderStroke(2.dp, primary), CircleShape))
+        Box(Modifier.size(56.dp).graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+        }.background(primary, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(30.dp))
+        }
+    }
+}

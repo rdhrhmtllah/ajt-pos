@@ -1,0 +1,162 @@
+package id.ajtelektronik.pos
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class OperationsTest {
+    private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var db: StoreDatabase
+    private lateinit var store: StoreRepository
+    private lateinit var repairs: RepairRepository
+    private lateinit var product: StockItem
+    private val pin = "2753"
+
+    @Before fun setup() = runBlocking {
+        db = Room.inMemoryDatabaseBuilder(context, StoreDatabase::class.java).build()
+        store = StoreRepository(db)
+        repairs = RepairRepository(db, store)
+        store.createOperator("Pemilik uji", pin)
+        store.saveProduct(null, ProductDraft("Part uji", "Uji", UnitOfSale.PCS, "100", "10"), pin)
+        val id = store.inventory.first().single().id
+        repeat(2) { store.receiveStock(id, "10", false, "100", "Pemasok uji", pin, "receipt") }
+        product = db.dao().item(id)!!
+        assertEquals(1000L, product.stock)
+    }
+
+    @After fun cleanup() = db.close()
+
+    private suspend fun ticket() = db.repairs().ticket("uji")!!
+    private suspend fun act(action: RepairAction) = repairs.apply(ticket(), action, pin)
+    private suspend fun reserve() {
+        repairs.create("uji", "Nama uji", "0800", "Alamat uji", "Barang uji", "Keluhan uji", pin)
+        act(RepairAction.Start)
+        act(RepairAction.Assign("Teknisi uji"))
+        act(RepairAction.Reserve(product.id, "6"))
+    }
+
+    private suspend fun rejected(action: suspend () -> Unit) {
+        try { action(); fail("Operasi seharusnya ditolak") } catch (_: IllegalArgumentException) {}
+    }
+
+    @Test fun cancellationAndPickupAreAtomicAndIdempotent() = runBlocking {
+        reserve()
+        act(RepairAction.Quote("300"))
+        rejected { act(RepairAction.Ready("200")) }
+        rejected { store.checkout(listOf(CartLine(product, 500)), 0, "", 500, pin, "sale") }
+        rejected { store.adjustStock(mapOf(product.id to "5"), StockAdjustment.STOCKTAKE, "", pin, "opname") }
+        rejected { act(RepairAction.Cancel(emptyMap())) }
+        act(RepairAction.Cancel(mapOf(product.id to "2")))
+        assertEquals(800L, db.dao().item(product.id)!!.available)
+        assertTrue(store.audit.first().any { "terpakai 2, kembali layak jual 4" in it.description })
+        val ready = ticket()
+        rejected { act(RepairAction.Collect("100")) }
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER fail_close BEFORE UPDATE ON Ticket WHEN NEW.stage='COLLECTED' BEGIN SELECT RAISE(ABORT,'uji rollback'); END")
+        try { act(RepairAction.Collect("0")); fail() } catch (_: android.database.sqlite.SQLiteException) {}
+        assertEquals(1000L, db.dao().item(product.id)!!.stock)
+        assertEquals(Stage.READY.name, ticket().stage)
+        sql.execSQL("DROP TRIGGER fail_close")
+        repeat(2) { repairs.apply(ready, RepairAction.Collect("0"), pin) }
+        val item = db.dao().item(product.id)!!
+        assertEquals(800L, item.stock)
+        assertEquals(0L, item.reserved)
+        assertEquals(0L, ticket().cash!!)
+        assertEquals(Stage.COLLECTED.name, ticket().stage)
+    }
+
+    @Test fun approvalSaleRetryAndEncryptedRecovery() = runBlocking {
+        reserve()
+        act(RepairAction.Quote("210"))
+        act(RepairAction.Approve("200"))
+        act(RepairAction.Ready("200"))
+        val cart = listOf(CartLine(product, 400))
+        repeat(2) { store.checkout(cart, 0, "", 400, pin, "sale") }
+        assertEquals(1, store.sales.first().size)
+        rejected { act(RepairAction.Collect("199")) }
+        val bytes = ByteArrayOutputStream()
+        OperationalBackup(db).export(bytes, "Sandi contoh panjang")
+        val copy = Room.inMemoryDatabaseBuilder(context, StoreDatabase::class.java).build()
+        try {
+            val archive = OperationalBackup(copy)
+            val damaged = bytes.toByteArray().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+            rejected { archive.restore(ByteArrayInputStream(damaged), "Sandi contoh panjang") }
+            assertNull(copy.dao().operator())
+            archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang")
+            rejected { archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang") }
+            val restored = StoreRepository(copy)
+            assertEquals("Pemilik uji", restored.authenticate(pin).name)
+            assertEquals(store.saleLines("sale"), restored.saleLines("sale"))
+            assertEquals(0L, copy.dao().item(product.id)!!.available)
+            RepairRepository(copy, restored).apply(ticket(), RepairAction.Collect("250"), pin)
+            assertEquals(0L, copy.dao().item(product.id)!!.stock)
+            assertEquals(250L, copy.repairs().ticket("uji")!!.cash!!)
+        } finally { copy.close() }
+    }
+
+    @Test fun concurrentCashiersCannotBothSellLastAvailableUnits() = runBlocking {
+        reserve()
+        val outcomes = listOf("s1", "s2").map { request ->
+            async(Dispatchers.Default) {
+                try {
+                    store.checkout(listOf(CartLine(product, 400)), 0, "", 400, pin, request)
+                    true
+                } catch (_: IllegalArgumentException) { false }
+            }
+        }.awaitAll()
+        assertEquals(1, outcomes.count { it })
+        assertEquals(0L, db.dao().item(product.id)!!.available)
+        assertEquals(600L, db.dao().item(product.id)!!.stock)
+    }
+
+    @Test fun pinFailuresPersistAndDoNotAuthorizeWrites() = runBlocking {
+        repeat(5) { rejected { store.authenticate("1111") } }
+        rejected { StoreRepository(db).authenticate(pin) }
+        assertEquals(5, db.dao().attempts()!!.failures)
+    }
+
+    @Test fun versionOneOpensThroughRoomWithOriginalStock() = runBlocking {
+        val file = "uji-${UUID.randomUUID()}.db"
+        val path = context.getDatabasePath(file)
+        path.parentFile!!.mkdirs()
+        try {
+            val schema = InstrumentationRegistry.getInstrumentation().context.assets.open(
+                "id.ajtelektronik.pos.StoreDatabase/1.json").bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
+            SQLiteDatabase.openOrCreateDatabase(path, null).use { old ->
+                val entities = schema.getJSONArray("entities")
+                for (i in 0 until entities.length()) {
+                    val entity = entities.getJSONObject(i)
+                    fun ddl(s: String) = old.execSQL(s.replace("\${TABLE_NAME}", entity.getString("tableName")))
+                    ddl(entity.getString("createSql"))
+                    val indices = entity.optJSONArray("indices") ?: org.json.JSONArray()
+                    for (j in 0 until indices.length()) ddl(indices.getJSONObject(j).getString("createSql"))
+                }
+                old.execSQL("INSERT INTO Product VALUES ('p','Kabel','uji','METER',100,50,0,NULL,NULL,NULL)")
+                old.execSQL("INSERT INTO StockMovement VALUES ('m','p',250,'MASUK','r','o',10)")
+                val setup = schema.getJSONArray("setupQueries")
+                for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
+                old.version = 1
+            }
+            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2).build()
+            try { assertEquals(250L, migrated.dao().item("p")!!.available) } finally { migrated.close() }
+        } finally { context.deleteDatabase(file) }
+    }
+}
+
