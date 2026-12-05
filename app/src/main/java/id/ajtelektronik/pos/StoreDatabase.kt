@@ -154,7 +154,7 @@ interface StoreDao {
     """)
     suspend fun item(id: String): StockItem?
 
-    @Query("SELECT COUNT(*) FROM Product WHERE barcode = :barcode AND id != :productId")
+    @Query("SELECT COUNT(*) FROM Product WHERE barcode = :barcode COLLATE NOCASE AND id != :productId")
     suspend fun matchingBarcode(barcode: String, productId: String): Int
 
     @Query("SELECT * FROM Sale ORDER BY createdAt DESC, id DESC")
@@ -168,6 +168,7 @@ interface StoreDao {
 
     @Query("SELECT * FROM Sale WHERE id=:id")
     suspend fun sale(id: String): Sale?
+    @Update suspend fun updateOperator(operator: Operator)
     @Insert suspend fun insertOperator(operator: Operator)
     @Insert suspend fun insertProduct(product: Product)
     @Update suspend fun updateProduct(product: Product)

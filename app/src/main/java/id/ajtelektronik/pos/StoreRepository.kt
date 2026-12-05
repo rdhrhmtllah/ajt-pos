@@ -22,7 +22,8 @@ data class ProductDraft(
     val purchaseFactor: String = "",
 )
 
-class Staff(val name: String) {
+class Staff(rawName: String) {
+    val name = rawName.trim().replace(Regex("\\s+"), " ")
     init { require(name.isNotBlank() && name.length <= 80) { "Nama petugas wajib diisi, maksimal 80 karakter." } }
     val id: String = "petugas:" + name.lowercase(java.util.Locale.ROOT)
 }
@@ -38,7 +39,7 @@ enum class StockAdjustment(val label: String) {
     OTHER("Lainnya"), STOCKTAKE("Opname"),
 }
 
-class StoreRepository(private val database: StoreDatabase) {
+class StoreRepository(private val database: StoreDatabase, private val boot: Int = 0) {
     private val dao = database.dao()
     val inventory = dao.inventory()
     val sales = dao.sales()
@@ -48,7 +49,7 @@ class StoreRepository(private val database: StoreDatabase) {
 
     suspend fun createOperator(name: String, pin: String) {
         require(name.isNotBlank()) { "Isi nama pemilik." }
-        require(pin.matches(Regex("[0-9]{4}"))) { "PIN harus 4 angka." }
+        requireNewPin(pin)
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val operator = Operator(newId(), name.trim(), encode(salt), encode(hash(pin, salt)))
         database.withTransaction {
@@ -58,24 +59,53 @@ class StoreRepository(private val database: StoreDatabase) {
         }
     }
 
+    suspend fun checkPinDelay() {
+        val attempts = dao.attempts() ?: return
+        val remaining = pinWaitMillis(attempts.failures, attempts.retryAfter, boot,
+            android.os.SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        require(remaining == 0L) { "Tunggu ${(remaining + 999) / 1000} detik sebelum mencoba PIN lagi." }
+    }
+
+    suspend fun matches(owner: Operator, pin: String): Boolean {
+        if (!validExistingPin(pin)) return false
+        val actual = hash(pin, Base64.decode(owner.pinSalt, Base64.NO_WRAP))
+        return MessageDigest.isEqual(Base64.decode(owner.pinHash, Base64.NO_WRAP), actual)
+    }
+
+    suspend fun recordFailedPin() = database.withTransaction {
+        checkPinDelay()
+        val failures = ((dao.attempts()?.failures ?: 0) + 1).coerceAtMost(10)
+        val deadline = pinDeadline(failures, boot, android.os.SystemClock.elapsedRealtime())
+        dao.attempts(PinAttempts(failures = failures, retryAfter = deadline))
+    }
+
     suspend fun authenticate(pin: String): Operator {
-        require(pin.matches(Regex("[0-9]{4}"))) { "PIN harus 4 angka." }
-        return database.withTransaction {
-            val attempts = dao.attempts() ?: PinAttempts()
-            val now = System.currentTimeMillis()
-            require(now >= attempts.retryAfter) { "Terlalu banyak percobaan PIN. Tunggu sebentar." }
-            val operator = requireNotNull(dao.operator()) { "Daftarkan pemilik dahulu." }
-            val actual = hash(pin, Base64.decode(operator.pinSalt, Base64.NO_WRAP))
-            if (MessageDigest.isEqual(Base64.decode(operator.pinHash, Base64.NO_WRAP), actual)) {
-                if (attempts.failures > 0) dao.attempts(PinAttempts())
-                operator
-            } else {
-                val failures = (attempts.failures + 1).coerceAtMost(10)
-                val delay = if (failures < 5) 0L else (30_000L shl (failures - 5))
-                dao.attempts(PinAttempts(failures = failures, retryAfter = now + delay))
-                null
-            }
-        } ?: throw IllegalArgumentException("PIN salah.")
+        require(validExistingPin(pin)) { "Masukkan PIN pemilik." }
+        checkPinDelay()
+        val owner = requireNotNull(dao.operator()) { "Daftarkan pemilik dahulu." }
+        if (!matches(owner, pin)) {
+            recordFailedPin()
+            throw IllegalArgumentException("PIN salah.")
+        }
+        database.withTransaction {
+            checkPinDelay()
+            require(dao.operator() == owner) { "PIN telah berubah. Coba lagi." }
+            if ((dao.attempts()?.failures ?: 0) > 0) dao.attempts(PinAttempts())
+        }
+        return owner
+    }
+
+    suspend fun changePin(previous: String, replacement: String) {
+        val owner = authenticate(previous)
+        requireNewPin(replacement)
+        require(previous != replacement) { "Pilih PIN yang berbeda." }
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val updated = owner.copy(pinSalt = encode(salt), pinHash = encode(hash(replacement, salt)))
+        database.withTransaction {
+            require(dao.operator() == owner) { "PIN telah berubah. Coba lagi." }
+            dao.updateOperator(updated)
+            dao.insertAudit(AuditEvent(newId(), owner.id, owner.name, owner.id, "Mengganti PIN pemilik", System.currentTimeMillis()))
+        }
     }
 
     suspend fun saveProduct(productId: String?, draft: ProductDraft, pin: String, operator: Staff) {

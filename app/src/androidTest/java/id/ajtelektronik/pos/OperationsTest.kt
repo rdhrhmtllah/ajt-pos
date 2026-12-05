@@ -28,7 +28,7 @@ class OperationsTest {
     private lateinit var repairs: RepairRepository
     private lateinit var product: StockItem
     private val staff = Staff("Petugas uji")
-    private val pin = "2753"
+    private val pin = "275368"
 
     @Before fun setup() = runBlocking {
         db = Room.inMemoryDatabaseBuilder(context, StoreDatabase::class.java).build()
@@ -102,6 +102,7 @@ class OperationsTest {
             rejected { archive.restore(ByteArrayInputStream(damaged), "Sandi contoh panjang", pin) }
             rejected { archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", "0000") }
             assertNull(copy.dao().operator())
+            assertEquals(1, copy.dao().attempts()!!.failures)
             archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", pin)
             rejected { archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", pin) }
             val restored = StoreRepository(copy)
@@ -136,10 +137,11 @@ class OperationsTest {
         rejected { store.checkout(cart, 5, "Uji", 100, "", "s", staff) }
         val sale = store.checkout(cart, 0, "", 100, "", "s", staff).first
         assertEquals(staff.name, sale.operatorName)
-        repairs.apply(ticket(), RepairAction.Ready("100"), "", staff)
-        rejected { repairs.apply(ticket(), RepairAction.Reprice("80"), "", staff) }
+        rejected { repairs.apply(ticket(), RepairAction.Ready("100"), "", staff) }
+        repairs.apply(ticket(), RepairAction.Ready("100"), pin, staff)
+        rejected { repairs.apply(ticket(), RepairAction.Reprice("80", "Koreksi"), "", staff) }
         rejected { repairs.apply(ticket(), RepairAction.Cancel(mapOf(product.id to "0")), "", staff) }
-        repairs.apply(ticket(), RepairAction.Reprice("80"), pin, staff)
+        repairs.apply(ticket(), RepairAction.Reprice("80", "Koreksi"), pin, staff)
         assertEquals(80L, ticket().price!!)
         assertTrue(store.audit.first().any { it.operatorName == staff.name && "Harga final diubah" in it.description })
     }

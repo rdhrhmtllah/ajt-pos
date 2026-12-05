@@ -42,7 +42,7 @@ fun RepairScreen(model: StoreViewModel) {
                         Text("Tiket servis", style = MaterialTheme.typography.headlineSmall)
                         Button(onClick = { model.clearError(); newTicket = true }) { Text("Tiket baru") }
                     }
-                    Field("Cari nomor servis atau nama pelanggan", query) { query = it }
+                    Field("Cari nomor servis, nama, atau telepon", query) { query = it }
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         item { FilterChip(selected = stage == null, onClick = { stage = null }, label = { Text("Semua") }) }
                         items(Stage.entries.toList()) { option ->
@@ -183,12 +183,17 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
 private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: List<RepairPart>,
                          products: List<StockItem>, close: () -> Unit) {
     var value by remember { mutableStateOf(when (step) {
+        Step.READY -> t.approved?.toString().orEmpty()
         Step.REPRICE -> t.price?.toString().orEmpty()
         Step.ASSIGN -> t.technician
         Step.APPROVE -> t.estimate?.toString().orEmpty()
         Step.COLLECT -> t.price?.toString().orEmpty()
         else -> ""
     }) }
+    var priceReason by rememberSaveable { mutableStateOf("") }
+    val setsPrice = step == Step.READY || step == Step.REPRICE
+    val needsPin = step == Step.CANCEL || (setsPrice && (t.approved == null || value.toLongOrNull() != t.approved))
+    val needsReason = step == Step.REPRICE || (setsPrice && needsPin && t.approved != null)
     val expected = remember { t }
     var query by remember { mutableStateOf("") }
     var product by remember { mutableStateOf<StockItem?>(null) }
@@ -201,13 +206,13 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
             Step.PART -> RepairAction.Reserve(requireNotNull(product).id, value)
             Step.QUOTE -> RepairAction.Quote(value)
             Step.APPROVE -> RepairAction.Approve(value)
-            Step.READY -> RepairAction.Ready(value)
-            Step.REPRICE -> RepairAction.Reprice(value)
+            Step.READY -> RepairAction.Ready(value, priceReason)
+            Step.REPRICE -> RepairAction.Reprice(value, priceReason)
             Step.CANCEL -> RepairAction.Cancel(used.toMap())
             Step.COLLECT -> RepairAction.Collect(value)
         }
         model.repairAction(expected, action, pin, close)
-    }, enabled = (step != Step.PART || product != null) && (step !in listOf(Step.CANCEL, Step.REPRICE) || pin.length == 4)) {
+    }, enabled = (step != Step.PART || product != null) && (!needsPin || validExistingPin(pin)) && (!needsReason || priceReason.isNotBlank())) {
         when (step) {
             Step.START -> Text("Mulai pengerjaan ${t.device}?")
             Step.ASSIGN -> {
@@ -255,7 +260,8 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
                 else -> "Harga final (Rp)"
             }, value, KeyboardType.Number) { value = it }
         }
-        if (step == Step.CANCEL || step == Step.REPRICE) PinField(pin) { pin = it }
+        if (needsReason) Field("Alasan perubahan harga", priceReason) { priceReason = it }
+        if (needsPin) PinField(pin) { pin = it }
     }
 }
 

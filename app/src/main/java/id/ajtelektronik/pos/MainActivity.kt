@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2, migration2To3).build()
-    private val store = StoreRepository(database)
+    private val store = StoreRepository(database, android.provider.Settings.Global.getInt(application.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
     val staffNames = store.staffNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })
     val repairs = RepairRepository(database, store)
@@ -70,7 +70,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun backup(uri: android.net.Uri, password: String, pin: String, restore: Boolean, done: () -> Unit) = runAction {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val resolver = getApplication<Application>().contentResolver
-            val archive = OperationalBackup(database)
+            val archive = OperationalBackup(database, store)
             if (restore) {
                 requireNotNull(resolver.openInputStream(uri)).use { archive.restore(it, password, pin) }
             } else {
@@ -86,6 +86,26 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
         done()
     }
+
+    var ownerMode by mutableStateOf(false)
+        private set
+    var upgradePin by mutableStateOf(false)
+        private set
+    fun confirmOwner(pin: String, done: () -> Unit) = runAction {
+        store.authenticate(pin)
+        upgradePin = pin.length == 4
+        ownerMode = !upgradePin
+        done()
+    }
+    fun changePin(previous: String, replacement: String, confirmation: String, done: () -> Unit) = runAction {
+        require(replacement == confirmation) { "Konfirmasi PIN belum sama." }
+        store.changePin(previous, replacement)
+        ownerMode = true
+        upgradePin = false
+        notice = "PIN pemilik diperbarui"
+        done()
+    }
+    fun closeOwnerMode() { ownerMode = false; upgradePin = false }
 
     private var lastInteraction = 0L
     private var idleWatch: Job? = null
@@ -115,6 +135,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun closeReceipt() { receipt = null }
     fun lock() {
         if (!busy) {
+            closeOwnerMode()
             operatorName?.let { if (cart.isNotEmpty()) heldCarts[it] = cart to saleRequest }
             cart = emptyList()
             operatorName = null

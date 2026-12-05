@@ -154,7 +154,7 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
         ErrorText(model.error)
         Button(
             onClick = { focus.clearFocus(); model.checkout(discount, reason, cash, pin) },
-            enabled = !busy && total != null && paid != null && paid >= total && (discountValue == 0L || (pin.length == 4 && reason.isNotBlank())),
+            enabled = !busy && total != null && paid != null && paid >= total && (discountValue == 0L || (validExistingPin(pin) && reason.isNotBlank())),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             if (busy) {

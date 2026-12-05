@@ -184,7 +184,7 @@ private fun SignIn(model: StoreViewModel, setup: Boolean) {
         ErrorText(model.error)
         Button(
             onClick = { model.unlock(name, pin, setup, confirm) },
-            enabled = !model.busy && name.isNotBlank() && (!setup || (pin.length == 4 && confirm.length == 4)),
+            enabled = !model.busy && name.isNotBlank() && (!setup || (pin.length in 6..12 && confirm == pin)),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (setup) "Simpan dan buka kasir" else "Buka kasir") }
     }
@@ -226,7 +226,7 @@ private fun Inventory(model: StoreViewModel) {
                         ProductRow(item)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text("Modal ${moneyLabel(item.averageCost)}")
+                            if (model.ownerMode) Text("Modal ${moneyLabel(item.averageCost)}")
                             TextButton(onClick = { model.clearError(); editing = item.id }) { Text("Ubah") }
                             TextButton(onClick = { model.clearError(); receiving = item.id }) { Text("Barang masuk") }
                         }
@@ -238,7 +238,8 @@ private fun Inventory(model: StoreViewModel) {
     }
     if (adding) ProductDialog(model, null) { adding = false }
     products.firstOrNull { it.id == editing }?.let { item ->
-        ProductDialog(model, item) { editing = null }
+        if (model.ownerMode) ProductDialog(model, item) { editing = null }
+        else OwnerGate(model, { editing = null })
     }
     products.firstOrNull { it.id == receiving }?.let { item ->
         ReceiveStockDialog(model, item) { receiving = null }
@@ -410,7 +411,8 @@ private fun ActivityLog(model: StoreViewModel) {
     val events by model.audit.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         item { BackupControl(model, restore = false) }
-        items(events, key = { it.id }) { event ->
+        item { OwnerSettings(model) }
+        if (model.ownerMode) items(events, key = { it.id }) { event ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text(event.description, style = MaterialTheme.typography.titleSmall)
@@ -479,7 +481,7 @@ internal fun PinField(
     modifier: Modifier = Modifier.fillMaxWidth(), change: (String) -> Unit,
 ) {
     Field(label, value, KeyboardType.NumberPassword, PasswordVisualTransformation(), enabled, modifier) {
-        change(it.filter { digit -> digit in '0'..'9' }.take(4))
+        change(it.filter { digit -> digit in '0'..'9' }.take(12))
     }
 }
 

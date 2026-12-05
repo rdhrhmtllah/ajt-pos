@@ -33,7 +33,7 @@ data class PinAttempts(@PrimaryKey val id: Int = 1, val failures: Int = 0, val r
 @Dao
 interface RepairDao {
     @Query("""SELECT * FROM Ticket WHERE (:stage = '' OR stage = :stage)
-        AND (instr(lower(id), lower(:query)) > 0 OR instr(lower(customer), lower(:query)) > 0)
+        AND (instr(lower(id), lower(:query)) > 0 OR instr(lower(customer), lower(:query)) > 0 OR instr(phone, :query) > 0)
         ORDER BY createdAt DESC, id LIMIT :limit""")
     fun tickets(query: String, stage: String, limit: Int): Flow<List<Ticket>>
     @Query("SELECT * FROM Ticket WHERE id=:id")

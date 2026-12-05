@@ -12,7 +12,8 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /** The table order also defines the foreign-key insertion order for recovery. */
-internal class OperationalBackup(private val db: StoreDatabase) {
+internal class OperationalBackup(private val db: StoreDatabase, private val store: StoreRepository = StoreRepository(db)) {
+    private class BackupPinMismatch : RuntimeException()
     private val tables = listOf("Operator", "Product", "StockReceipt", "Sale", "SaleLine",
         "StockMovement", "AuditEvent", "Ticket", "RepairPart")
     private val magic = "AJTPOS02".toByteArray(Charsets.US_ASCII)
@@ -90,6 +91,9 @@ internal class OperationalBackup(private val db: StoreDatabase) {
                 }
                 importTables(data, ownerPin)
             }
+        } catch (denied: BackupPinMismatch) {
+            store.recordFailedPin()
+            throw IllegalArgumentException("PIN pemilik cadangan salah.")
         } catch (failure: IOException) {
             throw IllegalArgumentException("Cadangan terpotong, rusak, atau sandinya salah.", failure)
         }
@@ -146,7 +150,10 @@ internal class OperationalBackup(private val db: StoreDatabase) {
                     "Relasi pada cadangan tidak valid."
                 }
                 require(sql.query("SELECT COUNT(*) FROM Operator").use { it.moveToFirst(); it.getLong(0) == 1L }) { "Jumlah pemilik cadangan tidak sesuai." }
-                val owner = StoreRepository(db).authenticate(ownerPin)
+                val owner = requireNotNull(db.dao().operator())
+                store.checkPinDelay()
+                if (!store.matches(owner, ownerPin)) throw BackupPinMismatch()
+                db.dao().attempts(PinAttempts())
                 db.dao().insertAudit(AuditEvent(java.util.UUID.randomUUID().toString(), owner.id, owner.name,
                     owner.id, "Memulihkan cadangan operasional", System.currentTimeMillis()))
             }

@@ -32,7 +32,7 @@ fun BackupControl(model: StoreViewModel, restore: Boolean) {
                 uri = null
                 Toast.makeText(context, if (restore) "Data dipulihkan. Pilih nama petugas." else "Cadangan disimpan.", Toast.LENGTH_LONG).show()
             }
-        }, enabled = password.length >= 10 && pin.length == 4 && (restore || password == confirm)) {
+        }, enabled = password.length >= 10 && validExistingPin(pin) && (restore || password == confirm)) {
             Text(if (restore) "Masukkan sandi cadangan dan PIN pemilik yang berlaku saat cadangan dibuat."
                  else "Simpan sandi cadangan terpisah dari berkas. Sandi ini diperlukan untuk mengembalikan inventori, transaksi, tiket, dan PIN.")
             Field("Sandi cadangan (minimal 10 karakter)", password, KeyboardType.Password, PasswordVisualTransformation()) { password = it }

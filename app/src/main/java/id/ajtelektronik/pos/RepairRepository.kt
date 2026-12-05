@@ -10,8 +10,8 @@ sealed interface RepairAction {
     data class Quote(val amount: String) : RepairAction
     data class Approve(val amount: String) : RepairAction
     data class Cancel(val consumed: Map<String, String>) : RepairAction
-    data class Reprice(val amount: String) : RepairAction
-    data class Ready(val amount: String) : RepairAction
+    data class Reprice(val amount: String, val reason: String = "") : RepairAction
+    data class Ready(val amount: String, val reason: String = "") : RepairAction
     data class Collect(val cash: String) : RepairAction
 }
 
@@ -37,7 +37,18 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
     }
 
     suspend fun apply(expected: Ticket, action: RepairAction, pin: String, operator: Staff) {
-        if (action is RepairAction.Cancel || action is RepairAction.Reprice) store.authenticate(pin)
+        val quotedPrice = when (action) {
+            is RepairAction.Ready -> rupiah(action.amount)
+            is RepairAction.Reprice -> rupiah(action.amount)
+            else -> null
+        }
+        val observed = requireNotNull(dao.ticket(expected.id)) { "Tiket tidak ditemukan." }
+        val needsApproval = quotedPrice != null && quotedPrice != observed.approved
+        if (needsApproval || action is RepairAction.Cancel) store.authenticate(pin)
+        if (needsApproval && observed.approved != null || action is RepairAction.Reprice) {
+            val reason = if (action is RepairAction.Ready) action.reason else (action as RepairAction.Reprice).reason
+            require(reason.isNotBlank()) { "Isi alasan penetapan harga." }
+        }
         db.withTransaction {
             val t = requireNotNull(dao.ticket(expected.id)) { "Tiket tidak ditemukan." }
             val stage = Stage.valueOf(t.stage)
@@ -45,7 +56,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                 require(t.cash == rupiah(action.cash)) { "Pengambilan sudah tercatat dengan nominal tunai berbeda." }
                 return@withTransaction
             }
-            require(t.revision == expected.revision) { "Tiket sudah berubah. Periksa ulang." }
+            require(t.revision == expected.revision && t.revision == observed.revision) { "Tiket sudah berubah. Periksa ulang." }
             fun allow(vararg allowed: Stage) = require(stage in allowed) { "Tahap tiket tidak sesuai." }
             val next = when (action) {
                 RepairAction.Start -> {
@@ -78,13 +89,14 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                 }
                 is RepairAction.Ready -> {
                     allow(Stage.WORKING)
-                    t.copy(stage = Stage.READY.name, price = rupiah(action.amount))
+                    if (needsApproval) log(operator, t.id, "Otorisasi harga final · disetujui ${t.approved?.let(::moneyLabel) ?: \"belum ada\"} · ${action.reason}")
+                    t.copy(stage = Stage.READY.name, price = quotedPrice)
                 }
                 is RepairAction.Reprice -> {
                     allow(Stage.READY)
                     require(!t.cancelled) { "Servis batal selalu gratis." }
                     val price = rupiah(action.amount)
-                    log(operator, t.id, "Harga final diubah dengan PIN pemilik: ${moneyLabel(requireNotNull(t.price))} → ${moneyLabel(price)}")
+                    log(operator, t.id, "Harga final diubah (${action.reason.trim()}): ${moneyLabel(requireNotNull(t.price))} → ${moneyLabel(price)}")
                     t.copy(price = price)
                 }
                 is RepairAction.Cancel -> {
