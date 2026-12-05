@@ -22,6 +22,11 @@ data class ProductDraft(
     val purchaseFactor: String = "",
 )
 
+class Staff(val name: String) {
+    init { require(name.isNotBlank() && name.length <= 80) { "Nama petugas wajib diisi, maksimal 80 karakter." } }
+    val id: String = "petugas:" + name.lowercase(java.util.Locale.ROOT)
+}
+
 data class CartLine(val item: StockItem, val quantity: Long) {
     val total: Long get() = lineTotal(quantity, item.price)
 }
@@ -37,6 +42,7 @@ class StoreRepository(private val database: StoreDatabase) {
     val sales = dao.sales()
     val audit = dao.audit()
     val operatorCount = dao.operatorCount()
+    val staffNames = dao.staffNames()
 
     suspend fun createOperator(name: String, pin: String) {
         require(name.isNotBlank()) { "Isi nama pemilik." }
@@ -46,7 +52,7 @@ class StoreRepository(private val database: StoreDatabase) {
         database.withTransaction {
             require(dao.operator() == null) { "Pemilik sudah terdaftar." }
             dao.insertOperator(operator)
-            audit(operator, operator.id, "Mendaftarkan PIN pemilik", System.currentTimeMillis())
+            dao.insertAudit(AuditEvent(newId(), operator.id, operator.name, operator.id, "Mendaftarkan PIN pemilik", System.currentTimeMillis()))
         }
     }
 
@@ -70,9 +76,9 @@ class StoreRepository(private val database: StoreDatabase) {
         } ?: throw IllegalArgumentException("PIN salah.")
     }
 
-    suspend fun saveProduct(productId: String?, draft: ProductDraft, pin: String) {
+    suspend fun saveProduct(productId: String?, draft: ProductDraft, pin: String, operator: Staff) {
         require(draft.name.isNotBlank() && draft.category.isNotBlank()) { "Isi nama dan kategori barang." }
-        val operator = authenticate(pin)
+        authenticate(pin)
         val factor = draft.purchaseFactor.takeIf { it.isNotBlank() }?.let { quantity(it, draft.unit) }
         val purchaseUnit = draft.purchaseUnit.trim().ifEmpty { null }
         require((purchaseUnit == null) == (factor == null)) { "Isi satuan beli dan konversinya bersamaan." }
@@ -110,10 +116,10 @@ class StoreRepository(private val database: StoreDatabase) {
         }
     }
 
-    suspend fun adjustStock(counts: Map<String, String>, reason: StockAdjustment, note: String, pin: String, requestId: String) {
+    suspend fun adjustStock(counts: Map<String, String>, reason: StockAdjustment, note: String, pin: String, requestId: String, operator: Staff) {
         require(counts.isNotEmpty()) { "Isi jumlah fisik minimal satu barang." }
         require(reason != StockAdjustment.OTHER || note.isNotBlank()) { "Isi keterangan koreksi." }
-        val operator = authenticate(pin)
+        authenticate(pin)
         database.withTransaction {
             val reference = requestId
             if (dao.hasAudit(reference)) return@withTransaction
@@ -135,9 +141,8 @@ class StoreRepository(private val database: StoreDatabase) {
     }
 
     suspend fun receiveStock(
-        productId: String, amount: String, inPurchaseUnit: Boolean, paid: String, supplier: String, pin: String, requestId: String,
+        productId: String, amount: String, inPurchaseUnit: Boolean, paid: String, supplier: String, operator: Staff, requestId: String,
     ) {
-        val operator = authenticate(pin)
         val amountPaid = rupiah(paid)
         database.withTransaction {
             val product = requireNotNull(dao.item(productId)) { "Barang tidak ditemukan." }
@@ -165,11 +170,11 @@ class StoreRepository(private val database: StoreDatabase) {
     }
 
     suspend fun checkout(
-        cart: List<CartLine>, discount: Long, reason: String, cash: Long, pin: String, requestId: String,
+        cart: List<CartLine>, discount: Long, reason: String, cash: Long, pin: String, requestId: String, operator: Staff,
     ): Pair<Sale, List<SaleLine>> {
         require(cart.isNotEmpty()) { "Keranjang masih kosong." }
         require(cart.map { it.item.id }.distinct().size == cart.size) { "Ada barang ganda dalam keranjang." }
-        val operator = authenticate(pin)
+        if (discount > 0) authenticate(pin)
         return database.withTransaction {
             val id = requestId
             dao.sale(id)?.let { prior ->
@@ -210,7 +215,7 @@ class StoreRepository(private val database: StoreDatabase) {
 
     suspend fun saleLines(saleId: String) = dao.saleLines(saleId)
 
-    private suspend fun audit(operator: Operator, referenceId: String, what: String, time: Long) {
+    private suspend fun audit(operator: Staff, referenceId: String, what: String, time: Long) {
         dao.insertAudit(AuditEvent(newId(), operator.id, operator.name, referenceId, what, time))
     }
 

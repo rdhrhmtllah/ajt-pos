@@ -27,6 +27,7 @@ class OperationsTest {
     private lateinit var store: StoreRepository
     private lateinit var repairs: RepairRepository
     private lateinit var product: StockItem
+    private val staff = Staff("Petugas uji")
     private val pin = "2753"
 
     @Before fun setup() = runBlocking {
@@ -34,9 +35,9 @@ class OperationsTest {
         store = StoreRepository(db)
         repairs = RepairRepository(db, store)
         store.createOperator("Pemilik uji", pin)
-        store.saveProduct(null, ProductDraft("Part uji", "Uji", UnitOfSale.PCS, "100", "10"), pin)
+        store.saveProduct(null, ProductDraft("Part uji", "Uji", UnitOfSale.PCS, "100", "10"), pin, staff)
         val id = store.inventory.first().single().id
-        repeat(2) { store.receiveStock(id, "10", false, "100", "Pemasok uji", pin, "receipt") }
+        repeat(2) { store.receiveStock(id, "10", false, "100", "Pemasok uji", staff, "receipt") }
         product = db.dao().item(id)!!
         assertEquals(1000L, product.stock)
     }
@@ -44,9 +45,9 @@ class OperationsTest {
     @After fun cleanup() = db.close()
 
     private suspend fun ticket() = db.repairs().ticket("uji")!!
-    private suspend fun act(action: RepairAction) = repairs.apply(ticket(), action, pin)
+    private suspend fun act(action: RepairAction) = repairs.apply(ticket(), action, pin, staff)
     private suspend fun reserve() {
-        repairs.create("uji", "Nama uji", "0800", "Alamat uji", "Barang uji", "Keluhan uji", pin)
+        repairs.create("uji", "Nama uji", "0800", "Alamat uji", "Barang uji", "Keluhan uji", staff)
         act(RepairAction.Start)
         act(RepairAction.Assign("Teknisi uji"))
         act(RepairAction.Reserve(product.id, "6"))
@@ -60,8 +61,8 @@ class OperationsTest {
         reserve()
         act(RepairAction.Quote("300"))
         rejected { act(RepairAction.Ready("200")) }
-        rejected { store.checkout(listOf(CartLine(product, 500)), 0, "", 500, pin, "sale") }
-        rejected { store.adjustStock(mapOf(product.id to "5"), StockAdjustment.STOCKTAKE, "", pin, "opname") }
+        rejected { store.checkout(listOf(CartLine(product, 500)), 0, "", 500, "", "sale", staff) }
+        rejected { store.adjustStock(mapOf(product.id to "5"), StockAdjustment.STOCKTAKE, "", pin, "opname", staff) }
         rejected { act(RepairAction.Cancel(emptyMap())) }
         act(RepairAction.Cancel(mapOf(product.id to "2")))
         assertEquals(800L, db.dao().item(product.id)!!.available)
@@ -74,7 +75,7 @@ class OperationsTest {
         assertEquals(1000L, db.dao().item(product.id)!!.stock)
         assertEquals(Stage.READY.name, ticket().stage)
         sql.execSQL("DROP TRIGGER fail_close")
-        repeat(2) { repairs.apply(ready, RepairAction.Collect("0"), pin) }
+        repeat(2) { repairs.apply(ready, RepairAction.Collect("0"), "", staff) }
         val item = db.dao().item(product.id)!!
         assertEquals(800L, item.stock)
         assertEquals(0L, item.reserved)
@@ -88,7 +89,7 @@ class OperationsTest {
         act(RepairAction.Approve("200"))
         act(RepairAction.Ready("200"))
         val cart = listOf(CartLine(product, 400))
-        repeat(2) { store.checkout(cart, 0, "", 400, pin, "sale") }
+        repeat(2) { store.checkout(cart, 0, "", 400, "", "sale", staff) }
         assertEquals(1, store.sales.first().size)
         rejected { act(RepairAction.Collect("199")) }
         val bytes = ByteArrayOutputStream()
@@ -106,7 +107,7 @@ class OperationsTest {
             assertEquals("Pemilik uji", restored.authenticate(pin).name)
             assertEquals(store.saleLines("sale"), restored.saleLines("sale"))
             assertEquals(0L, copy.dao().item(product.id)!!.available)
-            RepairRepository(copy, restored).apply(ticket(), RepairAction.Collect("250"), pin)
+            RepairRepository(copy, restored).apply(ticket(), RepairAction.Collect("250"), "", staff)
             assertEquals(0L, copy.dao().item(product.id)!!.stock)
             assertEquals(250L, copy.repairs().ticket("uji")!!.cash!!)
         } finally { copy.close() }
@@ -117,7 +118,7 @@ class OperationsTest {
         val outcomes = listOf("s1", "s2").map { request ->
             async(Dispatchers.Default) {
                 try {
-                    store.checkout(listOf(CartLine(product, 400)), 0, "", 400, pin, request)
+                    store.checkout(listOf(CartLine(product, 400)), 0, "", 400, "", request, staff)
                     true
                 } catch (_: IllegalArgumentException) { false }
             }
@@ -125,6 +126,20 @@ class OperationsTest {
         assertEquals(1, outcomes.count { it })
         assertEquals(0L, db.dao().item(product.id)!!.available)
         assertEquals(600L, db.dao().item(product.id)!!.stock)
+    }
+
+    @Test fun routineWorkUsesSelectedStaffAndSensitiveChangesRequireOwner() = runBlocking {
+        reserve()
+        val cart = listOf(CartLine(product, 100))
+        rejected { store.checkout(cart, 5, "Uji", 100, "", "s", staff) }
+        val sale = store.checkout(cart, 0, "", 100, "", "s", staff).first
+        assertEquals(staff.name, sale.operatorName)
+        repairs.apply(ticket(), RepairAction.Ready("100"), "", staff)
+        rejected { repairs.apply(ticket(), RepairAction.Reprice("80"), "", staff) }
+        rejected { repairs.apply(ticket(), RepairAction.Cancel(mapOf(product.id to "0")), "", staff) }
+        repairs.apply(ticket(), RepairAction.Reprice("80"), pin, staff)
+        assertEquals(80L, ticket().price!!)
+        assertTrue(store.audit.first().any { it.operatorName == staff.name && "Harga final diubah" in it.description })
     }
 
     @Test fun pinFailuresPersistAndDoNotAuthorizeWrites() = runBlocking {

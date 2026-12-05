@@ -18,7 +18,7 @@ import java.util.UUID
 
 private enum class Step(val label: String) {
     START("Mulai pengerjaan"), ASSIGN("Ubah teknisi"), PART("Atur suku cadang"), QUOTE("Minta persetujuan"),
-    APPROVE("Catat persetujuan"), CANCEL("Batalkan servis"), READY("Siap diambil"), COLLECT("Catat pengambilan")
+    APPROVE("Catat persetujuan"), CANCEL("Batalkan servis"), READY("Siap diambil"), REPRICE("Ubah harga final"), COLLECT("Catat pengambilan")
 }
 
 @Composable
@@ -66,9 +66,8 @@ private fun NewTicket(model: StoreViewModel, close: () -> Unit, select: (String)
     var address by rememberSaveable { mutableStateOf("") }
     var device by rememberSaveable { mutableStateOf("") }
     var complaint by rememberSaveable { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
     FormDialog(model, "Terima barang servis", "Simpan", close, {
-        model.createTicket(id, name, phone, address, device, complaint, pin) { select(id) }
+        model.createTicket(id, name, phone, address, device, complaint) { select(id) }
     }) {
         Text("Nomor label: $id")
         Field("Nama pelanggan", name) { name = it }
@@ -76,7 +75,6 @@ private fun NewTicket(model: StoreViewModel, close: () -> Unit, select: (String)
         Field("Alamat", address) { address = it }
         Field("Barang", device) { device = it }
         Field("Keluhan", complaint) { complaint = it }
-        PinField(pin) { pin = it }
     }
 }
 
@@ -90,7 +88,7 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
         Stage.RECEIVED -> listOf(Step.START, Step.ASSIGN, Step.CANCEL)
         Stage.WORKING -> listOf(Step.PART, Step.ASSIGN, Step.QUOTE, Step.READY, Step.CANCEL)
         Stage.WAITING -> listOf(Step.APPROVE, Step.ASSIGN, Step.CANCEL)
-        Stage.READY -> if (t.cancelled) listOf(Step.COLLECT) else listOf(Step.PART, Step.COLLECT)
+        Stage.READY -> if (t.cancelled) listOf(Step.COLLECT) else listOf(Step.COLLECT, Step.REPRICE, Step.PART, Step.CANCEL)
         Stage.COLLECTED -> emptyList()
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -125,6 +123,7 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
 private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: List<RepairPart>,
                          products: List<StockItem>, close: () -> Unit) {
     var value by remember { mutableStateOf(when (step) {
+        Step.REPRICE -> t.price?.toString().orEmpty()
         Step.ASSIGN -> t.technician
         Step.APPROVE -> t.estimate?.toString().orEmpty()
         Step.COLLECT -> t.price?.toString().orEmpty()
@@ -143,11 +142,12 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
             Step.QUOTE -> RepairAction.Quote(value)
             Step.APPROVE -> RepairAction.Approve(value)
             Step.READY -> RepairAction.Ready(value)
+            Step.REPRICE -> RepairAction.Reprice(value)
             Step.CANCEL -> RepairAction.Cancel(used.toMap())
             Step.COLLECT -> RepairAction.Collect(value)
         }
         model.repairAction(expected, action, pin, close)
-    }, enabled = step != Step.PART || product != null) {
+    }, enabled = (step != Step.PART || product != null) && (step !in listOf(Step.CANCEL, Step.REPRICE) || pin.length == 4)) {
         when (step) {
             Step.START -> Text("Mulai pengerjaan ${t.device}?")
             Step.ASSIGN -> Field("Nama teknisi (boleh kosong)", value) { value = it }
@@ -190,7 +190,7 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
                 else -> "Harga final (Rp)"
             }, value, KeyboardType.Number) { value = it }
         }
-        PinField(pin) { pin = it }
+        if (step == Step.CANCEL || step == Step.REPRICE) PinField(pin) { pin = it }
     }
 }
 

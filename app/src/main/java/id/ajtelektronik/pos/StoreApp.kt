@@ -103,7 +103,7 @@ fun StoreApp(model: StoreViewModel) {
                         Text("AJT POS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     if (operator != null) {
-                        TextButton(onClick = model::lock, enabled = !model.busy) { Text("Kunci") }
+                        TextButton(onClick = model::lock, enabled = !model.busy) { Text("Ganti petugas · $operator", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                     }
                 }
             }
@@ -158,18 +158,31 @@ private fun SignIn(model: StoreViewModel, setup: Boolean) {
     var confirm by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (setup) "Siapkan pemilik" else "Buka kasir", style = MaterialTheme.typography.headlineMedium)
-        if (setup) Field("Nama pemilik", name) { name = it }
-        if (setup) BackupControl(model, restore = true)
-        PinField(pin) { pin = it }
-        if (setup) PinField(confirm, "Ulangi PIN") { confirm = it }
+        Text(if (setup) "Siapkan pemilik" else "Pilih petugas", style = MaterialTheme.typography.headlineMedium)
+        if (setup) {
+            Field("Nama pemilik", name) { name = it }
+            PinField(pin) { pin = it }
+            PinField(confirm, "Ulangi PIN") { confirm = it }
+            BackupControl(model, restore = true)
+        } else {
+            val names by model.staffNames.collectAsStateWithLifecycle()
+            Field("Cari atau isi nama petugas", name) { name = it }
+            names.filter { it.contains(name.trim(), ignoreCase = true) }.take(8).forEach { candidate ->
+                OutlinedStaffButton(candidate, !model.busy) { model.unlock(candidate, "", false, "") }
+            }
+        }
         ErrorText(model.error)
         Button(
             onClick = { model.unlock(name, pin, setup, confirm) },
-            enabled = !model.busy && pin.length == 4 && (!setup || (name.isNotBlank() && confirm.length == 4)),
+            enabled = !model.busy && name.isNotBlank() && (!setup || (pin.length == 4 && confirm.length == 4)),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (setup) "Simpan dan buka kasir" else "Buka kasir") }
     }
+}
+
+@Composable
+private fun OutlinedStaffButton(name: String, enabled: Boolean, open: () -> Unit) {
+    androidx.compose.material3.OutlinedButton(onClick = open, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(name) }
 }
 
 @Composable
@@ -331,10 +344,9 @@ private fun ReceiveStockDialog(model: StoreViewModel, item: StockItem, close: ()
     var amount by rememberSaveable { mutableStateOf("") }
     var paid by rememberSaveable { mutableStateOf("") }
     var supplier by rememberSaveable { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
     val unit = if (packages) item.purchaseUnit.orEmpty() else item.unitOfSale.label
     FormDialog(model, "Barang masuk", "Simpan", close,
-        { model.receiveStock(item, amount, packages, paid, supplier, pin, requestId, close) }) {
+        { model.receiveStock(item, amount, packages, paid, supplier, requestId, close) }) {
         Text(item.name, style = MaterialTheme.typography.titleMedium)
         item.purchaseUnit?.let { pack ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -346,7 +358,6 @@ private fun ReceiveStockDialog(model: StoreViewModel, item: StockItem, close: ()
         Field("Jumlah ($unit)", amount, keyboard) { amount = it }
         Field("Total harga beli (Rp)", paid, KeyboardType.Number) { paid = it }
         Field("Pemasok (opsional)", supplier) { supplier = it }
-        PinField(pin) { pin = it }
     }
 }
 

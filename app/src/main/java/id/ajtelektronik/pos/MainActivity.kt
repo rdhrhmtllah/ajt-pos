@@ -68,18 +68,20 @@ class MainActivity : ComponentActivity() {
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2).build()
     private val store = StoreRepository(database)
+    val staffNames = store.staffNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })
     val repairs = RepairRepository(database, store)
 
     fun repairAction(ticket: Ticket, action: RepairAction, pin: String, done: () -> Unit) = runAction {
         require(operatorName != null) { "Masuk terlebih dahulu." }
-        repairs.apply(ticket, action, pin)
+        repairs.apply(ticket, action, pin, staff())
         done()
     }
 
     fun createTicket(id: String, name: String, phone: String, address: String, device: String,
-                     complaint: String, pin: String, done: () -> Unit) = runAction {
+                     complaint: String, done: () -> Unit) = runAction {
         require(operatorName != null) { "Masuk terlebih dahulu." }
-        repairs.create(id, name, phone, address, device, complaint, pin)
+        repairs.create(id, name, phone, address, device, complaint, staff())
         done()
     }
     fun backup(uri: android.net.Uri, password: String, pin: String, restore: Boolean, done: () -> Unit) = runAction {
@@ -114,10 +116,14 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     var receipt by mutableStateOf<SaleReceipt?>(null)
         private set
 
+    private val heldCarts = mutableMapOf<String, Pair<List<CartLine>, String>>()
+
     fun clearError() { error = null }
     fun closeReceipt() { receipt = null }
     fun lock() {
         if (!busy) {
+            operatorName?.let { if (cart.isNotEmpty()) heldCarts[it] = cart to saleRequest }
+            cart = emptyList()
             operatorName = null
             receipt = null
             idleWatch?.cancel()
@@ -137,9 +143,14 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun unlock(name: String, pin: String, setup: Boolean, confirmation: String) = runAction {
         if (setup) {
             require(pin == confirmation) { "Konfirmasi PIN belum sama." }
+            Staff(name.trim())
             store.createOperator(name, pin)
         }
-        operatorName = store.authenticate(pin).name
+        val selected = Staff(name.trim())
+        val held = heldCarts.remove(selected.name)
+        cart = held?.first.orEmpty()
+        saleRequest = held?.second ?: java.util.UUID.randomUUID().toString()
+        operatorName = selected.name
         lastInteraction = SystemClock.elapsedRealtime()
         idleWatch = viewModelScope.launch {
             while (operatorName != null) {
@@ -151,19 +162,19 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveProduct(productId: String?, draft: ProductDraft, pin: String, done: () -> Unit) = runAction {
-        store.saveProduct(productId, draft, pin)
+        store.saveProduct(productId, draft, pin, staff())
         done()
     }
 
     fun adjustStock(counts: Map<String, String>, reason: StockAdjustment, note: String, pin: String, requestId: String,
         done: () -> Unit) = runAction {
-        store.adjustStock(counts, reason, note, pin, requestId)
+        store.adjustStock(counts, reason, note, pin, requestId, staff())
         done()
     }
 
     fun receiveStock(item: StockItem, count: String, packs: Boolean, paid: String, supplier: String,
-        pin: String, requestId: String, done: () -> Unit) = runAction {
-        store.receiveStock(item.id, count, packs, paid, supplier, pin, requestId)
+        requestId: String, done: () -> Unit) = runAction {
+        store.receiveStock(item.id, count, packs, paid, supplier, staff(), requestId)
         done()
     }
 
@@ -186,7 +197,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkout(discount: String, reason: String, cash: String, pin: String) = runAction {
-        val saved = store.checkout(cart, rupiah(discount.ifBlank { "0" }), reason, rupiah(cash), pin, saleRequest)
+        val saved = store.checkout(cart, rupiah(discount.ifBlank { "0" }), reason, rupiah(cash), pin, saleRequest, staff())
         saleRequest = java.util.UUID.randomUUID().toString()
         cart = emptyList()
         receipt = SaleReceipt(saved.first, saved.second, justPaid = true)

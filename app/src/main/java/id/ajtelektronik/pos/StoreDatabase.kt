@@ -130,6 +130,9 @@ interface StoreDao {
     @Query("SELECT * FROM Operator LIMIT 1")
     suspend fun operator(): Operator?
 
+    @Query("SELECT name FROM Operator UNION SELECT operatorName AS name FROM AuditEvent ORDER BY name COLLATE NOCASE")
+    fun staffNames(): Flow<List<String>>
+
     @Query("SELECT COUNT(*) FROM Operator")
     fun operatorCount(): Flow<Int>
 

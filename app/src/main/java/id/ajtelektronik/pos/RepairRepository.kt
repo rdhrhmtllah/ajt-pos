@@ -10,6 +10,7 @@ sealed interface RepairAction {
     data class Quote(val amount: String) : RepairAction
     data class Approve(val amount: String) : RepairAction
     data class Cancel(val consumed: Map<String, String>) : RepairAction
+    data class Reprice(val amount: String) : RepairAction
     data class Ready(val amount: String) : RepairAction
     data class Collect(val cash: String) : RepairAction
 }
@@ -20,8 +21,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
     fun parts(id: String) = dao.parts(id)
 
     suspend fun create(id: String, name: String, phone: String, address: String, device: String,
-                       complaint: String, pin: String) {
-        val owner = store.authenticate(pin)
+                       complaint: String, operator: Staff) {
         require(listOf(name, phone, address, device, complaint).all { it.isNotBlank() }) { "Lengkapi data pelanggan dan barang." }
         db.withTransaction {
             dao.ticket(id)?.let { existing ->
@@ -31,12 +31,12 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
             }
             val ticket = Ticket(id, name.trim(), phone.trim(), address.trim(), device.trim(), complaint.trim(), System.currentTimeMillis())
             dao.insert(ticket)
-            log(owner, id, "Menerima ${ticket.device} dari ${ticket.customer}")
+            log(operator, id, "Menerima ${ticket.device} dari ${ticket.customer}")
         }
     }
 
-    suspend fun apply(expected: Ticket, action: RepairAction, pin: String) {
-        val owner = store.authenticate(pin)
+    suspend fun apply(expected: Ticket, action: RepairAction, pin: String, operator: Staff) {
+        if (action is RepairAction.Cancel || action is RepairAction.Reprice) store.authenticate(pin)
         db.withTransaction {
             val t = requireNotNull(dao.ticket(expected.id)) { "Tiket tidak ditemukan." }
             val stage = Stage.valueOf(t.stage)
@@ -50,7 +50,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                 }
                 is RepairAction.Assign -> {
                     allow(Stage.RECEIVED, Stage.WORKING, Stage.WAITING)
-                    log(owner, t.id, "Penanggung jawab: ${action.name.trim().ifBlank { "belum ditentukan" }}")
+                    log(operator, t.id, "Penanggung jawab: ${action.name.trim().ifBlank { "belum ditentukan" }}")
                     t.copy(technician = action.name.trim())
                 }
                 is RepairAction.Reserve -> {
@@ -61,7 +61,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                     val old = dao.partList(t.id).find { it.productId == item.id }?.quantity ?: 0L
                     require(qty - old <= item.available) { "Stok tersedia tidak cukup." }
                     if (qty == 0L) dao.remove(t.id, item.id) else dao.put(RepairPart(t.id, item.id, qty, null))
-                    log(owner, t.id, "Reservasi ${item.name}: ${quantityLabel(old)} → ${quantityLabel(qty)} ${item.unitOfSale.label}")
+                    log(operator, t.id, "Reservasi ${item.name}: ${quantityLabel(old)} → ${quantityLabel(qty)} ${item.unitOfSale.label}")
                     t
                 }
                 is RepairAction.Quote -> {
@@ -76,8 +76,16 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                     allow(Stage.WORKING)
                     t.copy(stage = Stage.READY.name, price = rupiah(action.amount))
                 }
+                is RepairAction.Reprice -> {
+                    allow(Stage.READY)
+                    require(!t.cancelled) { "Servis batal selalu gratis." }
+                    val price = rupiah(action.amount)
+                    log(operator, t.id, "Harga final diubah dengan PIN pemilik: ${moneyLabel(requireNotNull(t.price))} → ${moneyLabel(price)}")
+                    t.copy(price = price)
+                }
                 is RepairAction.Cancel -> {
-                    allow(Stage.RECEIVED, Stage.WORKING, Stage.WAITING)
+                    allow(Stage.RECEIVED, Stage.WORKING, Stage.WAITING, Stage.READY)
+                    require(!t.cancelled) { "Servis sudah dibatalkan." }
                     val parts = dao.partList(t.id)
                     require(parts.map { it.productId }.toSet() == action.consumed.keys) { "Tentukan pemakaian setiap suku cadang." }
                     for (part in parts) {
@@ -85,7 +93,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                         val used = quantity(action.consumed.getValue(item.id), item.unitOfSale, allowZero = true)
                         require(used <= part.quantity) { "Jumlah terpakai melebihi reservasi." }
                         dao.put(part.copy(consumed = used))
-                        log(owner, t.id, "${item.name}: terpakai ${quantityLabel(used)}, kembali layak jual ${quantityLabel(part.quantity - used)} ${item.unitOfSale.label}")
+                        log(operator, t.id, "${item.name}: terpakai ${quantityLabel(used)}, kembali layak jual ${quantityLabel(part.quantity - used)} ${item.unitOfSale.label}")
                     }
                     t.copy(stage = Stage.READY.name, price = 0, cancelled = true)
                 }
@@ -100,7 +108,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                         val used = part.consumed ?: part.quantity
                         require(item.available >= 0 && used <= item.stock) { "Stok suku cadang tidak cukup." }
                         if (used > 0) db.dao().insertMovement(StockMovement(UUID.randomUUID().toString(), item.id,
-                            -used, "SERVIS", t.id, owner.id, time))
+                            -used, "SERVIS", t.id, operator.id, time))
                     }
                     t.copy(stage = Stage.COLLECTED.name, cash = cash, pickedAt = time)
                 }
@@ -115,13 +123,13 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                     is RepairAction.Collect -> " · tunai ${moneyLabel(next.cash!!)}, kembali ${moneyLabel(next.cash - next.price!!)}"
                     else -> ""
                 }
-                log(owner, t.id, Stage.valueOf(next.stage).label + detail)
+                log(operator, t.id, Stage.valueOf(next.stage).label + detail)
             }
         }
     }
 
-    private suspend fun log(owner: Operator, ticket: String, text: String) {
-        db.dao().insertAudit(AuditEvent(UUID.randomUUID().toString(), owner.id, owner.name, ticket,
+    private suspend fun log(operator: Staff, ticket: String, text: String) {
+        db.dao().insertAudit(AuditEvent(UUID.randomUUID().toString(), operator.id, operator.name, ticket,
             "$ticket · $text", System.currentTimeMillis()))
     }
 }

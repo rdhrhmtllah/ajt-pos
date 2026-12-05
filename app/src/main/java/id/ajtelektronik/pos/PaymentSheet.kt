@@ -120,10 +120,7 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
                     cash = it
                     model.clearError()
                 }
-                PinField(pin, label = "PIN", enabled = !busy, modifier = Modifier.weight(1f)) {
-                    pin = it
-                    model.clearError()
-                }
+
             }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -143,10 +140,12 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
                         editDiscount = false
                         discount = ""
                         reason = ""
+                        pin = ""
                         model.clearError()
                     }, enabled = !busy) { Text("Hapus potongan") }
                 }
                 RupiahField("Nominal potongan", discount, enabled = !busy) { discount = it; model.clearError() }
+                if (discountValue != null && discountValue > 0) PinField(pin, enabled = !busy) { pin = it }
                 if (discountValue != null && discountValue > 0) Field("Alasan potongan", reason,
                     enabled = !busy) { reason = it; model.clearError() }
             } else {
@@ -156,7 +155,7 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
         ErrorText(model.error)
         Button(
             onClick = { focus.clearFocus(); model.checkout(discount, reason, cash, pin) },
-            enabled = !busy && total != null && paid != null && paid >= total && pin.length == 4,
+            enabled = !busy && total != null && paid != null && paid >= total && (discountValue == 0L || (pin.length == 4 && reason.isNotBlank())),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             if (busy) {
