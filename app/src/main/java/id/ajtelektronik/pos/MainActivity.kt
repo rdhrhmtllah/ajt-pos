@@ -56,6 +56,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun repairAction(ticket: Ticket, action: RepairAction, pin: String, done: () -> Unit) = runAction {
         require(operatorName != null) { "Masuk terlebih dahulu." }
         repairs.apply(ticket, action, pin, staff())
+        notice = if (action is RepairAction.Collect) "Pengambilan tercatat" else "Tiket diperbarui"
         done()
     }
 
@@ -63,6 +64,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                      complaint: String, done: () -> Unit) = runAction {
         require(operatorName != null) { "Masuk terlebih dahulu." }
         repairs.create(id, name, phone, address, device, complaint, staff())
+        notice = "Tiket $id tersimpan"
         done()
     }
     fun backup(uri: android.net.Uri, password: String, pin: String, restore: Boolean, done: () -> Unit) = runAction {
@@ -98,6 +100,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     private val heldCarts = mutableMapOf<String, Pair<List<CartLine>, String>>()
+
+    var notice by mutableStateOf<String?>(null)
+        private set
+    fun clearNotice() { notice = null }
 
     fun clearError() { error = null }
     fun closeReceipt() { receipt = null }
@@ -144,18 +150,21 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveProduct(productId: String?, draft: ProductDraft, pin: String, done: () -> Unit) = runAction {
         store.saveProduct(productId, draft, pin, staff())
+        notice = "Barang tersimpan"
         done()
     }
 
     fun adjustStock(counts: Map<String, String>, reason: StockAdjustment, note: String, pin: String, requestId: String,
         done: () -> Unit) = runAction {
         store.adjustStock(counts, reason, note, pin, requestId, staff())
+        notice = "Penyesuaian stok tersimpan"
         done()
     }
 
     fun receiveStock(item: StockItem, count: String, packs: Boolean, paid: String, supplier: String,
         requestId: String, done: () -> Unit) = runAction {
         store.receiveStock(item.id, count, packs, paid, supplier, staff(), requestId)
+        notice = "Penerimaan barang tersimpan"
         done()
     }
 

@@ -32,8 +32,12 @@ data class PinAttempts(@PrimaryKey val id: Int = 1, val failures: Int = 0, val r
 
 @Dao
 interface RepairDao {
-    @Query("SELECT * FROM Ticket ORDER BY createdAt DESC, id")
-    fun tickets(): Flow<List<Ticket>>
+    @Query("""SELECT * FROM Ticket WHERE (:stage = '' OR stage = :stage)
+        AND (instr(lower(id), lower(:query)) > 0 OR instr(lower(customer), lower(:query)) > 0)
+        ORDER BY createdAt DESC, id LIMIT :limit""")
+    fun tickets(query: String, stage: String, limit: Int): Flow<List<Ticket>>
+    @Query("SELECT * FROM Ticket WHERE id=:id")
+    fun observeTicket(id: String): Flow<Ticket?>
     @Query("SELECT * FROM Ticket WHERE id=:id")
     suspend fun ticket(id: String): Ticket?
     @Query("SELECT * FROM RepairPart WHERE ticketId=:id ORDER BY productId")

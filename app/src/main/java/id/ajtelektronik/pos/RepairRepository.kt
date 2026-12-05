@@ -17,7 +17,8 @@ sealed interface RepairAction {
 
 class RepairRepository(private val db: StoreDatabase, private val store: StoreRepository) {
     private val dao = db.repairs()
-    val tickets = dao.tickets()
+    fun tickets(query: String, stage: Stage?, limit: Int) = dao.tickets(query.trim(), stage?.name.orEmpty(), limit)
+    fun observeTicket(id: String) = dao.observeTicket(id)
     fun parts(id: String) = dao.parts(id)
 
     suspend fun create(id: String, name: String, phone: String, address: String, device: String,

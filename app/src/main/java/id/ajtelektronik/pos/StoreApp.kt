@@ -62,6 +62,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -88,7 +89,17 @@ fun StoreApp(model: StoreViewModel) {
         page = destination
     }
 
+    val snack = remember { androidx.compose.material3.SnackbarHostState() }
+    val messages = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(model.notice) {
+        model.notice?.let { text ->
+            model.clearNotice()
+            snack.currentSnackbarData?.dismiss()
+            messages.launch { snack.showSnackbar(text) }
+        }
+    }
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snack) },
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
@@ -445,7 +456,7 @@ internal fun FormDialog(
                 ErrorText(model.error)
             }
         },
-        confirmButton = { Button(onClick = submit, enabled = enabled && !model.busy) { Text(action) } },
+        confirmButton = { Button(onClick = submit, enabled = enabled && !model.busy) { Text(if (model.busy) "Menyimpan…" else action) } },
         dismissButton = { TextButton(onClick = dismiss, enabled = !model.busy) { Text("Batal") } },
     )
 }

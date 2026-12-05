@@ -23,37 +23,88 @@ private enum class Step(val label: String) {
 
 @Composable
 fun RepairScreen(model: StoreViewModel) {
-    val tickets by model.repairs.tickets.collectAsStateWithLifecycle(emptyList())
     var query by rememberSaveable { mutableStateOf("") }
+    var stage by rememberSaveable { mutableStateOf<Stage?>(null) }
+    var limit by rememberSaveable(query, stage) { mutableStateOf(50) }
     var active by rememberSaveable { mutableStateOf<String?>(null) }
     var newTicket by rememberSaveable { mutableStateOf(false) }
-    val ticket = tickets.find { it.id == active }
-    if (ticket != null) {
-        androidx.activity.compose.BackHandler { active = null }
-        TicketDetail(model, ticket) { active = null }
-    } else {
-        Column(Modifier.fillMaxSize().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Tiket servis", style = MaterialTheme.typography.headlineSmall)
-                Button(onClick = { model.clearError(); newTicket = true }) { Text("Tiket baru") }
-            }
-            Field("Cari nomor servis atau nama pelanggan", query) { query = it }
-            val matches = tickets.filter { it.id.contains(query.trim(), true) || it.customer.contains(query.trim(), true) }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                if (matches.isEmpty()) item { Text("Tidak ada tiket yang cocok.") }
-                items(matches, key = { it.id }) { row ->
-                    Card(Modifier.fillMaxWidth().clickable { active = row.id }) {
-                        Column(Modifier.padding(Space.md)) {
-                            Text("${row.customer} · ${row.device}")
-                            Text(row.id)
-                            Text(status(row))
+    val results by remember(query, stage, limit) {
+        model.repairs.tickets(query, stage, limit + 1)
+    }.collectAsStateWithLifecycle(null)
+    androidx.activity.compose.BackHandler(enabled = active != null && !newTicket) { active = null }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= Space.twoPane
+        Row(Modifier.fillMaxSize()) {
+            if (wide || active == null) {
+                Column(Modifier.weight(1f).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("Tiket servis", style = MaterialTheme.typography.headlineSmall)
+                        Button(onClick = { model.clearError(); newTicket = true }) { Text("Tiket baru") }
+                    }
+                    Field("Cari nomor servis atau nama pelanggan", query) { query = it }
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        item { FilterChip(selected = stage == null, onClick = { stage = null }, label = { Text("Semua") }) }
+                        items(Stage.entries.toList()) { option ->
+                            FilterChip(selected = stage == option, onClick = { stage = option }, label = { Text(option.label) })
                         }
+                    }
+                    val rows = results
+                    if (rows == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        if (rows.isEmpty()) item {
+                            Text(if (query.isBlank() && stage == null) "Belum ada tiket. Pilih Tiket baru untuk menerima barang."
+                                else "Tidak ada tiket yang cocok. Ubah nama, nomor, atau tahap.")
+                        }
+                        items(rows.take(limit), key = { it.id }) { row ->
+                            Card(Modifier.fillMaxWidth().clickable { active = row.id },
+                                colors = CardDefaults.cardColors(containerColor = if (active == row.id)
+                                    MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)) {
+                                Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                                    Text("${row.customer} · ${row.device}", style = MaterialTheme.typography.titleMedium)
+                                    Text(row.id, style = MaterialTheme.typography.bodySmall)
+                                    TicketStatus(row)
+                                }
+                            }
+                        }
+                        if (rows.size > limit) item {
+                            TextButton(onClick = { limit += 50 }) { Text("Tampilkan tiket berikutnya") }
+                        }
+                    }
+                }
+            }
+            if (wide && active == null) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    Text("Pilih tiket untuk melihat rincian.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            active?.let { id ->
+                key(id) {
+                    val ticket by remember(id) { model.repairs.observeTicket(id) }.collectAsStateWithLifecycle(null)
+                    Box(Modifier.weight(if (wide) 1.2f else 1f)) {
+                        val current = ticket
+                        if (current == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else TicketDetail(model, current) { active = null }
                     }
                 }
             }
         }
     }
     if (newTicket) NewTicket(model, { newTicket = false }) { active = it; newTicket = false }
+}
+
+@Composable
+private fun TicketStatus(t: Ticket) {
+    val colors = MaterialTheme.colorScheme
+    val (background, foreground) = when {
+        t.cancelled -> colors.errorContainer to colors.onErrorContainer
+        t.stage == Stage.READY.name -> colors.primaryContainer to colors.onPrimaryContainer
+        t.stage == Stage.WAITING.name -> colors.tertiaryContainer to colors.onTertiaryContainer
+        else -> colors.surfaceContainer to colors.onSurfaceVariant
+    }
+    Surface(color = background, contentColor = foreground, shape = MaterialTheme.shapes.small) {
+        Text(status(t), Modifier.padding(horizontal = Space.sm, vertical = Space.xs), style = MaterialTheme.typography.labelMedium)
+    }
 }
 
 private fun status(t: Ticket) = Stage.valueOf(t.stage).label + if (t.cancelled) " · Batal servis" else ""
@@ -68,7 +119,7 @@ private fun NewTicket(model: StoreViewModel, close: () -> Unit, select: (String)
     var complaint by rememberSaveable { mutableStateOf("") }
     FormDialog(model, "Terima barang servis", "Simpan", close, {
         model.createTicket(id, name, phone, address, device, complaint) { select(id) }
-    }) {
+    }, enabled = listOf(name, phone, address, device, complaint).all { it.isNotBlank() }) {
         Text("Nomor label: $id")
         Field("Nama pelanggan", name) { name = it }
         Field("Nomor telepon", phone, KeyboardType.Phone) { phone = it }
@@ -80,7 +131,8 @@ private fun NewTicket(model: StoreViewModel, close: () -> Unit, select: (String)
 
 @Composable
 private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
-    val parts by remember(t.id) { model.repairs.parts(t.id) }.collectAsStateWithLifecycle(emptyList())
+    val loadedParts by remember(t.id) { model.repairs.parts(t.id) }.collectAsStateWithLifecycle(null)
+    val parts = loadedParts.orEmpty()
     val products by model.products.collectAsStateWithLifecycle()
     var step by remember(t.id) { mutableStateOf<Step?>(null) }
     val stage = Stage.valueOf(t.stage)
@@ -95,7 +147,7 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         TextButton(onClick = close) { Text("Kembali ke daftar") }
         Text(t.id, style = MaterialTheme.typography.headlineSmall)
-        Text(status(t))
+        TicketStatus(t)
         Text("${t.device} · ${t.complaint}")
         Text("${t.customer} · ${t.phone}\n${t.address}")
         Text("Teknisi: ${t.technician.ifBlank { "Belum ditentukan" }}")
@@ -104,15 +156,23 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
         t.price?.let { Text("Harga final: ${moneyLabel(it)}") }
         t.cash?.let { Text("${t.paymentMethod ?: CASH_METHOD}: ${moneyLabel(it)} · Kembali: ${moneyLabel(it - requireNotNull(t.price))}") }
         t.pickedAt?.let { Text("Diambil: ${dateFormat.format(Instant.ofEpochMilli(it))}") }
+        if (loadedParts == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         for (part in parts) {
             products.find { it.id == part.productId }?.let { item ->
                 Text("${item.name} · ${quantityLabel(part.quantity)} ${item.unitOfSale.label}")
                 part.consumed?.let { Text("Terpakai ${quantityLabel(it)} · Kembali layak jual ${quantityLabel(part.quantity - it)}") }
             }
         }
-        options.forEach { option ->
-            OutlinedButton(onClick = { model.clearError(); step = option }, modifier = Modifier.fillMaxWidth()) { Text(option.label) }
+        options.forEachIndexed { index, option ->
+            val enabled = !model.busy && loadedParts != null && parts.all { part -> products.any { it.id == part.productId } }
+            val choose = {
+                model.clearError()
+                if (option == Step.START) model.repairAction(t, RepairAction.Start, "") {} else step = option
+            }
+            if (index == 0) Button(onClick = choose, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(option.label) }
+            else OutlinedButton(onClick = choose, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(option.label) }
         }
+        if (step == null) ErrorText(model.error)
     }
     step?.let { selected ->
         key(selected, t.id) { ChangeTicket(model, t, selected, parts, products) { step = null } }
@@ -150,7 +210,12 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
     }, enabled = (step != Step.PART || product != null) && (step !in listOf(Step.CANCEL, Step.REPRICE) || pin.length == 4)) {
         when (step) {
             Step.START -> Text("Mulai pengerjaan ${t.device}?")
-            Step.ASSIGN -> Field("Nama teknisi (boleh kosong)", value) { value = it }
+            Step.ASSIGN -> {
+                Field("Nama teknisi (boleh kosong)", value) { value = it }
+                model.operatorName?.let { name ->
+                    TextButton(onClick = { value = name }) { Text("Tugaskan ke saya · $name") }
+                }
+            }
             Step.PART -> {
                 Field("Cari suku cadang", query) { query = it }
                 LazyColumn(Modifier.heightIn(max = 180.dp)) {
