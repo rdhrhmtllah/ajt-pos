@@ -138,6 +138,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         cart = held?.first.orEmpty()
         saleRequest = held?.second ?: java.util.UUID.randomUUID().toString()
         operatorName = selected.name
+        loadCounts()
         lastInteraction = SystemClock.elapsedRealtime()
         idleWatch = viewModelScope.launch {
             while (operatorName != null) {
@@ -154,7 +155,33 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         done()
     }
 
-    fun adjustStock(counts: Map<String, String>, reason: StockAdjustment, note: String, pin: String, requestId: String,
+    private val drafts = application.getSharedPreferences("draf-operasional", android.content.Context.MODE_PRIVATE)
+    val counts = androidx.compose.runtime.mutableStateMapOf<String, CountedStock>()
+    private var opnameId = ""
+    private fun opnameKey() = "opname:" + staff().id
+    private fun loadCounts() {
+        counts.clear()
+        val saved = org.json.JSONObject(drafts.getString(opnameKey(), "{}") ?: "{}")
+        opnameId = saved.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
+        val rows = saved.optJSONObject("rows") ?: return
+        for (id in rows.keys()) {
+            val row = rows.getJSONArray(id)
+            counts[id] = CountedStock(row.getString(0), row.getLong(1))
+        }
+    }
+    fun countStock(item: StockItem, text: String) {
+        if (text.isBlank()) counts.remove(item.id) else counts[item.id] = CountedStock(text, counts[item.id]?.baseline ?: item.stock)
+        val rows = org.json.JSONObject()
+        counts.forEach { (id, entry) -> rows.put(id, org.json.JSONArray().put(entry.text).put(entry.baseline)) }
+        drafts.edit().putString(opnameKey(), org.json.JSONObject().put("id", opnameId).put("rows", rows).toString()).apply()
+    }
+    fun submitOpname(pin: String, done: () -> Unit) = adjustStock(counts.toMap(), StockAdjustment.STOCKTAKE, "", pin, opnameId) {
+        drafts.edit().remove(opnameKey()).apply()
+        loadCounts()
+        done()
+    }
+
+    fun adjustStock(counts: Map<String, CountedStock>, reason: StockAdjustment, note: String, pin: String, requestId: String,
         done: () -> Unit) = runAction {
         store.adjustStock(counts, reason, note, pin, requestId, staff())
         notice = "Penyesuaian stok tersimpan"

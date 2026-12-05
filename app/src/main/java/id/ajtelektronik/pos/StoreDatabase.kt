@@ -175,6 +175,8 @@ interface StoreDao {
     suspend fun updateCost(id: String, averageCost: Long)
     @Query("SELECT * FROM StockReceipt WHERE id=:id")
     suspend fun receipt(id: String): StockReceipt?
+    @Query("SELECT EXISTS(SELECT 1 FROM AuditEvent WHERE id=:id)")
+    suspend fun hasAuditId(id: String): Boolean
     @Query("SELECT EXISTS(SELECT 1 FROM AuditEvent WHERE referenceId=:id)")
     suspend fun hasAudit(id: String): Boolean
     @Insert suspend fun insertReceipt(receipt: StockReceipt)

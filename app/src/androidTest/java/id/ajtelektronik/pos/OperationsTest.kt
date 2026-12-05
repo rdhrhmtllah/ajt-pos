@@ -62,7 +62,7 @@ class OperationsTest {
         act(RepairAction.Quote("300"))
         rejected { act(RepairAction.Ready("200")) }
         rejected { store.checkout(listOf(CartLine(product, 500)), 0, "", 500, "", "sale", staff) }
-        rejected { store.adjustStock(mapOf(product.id to "5"), StockAdjustment.STOCKTAKE, "", pin, "opname", staff) }
+        rejected { store.adjustStock(mapOf(product.id to CountedStock("5", product.stock)), StockAdjustment.STOCKTAKE, "", pin, "opname", staff) }
         rejected { act(RepairAction.Cancel(emptyMap())) }
         act(RepairAction.Cancel(mapOf(product.id to "2")))
         assertEquals(800L, db.dao().item(product.id)!!.available)
@@ -142,6 +142,14 @@ class OperationsTest {
         repairs.apply(ticket(), RepairAction.Reprice("80"), pin, staff)
         assertEquals(80L, ticket().price!!)
         assertTrue(store.audit.first().any { it.operatorName == staff.name && "Harga final diubah" in it.description })
+    }
+
+    @Test fun stocktakePreservesSalesAfterCounting() = runBlocking {
+        val counted = mapOf(product.id to CountedStock("9", product.stock))
+        store.checkout(listOf(CartLine(product, 200)), 0, "", 200, "", "t", staff)
+        repeat(2) { store.adjustStock(counted, StockAdjustment.STOCKTAKE, "", pin, "count", staff) }
+        assertEquals(700L, db.dao().item(product.id)!!.stock)
+        rejected { store.adjustStock(mapOf(product.id to CountedStock("8", product.stock)), StockAdjustment.STOCKTAKE, "", pin, "count", staff) }
     }
 
     @Test fun pinFailuresPersistAndDoNotAuthorizeWrites() = runBlocking {

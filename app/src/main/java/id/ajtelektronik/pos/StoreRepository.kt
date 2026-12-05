@@ -31,6 +31,8 @@ data class CartLine(val item: StockItem, val quantity: Long) {
     val total: Long get() = lineTotal(quantity, item.price)
 }
 
+data class CountedStock(val text: String, val baseline: Long)
+
 enum class StockAdjustment(val label: String) {
     DAMAGED("Rusak"), LOST("Hilang"), INPUT("Salah input"), SCRAP("Sisa potongan kabel"),
     OTHER("Lainnya"), STOCKTAKE("Opname"),
@@ -116,26 +118,38 @@ class StoreRepository(private val database: StoreDatabase) {
         }
     }
 
-    suspend fun adjustStock(counts: Map<String, String>, reason: StockAdjustment, note: String, pin: String, requestId: String, operator: Staff) {
+    suspend fun adjustStock(counts: Map<String, CountedStock>, reason: StockAdjustment, note: String, pin: String, requestId: String, operator: Staff) {
         require(counts.isNotEmpty()) { "Isi jumlah fisik minimal satu barang." }
         require(reason != StockAdjustment.OTHER || note.isNotBlank()) { "Isi keterangan koreksi." }
         authenticate(pin)
         database.withTransaction {
             val reference = requestId
-            if (dao.hasAudit(reference)) return@withTransaction
+            val payload = org.json.JSONArray().put(reason.name).put(note.trim()).put(operator.id)
+            for ((id, entry) in counts.toSortedMap()) {
+                payload.put(id).put(entry.baseline).put(entry.text.trim())
+            }
+            val signature = UUID.nameUUIDFromBytes((requestId + payload.toString()).toByteArray()).toString()
+            if (dao.hasAudit(reference)) {
+                require(dao.hasAuditId(signature)) { "Nomor koreksi sudah dipakai dengan hitungan berbeda." }
+                return@withTransaction
+            }
+            var first = true
             val time = System.currentTimeMillis()
             for ((id, count) in counts) {
                 val product = requireNotNull(dao.item(id)) { "Barang tidak ditemukan." }
-                val actual = quantity(count, product.unitOfSale, allowZero = true)
-                require(actual >= product.reserved) { "Stok fisik kurang dari jumlah yang ditahan untuk servis." }
-                val delta = actual - product.stock
+                val actual = quantity(count.text, product.unitOfSale, allowZero = true)
+                val delta = Math.subtractExact(actual, count.baseline)
+                val resulting = Math.addExact(product.stock, delta)
+                require(resulting >= product.reserved) { "Hitung ulang ${product.name}. Sisa setelah koreksi kurang dari stok yang ditahan untuk servis." }
                 if (delta != 0L) {
                     val kind = if (reason == StockAdjustment.STOCKTAKE) "OPNAME" else "KOREKSI"
                     dao.insertMovement(StockMovement(newId(), id, delta, kind, reference, operator.id, time))
                 }
-                val result = "${quantityLabel(product.stock)} → ${quantityLabel(actual)} ${product.unitOfSale.label}"
+                val result = "${quantityLabel(product.stock)} → ${quantityLabel(resulting)} ${product.unitOfSale.label} (hitungan ${quantityLabel(actual)}, acuan ${quantityLabel(count.baseline)})"
                 val description = "${reason.label} ${product.name}: $result"
-                audit(operator, reference, if (note.isBlank()) description else "$description · ${note.trim()}", time)
+                dao.insertAudit(AuditEvent(if (first) signature else newId(), operator.id, operator.name, reference,
+                    if (note.isBlank()) description else "$description · ${note.trim()}", time))
+                first = false
             }
         }
     }

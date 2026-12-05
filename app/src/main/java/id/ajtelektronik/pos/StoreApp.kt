@@ -288,14 +288,15 @@ private fun ProductDialog(model: StoreViewModel, item: StockItem?, close: () -> 
 private fun CorrectionDialog(model: StoreViewModel, item: StockItem, close: () -> Unit) {
     var count by rememberSaveable { mutableStateOf("") }
     val requestId = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    val baseline = rememberSaveable(item.id) { item.stock }
     var reason by rememberSaveable { mutableStateOf<StockAdjustment?>(null) }
     var note by rememberSaveable { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     FormDialog(model, "Koreksi stok", "Simpan", close,
-        { reason?.let { model.adjustStock(mapOf(item.id to count), it, note, pin, requestId, close) } },
+        { reason?.let { model.adjustStock(mapOf(item.id to CountedStock(count, baseline)), it, note, pin, requestId, close) } },
         enabled = reason != null) {
         Text(item.name, style = MaterialTheme.typography.titleMedium)
-        CountField(item, count) { count = it }
+        CountField(item, count, baseline) { count = it }
         Text("Alasan", style = MaterialTheme.typography.labelLarge)
         StockAdjustment.entries.filter { it != StockAdjustment.STOCKTAKE }.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -314,35 +315,41 @@ private fun CorrectionDialog(model: StoreViewModel, item: StockItem, close: () -
 private fun StocktakeDialog(model: StoreViewModel, products: List<StockItem>, close: () -> Unit) {
     var category by rememberSaveable { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
-    val requestId = rememberSaveable { java.util.UUID.randomUUID().toString() }
-    val counts = remember { mutableStateMapOf<String, String>() }
+    val counts = model.counts
+    var review by rememberSaveable { mutableStateOf(false) }
     val visible = remember(products, category) {
         products.filter { it.category.contains(category.trim(), ignoreCase = true) }
     }
-    FormDialog(model, "Stok opname", "Simpan opname", close, {
-        model.adjustStock(counts.filterValues { it.isNotBlank() }, StockAdjustment.STOCKTAKE, "", pin, requestId, close)
-    }) {
-        Field("Saring kategori", category) { category = it }
+    FormDialog(model, "Stok opname", if (review) "Simpan opname" else "Tinjau selisih", close, {
+        if (review) model.submitOpname(pin, close) else review = true
+    }, enabled = counts.isNotEmpty() && (!review || pin.isNotEmpty())) {
+        if (!review) Field("Saring kategori", category) { category = it }
         Text("Isi barang yang dihitung. Kolom kosong dilewati.")
         LazyColumn(Modifier.heightIn(max = 270.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (visible.isEmpty()) item { Text("Kategori tidak ditemukan.") }
-            items(visible, key = { it.id }) { item ->
+            items(if (review) products.filter { it.id in counts } else visible, key = { it.id }) { item ->
                 Column {
                     Text(item.name, style = MaterialTheme.typography.titleSmall)
-                    CountField(item, counts[item.id].orEmpty()) { counts[item.id] = it }
+                    val entry = counts[item.id]
+                    if (review && entry != null) {
+                        Text("Acuan ${quantityLabel(entry.baseline)} · Fisik ${entry.text} ${item.unitOfSale.label}")
+                    } else CountField(item, entry?.text.orEmpty(), entry?.baseline ?: item.stock) { model.countStock(item, it) }
                 }
             }
         }
-        Text("${counts.count { it.value.isNotBlank() }} barang diisi")
-        PinField(pin) { pin = it }
+        Text("${counts.size} barang diisi · Draf tersimpan")
+        if (review) {
+            TextButton(onClick = { review = false }) { Text("Ubah hitungan") }
+            PinField(pin) { pin = it }
+        }
     }
 }
 
 @Composable
-private fun CountField(item: StockItem, count: String, change: (String) -> Unit) {
-    val delta = runCatching { quantity(count, item.unitOfSale, allowZero = true) - item.stock }.getOrNull()
+private fun CountField(item: StockItem, count: String, baseline: Long, change: (String) -> Unit) {
+    val delta = runCatching { quantity(count, item.unitOfSale, allowZero = true) - baseline }.getOrNull()
     val unit = item.unitOfSale.label
-    Text("Stok sistem ${quantityLabel(item.stock)} $unit")
+    Text("Stok acuan ${quantityLabel(baseline)} $unit")
     Field("Jumlah fisik ($unit)", count, quantityKeyboard(item.unitOfSale), change = change)
     if (delta != null) Text("Selisih ${if (delta > 0) "+" else ""}${quantityLabel(delta)} $unit")
 }
