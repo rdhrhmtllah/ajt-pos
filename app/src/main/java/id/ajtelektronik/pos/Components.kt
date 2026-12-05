@@ -159,11 +159,11 @@ internal fun StageStepper(ticket: Ticket, modifier: Modifier = Modifier) {
 }
 
 private fun shortStage(stage: Stage) = when (stage) {
-    Stage.RECEIVED -> "Diterima"
-    Stage.WORKING -> "Dikerjakan"
-    Stage.WAITING -> "Persetujuan"
+    Stage.RECEIVED -> "Masuk"
+    Stage.WORKING -> "Kerja"
+    Stage.WAITING -> "Setuju"
     Stage.READY -> "Siap"
-    Stage.COLLECTED -> "Diambil"
+    Stage.COLLECTED -> "Ambil"
 }
 
 /** Aman = tidak tampil; Menipis = peringatan; Habis = bahaya. Selalu dengan kata. */

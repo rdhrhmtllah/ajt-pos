@@ -78,17 +78,18 @@ internal fun Inventory(model: StoreViewModel) {
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        Row(Modifier.fillMaxWidth().padding(top = Space.md), horizontalArrangement = Arrangement.spacedBy(Space.sm),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        Column(Modifier.fillMaxWidth().padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Column {
                 Text("${products.size} barang", style = MaterialTheme.typography.titleMedium)
                 Text(if (low == 0) "Semua stok aman" else "$low perlu perhatian",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            OutlinedButton(onClick = { model.clearError(); takingStock = true }, enabled = products.isNotEmpty(),
-                modifier = Modifier.heightIn(min = Space.tap)) { Text("Opname") }
-            Button(onClick = { model.clearError(); adding = true }, modifier = Modifier.heightIn(min = Space.tap)) {
-                Icon(Icons.Default.Add, null, Modifier.padding(end = Space.xs)); Text("Barang")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                OutlinedButton(onClick = { model.clearError(); takingStock = true }, enabled = products.isNotEmpty(),
+                    modifier = Modifier.weight(1f).heightIn(min = Space.tap)) { Text("Opname", maxLines = 1) }
+                Button(onClick = { model.clearError(); adding = true }, modifier = Modifier.weight(1f).heightIn(min = Space.tap)) {
+                    Icon(Icons.Default.Add, null, Modifier.padding(end = Space.xs)); Text("Barang", maxLines = 1)
+                }
             }
         }
         if (model.ownerMode && products.isNotEmpty()) {
@@ -96,7 +97,7 @@ internal fun Inventory(model: StoreViewModel) {
             if (value != null) Text("Nilai persediaan (modal): ${moneyLabel(value)}", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Field("Cari nama, kategori, atau barcode", search) { search = it }
+        Field("Cari barang", search) { search = it }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             items(StockFilter.entries.toList()) { option ->
                 val n = when (option) { StockFilter.ALL -> products.size; StockFilter.LOW -> low; StockFilter.OUT -> out }
