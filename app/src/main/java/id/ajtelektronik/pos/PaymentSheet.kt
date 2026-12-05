@@ -224,7 +224,7 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit) {
             if (receipt.justPaid) PaymentSuccessMark()
             Text(if (receipt.justPaid) "Pembayaran berhasil" else "Rincian penjualan",
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} WIB · Tunai",
+            Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} WIB · ${sale.paymentMethod}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Petugas ${sale.operatorName} · ${receipt.lines.size} jenis barang",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

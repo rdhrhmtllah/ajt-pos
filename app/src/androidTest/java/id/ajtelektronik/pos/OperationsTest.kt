@@ -110,6 +110,7 @@ class OperationsTest {
             RepairRepository(copy, restored).apply(ticket(), RepairAction.Collect("250"), "", staff)
             assertEquals(0L, copy.dao().item(product.id)!!.stock)
             assertEquals(250L, copy.repairs().ticket("uji")!!.cash!!)
+            assertEquals(CASH_METHOD, copy.repairs().ticket("uji")!!.paymentMethod)
         } finally { copy.close() }
     }
 
@@ -170,7 +171,7 @@ class OperationsTest {
                 for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
                 old.version = 1
             }
-            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2).build()
+            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2, migration2To3).build()
             try { assertEquals(250L, migrated.dao().item("p")!!.available) } finally { migrated.close() }
         } finally { context.deleteDatabase(file) }
     }

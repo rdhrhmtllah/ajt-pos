@@ -47,7 +47,7 @@ class RoomSqlTest(unittest.TestCase):
             self.assertEqual((physical, reserved), (row["stock"], row["reserved"]))
 
     def ticket(self, ticket, stage):
-        self.db.execute("INSERT INTO Ticket VALUES(?, 'Uji','0800','Alamat','Barang','Keluhan',1,?,'',NULL,NULL,NULL,0,NULL,NULL,0)",
+        self.db.execute("INSERT INTO Ticket VALUES(?, 'Uji','0800','Alamat','Barang','Keluhan',1,?,'',NULL,NULL,NULL,0,NULL,NULL,0,NULL)",
                         (ticket, stage))
 
     def test_migration_preserves_all_v1_rows(self):

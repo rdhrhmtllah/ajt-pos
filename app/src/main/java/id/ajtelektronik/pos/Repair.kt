@@ -18,6 +18,7 @@ data class Ticket(
     val estimate: Long? = null, val approved: Long? = null, val price: Long? = null,
     val cancelled: Boolean = false, val cash: Long? = null, val pickedAt: Long? = null,
     val revision: Long = 0,
+    val paymentMethod: String? = null,
 )
 
 @Entity(primaryKeys = ["ticketId", "productId"], foreignKeys = [
@@ -55,3 +56,9 @@ val migration1To2 = object : Migration(1, 2) {
     }
 }
 
+val migration2To3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Ticket ADD COLUMN paymentMethod TEXT")
+        db.execSQL("UPDATE Ticket SET paymentMethod='Tunai' WHERE stage='COLLECTED'")
+    }
+}

@@ -110,7 +110,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                         if (used > 0) db.dao().insertMovement(StockMovement(UUID.randomUUID().toString(), item.id,
                             -used, "SERVIS", t.id, operator.id, time))
                     }
-                    t.copy(stage = Stage.COLLECTED.name, cash = cash, pickedAt = time)
+                    t.copy(stage = Stage.COLLECTED.name, cash = cash, pickedAt = time, paymentMethod = CASH_METHOD)
                 }
             }
             dao.update(next.copy(revision = t.revision + 1))

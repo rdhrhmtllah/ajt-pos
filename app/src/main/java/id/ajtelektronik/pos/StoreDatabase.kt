@@ -78,7 +78,7 @@ data class Sale(
     val discountReason: String?,
     val total: Long,
     val cashReceived: Long,
-    val paymentMethod: String = "Tunai",
+    val paymentMethod: String = CASH_METHOD,
 )
 
 @Entity(
@@ -187,7 +187,7 @@ interface StoreDao {
 @Database(
     entities = [Operator::class, Product::class, StockMovement::class, StockReceipt::class,
         Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class],
-    version = 2,
+    version = 3,
 )
 abstract class StoreDatabase : RoomDatabase() {
     abstract fun repairs(): RepairDao

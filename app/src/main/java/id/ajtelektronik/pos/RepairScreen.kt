@@ -102,7 +102,7 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
         t.estimate?.let { Text("Estimasi: ${moneyLabel(it)}") }
         t.approved?.let { Text("Disetujui: ${moneyLabel(it)}") }
         t.price?.let { Text("Harga final: ${moneyLabel(it)}") }
-        t.cash?.let { Text("Tunai: ${moneyLabel(it)} · Kembali: ${moneyLabel(it - requireNotNull(t.price))}") }
+        t.cash?.let { Text("${t.paymentMethod ?: CASH_METHOD}: ${moneyLabel(it)} · Kembali: ${moneyLabel(it - requireNotNull(t.price))}") }
         t.pickedAt?.let { Text("Diambil: ${dateFormat.format(Instant.ofEpochMilli(it))}") }
         for (part in parts) {
             products.find { it.id == part.productId }?.let { item ->

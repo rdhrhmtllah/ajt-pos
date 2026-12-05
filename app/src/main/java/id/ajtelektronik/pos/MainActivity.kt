@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
 }
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
-    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2).build()
+    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2, migration2To3).build()
     private val store = StoreRepository(database)
     val staffNames = store.staffNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })

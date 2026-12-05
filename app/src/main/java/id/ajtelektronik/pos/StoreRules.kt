@@ -5,6 +5,8 @@ import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Locale
 
+const val CASH_METHOD = "Tunai"
+
 enum class UnitOfSale(val label: String) {
     PCS("pcs"), METER("m")
 }

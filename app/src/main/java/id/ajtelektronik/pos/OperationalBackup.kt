@@ -92,14 +92,17 @@ internal class OperationalBackup(private val db: StoreDatabase) {
                         "Pemulihan hanya tersedia pada basis data kosong."
                     }
                     val columns = sql.query("SELECT * FROM `$table` LIMIT 0").use { it.columnNames.toList() }
-                    require(data.readUTF() == table && data.readInt() == columns.size) { "Struktur cadangan berbeda." }
-                    val incoming = List(columns.size) { data.readUTF() }
-                    require(incoming.toSet() == columns.toSet()) { "Kolom cadangan berbeda." }
+                    require(data.readUTF() == table) { "Struktur cadangan berbeda." }
+                    val count = data.readInt()
+                    require(count in 1..columns.size) { "Jumlah kolom cadangan berbeda." }
+                    val incoming = List(count) { data.readUTF() }
+                    val expected = if (table == "Ticket" && count == columns.size - 1) columns - "paymentMethod" else columns
+                    require(incoming.size == expected.size && incoming.toSet() == expected.toSet()) { "Kolom cadangan berbeda." }
                     val names = incoming.joinToString { "`$it`" }
-                    val marks = columns.joinToString { "?" }
+                    val marks = incoming.joinToString { "?" }
                     sql.compileStatement("INSERT INTO `$table` ($names) VALUES ($marks)").use { insert ->
                         while (data.readBoolean()) {
-                            for (i in 1..columns.size) when (data.readUnsignedByte()) {
+                            for (i in 1..incoming.size) when (data.readUnsignedByte()) {
                                 Cursor.FIELD_TYPE_INTEGER -> insert.bindLong(i, data.readLong())
                                 Cursor.FIELD_TYPE_STRING -> {
                                     val n = data.readInt()
@@ -113,6 +116,7 @@ internal class OperationalBackup(private val db: StoreDatabase) {
                         }
                     }
                 }
+                sql.execSQL("UPDATE Ticket SET paymentMethod='Tunai' WHERE stage='COLLECTED' AND paymentMethod IS NULL")
                 require(data.read() == -1 && sql.query("PRAGMA foreign_key_check").use { !it.moveToFirst() }) {
                     "Relasi pada cadangan tidak valid."
                 }
