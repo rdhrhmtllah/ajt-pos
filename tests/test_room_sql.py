@@ -52,14 +52,14 @@ class RoomSqlTest(unittest.TestCase):
 
     def test_migration_preserves_all_v1_rows(self):
         for name, values in self.old.items():
-            self.assertEqual(values, self.rows(name))
+            self.assertEqual(values, [row[:len(values[0])] for row in self.rows(name)] if values else self.rows(name))
         self.check_stock(900, 0)
         self.assertEqual([], self.db.execute("PRAGMA foreign_key_check").fetchall())
 
     def test_multiple_tickets_and_partial_cancel_do_not_multiply_stock(self):
         self.ticket("a", "WORKING")
         self.ticket("b", "WAITING")
-        self.db.executemany("INSERT INTO RepairPart VALUES(?,'p',?,NULL)", [("a", 250), ("b", 300)])
+        self.db.executemany("INSERT INTO RepairPart(ticketId,productId,quantity,consumed) VALUES(?,'p',?,NULL)", [("a", 250), ("b", 300)])
         self.check_stock(900, 550)
         self.db.execute("UPDATE RepairPart SET consumed=50 WHERE ticketId='a'")
         self.db.execute("UPDATE Ticket SET cancelled=1, price=0, stage='READY' WHERE id='a'")
@@ -78,17 +78,17 @@ class RoomSqlTest(unittest.TestCase):
         for stage in ("READY", "COLLECTED"):
             other.execute("INSERT INTO Ticket VALUES(?, 'Nama','0800','Alamat','Barang','Keluhan',1,?,'',NULL,NULL,100,0,NULL,NULL,0)",
                           (stage, stage))
-        for sql in re.findall(r'db\.execSQL\("([^"]+)"\)', v3):
+        for sql in re.findall(r'db\.execSQL\("([^"]+)"\)', v3.split("val migration3To4")[0]):
             other.execute(sql)
         self.assertEqual([("COLLECTED", "Tunai"), ("READY", None)],
                          other.execute("SELECT stage,paymentMethod FROM Ticket ORDER BY stage").fetchall())
 
     def test_invalid_or_duplicate_part_is_rejected(self):
         self.ticket("a", "WORKING")
-        self.db.execute("INSERT INTO RepairPart VALUES('a','p',100,NULL)")
+        self.db.execute("INSERT INTO RepairPart(ticketId,productId,quantity,consumed) VALUES('a','p',100,NULL)")
         for ticket, product in [("a", "p"), ("missing", "p"), ("a", "missing")]:
             with self.assertRaises(sqlite3.IntegrityError):
-                self.db.execute("INSERT INTO RepairPart VALUES(?,?,100,NULL)", (ticket, product))
+                self.db.execute("INSERT INTO RepairPart(ticketId,productId,quantity,consumed) VALUES(?,?,100,NULL)", (ticket, product))
         self.check_stock(900, 100)
 
 

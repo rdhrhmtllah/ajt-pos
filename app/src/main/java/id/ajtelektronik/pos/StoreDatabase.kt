@@ -109,6 +109,8 @@ data class StockReceipt(
     val supplier: String?,
     val operatorId: String,
     val createdAt: Long,
+    val priorCost: Long? = null,
+    val reversalReason: String? = null,
 )
 
 @Entity
@@ -180,6 +182,13 @@ interface StoreDao {
     suspend fun hasAuditId(id: String): Boolean
     @Query("SELECT EXISTS(SELECT 1 FROM AuditEvent WHERE referenceId=:id)")
     suspend fun hasAudit(id: String): Boolean
+    @Query("SELECT * FROM StockReceipt WHERE productId=:id ORDER BY rowid DESC LIMIT 1")
+    fun lastReceipt(id: String): Flow<StockReceipt?>
+    @Query("SELECT * FROM StockMovement WHERE productId=:id ORDER BY rowid DESC LIMIT 1")
+    suspend fun lastMovement(id: String): StockMovement?
+    @Query("SELECT * FROM StockMovement WHERE productId=:id ORDER BY rowid DESC LIMIT 12")
+    fun movements(id: String): Flow<List<StockMovement>>
+    @Update suspend fun updateReceipt(receipt: StockReceipt)
     @Insert suspend fun insertReceipt(receipt: StockReceipt)
     @Insert suspend fun insertMovement(movement: StockMovement)
     @Insert suspend fun insertSale(sale: Sale)
@@ -190,7 +199,7 @@ interface StoreDao {
 @Database(
     entities = [Operator::class, Product::class, StockMovement::class, StockReceipt::class,
         Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class],
-    version = 3,
+    version = 4,
 )
 abstract class StoreDatabase : RoomDatabase() {
     abstract fun repairs(): RepairDao

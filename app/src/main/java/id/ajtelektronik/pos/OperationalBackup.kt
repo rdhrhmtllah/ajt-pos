@@ -38,7 +38,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         output.write(salt)
         output.write(prefix)
         DataOutputStream(BufferedOutputStream(BackupFrames.encrypt(output, secret, prefix))).use { out ->
-            out.writeInt(3)
+            out.writeInt(4)
             out.writeUTF("0.4.0")
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
@@ -86,7 +86,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         try {
             DataInputStream(BufferedInputStream(plaintext)).use { data ->
                 if (framed) {
-                    require(data.readInt() == 3) { "Versi skema cadangan belum didukung." }
+                    require(data.readInt() in 3..4) { "Versi skema cadangan belum didukung." }
                     data.readUTF()
                 }
                 importTables(data, ownerPin)
@@ -125,7 +125,13 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                     val count = data.readInt()
                     require(count in 1..columns.size) { "Jumlah kolom cadangan berbeda." }
                     val incoming = List(count) { data.readUTF() }
-                    val expected = if (table == "Ticket" && count == columns.size - 1) columns - "paymentMethod" else columns
+                    val additions = when (table) {
+                        "Ticket" -> listOf("paymentMethod")
+                        "RepairPart" -> listOf("unitCost")
+                        "StockReceipt" -> listOf("priorCost", "reversalReason")
+                        else -> emptyList()
+                    }
+                    val expected = if (count == columns.size) columns else columns - additions.toSet()
                     require(incoming.size == expected.size && incoming.toSet() == expected.toSet()) { "Kolom cadangan berbeda." }
                     val names = incoming.joinToString { "`$it`" }
                     val marks = incoming.joinToString { "?" }

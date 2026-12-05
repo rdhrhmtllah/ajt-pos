@@ -182,7 +182,7 @@ class OperationsTest {
                 for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
                 old.version = 1
             }
-            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2, migration2To3).build()
+            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2, migration2To3, migration3To4).build()
             try { assertEquals(250L, migrated.dao().item("p")!!.available) } finally { migrated.close() }
         } finally { context.deleteDatabase(file) }
     }

@@ -89,7 +89,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                 }
                 is RepairAction.Ready -> {
                     allow(Stage.WORKING)
-                    if (needsApproval) log(operator, t.id, "Otorisasi harga final · disetujui ${t.approved?.let(::moneyLabel) ?: \"belum ada\"} · ${action.reason}")
+                    if (needsApproval) log(operator, t.id, "Otorisasi harga final · disetujui ${t.approved?.let(::moneyLabel) ?: "belum ada"} · ${action.reason}")
                     t.copy(stage = Stage.READY.name, price = quotedPrice)
                 }
                 is RepairAction.Reprice -> {
@@ -123,6 +123,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                         val item = requireNotNull(db.dao().item(part.productId))
                         val used = part.consumed ?: part.quantity
                         require(item.available >= 0 && used <= item.stock) { "Stok suku cadang tidak cukup." }
+                        dao.put(part.copy(unitCost = item.averageCost))
                         if (used > 0) db.dao().insertMovement(StockMovement(UUID.randomUUID().toString(), item.id,
                             -used, "SERVIS", t.id, operator.id, time))
                     }

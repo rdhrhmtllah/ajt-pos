@@ -25,7 +25,7 @@ data class Ticket(
     ForeignKey(entity = Ticket::class, parentColumns = ["id"], childColumns = ["ticketId"]),
     ForeignKey(entity = Product::class, parentColumns = ["id"], childColumns = ["productId"])
 ], indices = [Index("productId")])
-data class RepairPart(val ticketId: String, val productId: String, val quantity: Long, val consumed: Long?)
+data class RepairPart(val ticketId: String, val productId: String, val quantity: Long, val consumed: Long?, val unitCost: Long? = null)
 
 @Entity
 data class PinAttempts(@PrimaryKey val id: Int = 1, val failures: Int = 0, val retryAfter: Long = 0)
@@ -64,5 +64,13 @@ val migration2To3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE Ticket ADD COLUMN paymentMethod TEXT")
         db.execSQL("UPDATE Ticket SET paymentMethod='Tunai' WHERE stage='COLLECTED'")
+    }
+}
+
+val migration3To4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE RepairPart ADD COLUMN unitCost INTEGER")
+        db.execSQL("ALTER TABLE StockReceipt ADD COLUMN priorCost INTEGER")
+        db.execSQL("ALTER TABLE StockReceipt ADD COLUMN reversalReason TEXT")
     }
 }

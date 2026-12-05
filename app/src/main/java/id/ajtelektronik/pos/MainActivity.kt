@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
 }
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
-    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2, migration2To3).build()
+    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2, migration2To3, migration3To4).build()
     private val store = StoreRepository(database, android.provider.Settings.Global.getInt(application.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
     val staffNames = store.staffNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })
@@ -240,6 +240,14 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         done: () -> Unit) = runAction {
         store.adjustStock(counts, reason, note, pin, requestId, staff())
         notice = "Penyesuaian stok tersimpan"
+        done()
+    }
+
+    fun lastReceipt(id: String) = database.dao().lastReceipt(id)
+    fun movements(id: String) = database.dao().movements(id)
+    fun reverseReceipt(id: String, reason: String, pin: String, done: () -> Unit) = runAction {
+        store.reverseReceipt(id, reason, pin, staff())
+        notice = "Penerimaan dibatalkan"
         done()
     }
 

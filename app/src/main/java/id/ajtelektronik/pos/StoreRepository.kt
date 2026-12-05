@@ -206,10 +206,31 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
             }
             val time = System.currentTimeMillis()
             dao.insertReceipt(StockReceipt(id, productId, received, amountPaid,
-                supplier.trim().ifEmpty { null }, operator.id, time))
+                supplier.trim().ifEmpty { null }, operator.id, time, priorCost = product.averageCost))
             dao.insertMovement(StockMovement(newId(), productId, received, "MASUK", id, operator.id, time))
             dao.updateCost(productId, averageCost(product.stock, product.averageCost, received, amountPaid))
             audit(operator, id, "Barang masuk: ${product.name} +${quantityLabel(received)} ${product.unitOfSale.label}", time)
+        }
+    }
+
+    suspend fun reverseReceipt(id: String, reason: String, pin: String, operator: Staff) {
+        require(reason.isNotBlank()) { "Isi alasan pembatalan penerimaan." }
+        authenticate(pin)
+        database.withTransaction {
+            val receipt = requireNotNull(dao.receipt(id)) { "Penerimaan tidak ditemukan." }
+            if (receipt.reversalReason == reason.trim()) return@withTransaction
+            require(receipt.reversalReason == null) { "Penerimaan sudah dibatalkan." }
+            val item = requireNotNull(dao.item(receipt.productId))
+            val previous = requireNotNull(receipt.priorCost) { "Penerimaan lama belum menyimpan modal sebelumnya. Gunakan koreksi stok dan modal." }
+            require(dao.lastMovement(item.id)?.referenceId == id && item.available >= receipt.quantity &&
+                averageCost(item.stock - receipt.quantity, previous, receipt.quantity, receipt.amountPaid) == item.averageCost) {
+                "Stok atau modal sudah berubah. Periksa riwayat, lalu gunakan koreksi stok dan modal."
+            }
+            val now = System.currentTimeMillis()
+            dao.insertMovement(StockMovement(newId(), item.id, -receipt.quantity, "BATAL MASUK", id, operator.id, now))
+            dao.updateCost(item.id, previous)
+            dao.updateReceipt(receipt.copy(reversalReason = reason.trim()))
+            audit(operator, id, "Membatalkan penerimaan ${item.name}: ${reason.trim()}", now)
         }
     }
 
