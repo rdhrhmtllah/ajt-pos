@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -94,11 +93,11 @@ fun StoreApp(model: StoreViewModel) {
         topBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(horizontal = 12.dp),
+                    Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(horizontal = Space.md),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                         Image(painterResource(R.drawable.ic_ajt_pos), contentDescription = null, modifier = Modifier.size(32.dp))
                         Text("AJT POS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
@@ -156,8 +155,8 @@ private fun SignIn(model: StoreViewModel, setup: Boolean) {
     var name by rememberSaveable { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.xl),
+        verticalArrangement = Arrangement.spacedBy(Space.md)) {
         Text(if (setup) "Siapkan pemilik" else "Pilih petugas", style = MaterialTheme.typography.headlineMedium)
         if (setup) {
             Field("Nama pemilik", name) { name = it }
@@ -194,7 +193,7 @@ private fun Inventory(model: StoreViewModel) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var correcting by rememberSaveable { mutableStateOf<String?>(null) }
     var takingStock by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             Text("Inventori", style = MaterialTheme.typography.headlineSmall)
@@ -204,7 +203,7 @@ private fun Inventory(model: StoreViewModel) {
         TextButton(onClick = { model.clearError(); takingStock = true }, enabled = products.isNotEmpty()) {
             Text("Stok opname")
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             val matches = findProducts(products, search)
             if (matches.isEmpty()) {
                 item { Text(if (search.isBlank()) "Belum ada barang. Tambahkan barang untuk mencatat stok masuk."
@@ -212,7 +211,7 @@ private fun Inventory(model: StoreViewModel) {
             }
             items(matches, key = { it.id }) { item ->
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 12.dp)) {
+                    Column(Modifier.padding(horizontal = Space.md)) {
                         ProductRow(item)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
@@ -254,7 +253,7 @@ private fun ProductDialog(model: StoreViewModel, item: StockItem?, close: () -> 
         Field("Nama barang", draft.name) { draft = draft.copy(name = it) }
         Field("Kategori", draft.category) { draft = draft.copy(category = it) }
         Text("Satuan jual", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             UnitOfSale.entries.forEach { unit ->
                 FilterChip(selected = draft.unit == unit, onClick = { draft = draft.copy(unit = unit) }, enabled = item == null,
                     label = { Text(unit.label) })
@@ -288,7 +287,7 @@ private fun CorrectionDialog(model: StoreViewModel, item: StockItem, close: () -
         CountField(item, count) { count = it }
         Text("Alasan", style = MaterialTheme.typography.labelLarge)
         StockAdjustment.entries.filter { it != StockAdjustment.STOCKTAKE }.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 row.forEach { option ->
                     FilterChip(selected = reason == option, onClick = { reason = option },
                         label = { Text(option.label) })
@@ -349,7 +348,7 @@ private fun ReceiveStockDialog(model: StoreViewModel, item: StockItem, close: ()
         { model.receiveStock(item, amount, packages, paid, supplier, requestId, close) }) {
         Text(item.name, style = MaterialTheme.typography.titleMedium)
         item.purchaseUnit?.let { pack ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 FilterChip(selected = !packages, onClick = { packages = false }, label = { Text(item.unitOfSale.label) })
                 FilterChip(selected = packages, onClick = { packages = true }, label = { Text(pack) })
             }
@@ -369,7 +368,7 @@ private fun SalesHistory(model: StoreViewModel) {
         sales.filter { Instant.ofEpochMilli(it.createdAt).atZone(storeZone).toLocalDate() == today }
             .fold(java.math.BigInteger.ZERO) { total, sale -> total.add(java.math.BigInteger.valueOf(sale.total)) }
     }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         item {
             Text("Penjualan hari ini", style = MaterialTheme.typography.titleMedium)
             Text("Rp" + java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag("id-ID"))
@@ -379,7 +378,7 @@ private fun SalesHistory(model: StoreViewModel) {
         if (sales.isEmpty()) item { Text("Belum ada penjualan.") }
         items(sales, key = { it.id }) { sale ->
             Card(Modifier.fillMaxWidth().clickable { model.showReceipt(sale) }) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     AmountRow(dateFormat.format(Instant.ofEpochMilli(sale.createdAt)), moneyLabel(sale.total))
                     Text(sale.operatorName, style = MaterialTheme.typography.bodySmall)
                 }
@@ -391,11 +390,11 @@ private fun SalesHistory(model: StoreViewModel) {
 @Composable
 private fun ActivityLog(model: StoreViewModel) {
     val events by model.audit.collectAsStateWithLifecycle()
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         item { BackupControl(model, restore = false) }
         items(events, key = { it.id }) { event ->
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text(event.description, style = MaterialTheme.typography.titleSmall)
                     Text("${event.operatorName} · ${dateFormat.format(Instant.ofEpochMilli(event.createdAt))}",
                         style = MaterialTheme.typography.bodySmall)
@@ -408,7 +407,7 @@ private fun ActivityLog(model: StoreViewModel) {
 @Composable
 private fun ProductRow(item: StockItem) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         AmountRow(item.name, moneyLabel(item.price))
         val stock = "${item.category} · Fisik ${quantityLabel(item.stock)} · Tersedia ${quantityLabel(item.available)} ${item.unitOfSale.label}"
         Text(if (item.available <= item.minimum) "$stock · Menipis" else stock,
@@ -419,7 +418,7 @@ private fun ProductRow(item: StockItem) {
 
 @Composable
 internal fun AmountRow(label: String, amount: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Text(amount, style = MaterialTheme.typography.titleSmall)
@@ -437,10 +436,10 @@ internal fun FormDialog(
         onDismissRequest = { if (!model.busy) dismiss() },
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(Space.sm),
                     content = content,
                 )
                 ErrorText(model.error)
@@ -473,7 +472,7 @@ internal fun Field(
     modifier: Modifier = Modifier.fillMaxWidth(), change: (String) -> Unit,
 ) {
     OutlinedTextField(value = value, onValueChange = change, label = { Text(label) }, enabled = enabled,
-        singleLine = true, modifier = modifier, shape = RoundedCornerShape(12.dp),
+        singleLine = true, modifier = modifier, shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard), visualTransformation = transformation)
 }
 

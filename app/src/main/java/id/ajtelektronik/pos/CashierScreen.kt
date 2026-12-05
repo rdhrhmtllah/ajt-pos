@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -100,12 +99,12 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 720.dp
+        val wide = maxWidth >= Space.twoPane
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Column(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, bottom = Space.sm),
+                    verticalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
                     Text("Kasir", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(
@@ -115,7 +114,7 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
                         placeholder = { Text("Cari nama atau barcode", maxLines = 1) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {
                             val key = search.trim()
@@ -131,7 +130,7 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
                         }),
                     )
                     if (categories.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                             item {
                                 FilterChip(selected = category == null, onClick = {
                                     category = null
@@ -150,10 +149,10 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
                 LazyColumn(
                     Modifier.weight(1f),
                     state = listState,
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    contentPadding = PaddingValues(start = Space.lg, end = Space.lg, bottom = Space.md),
                 ) {
                     item {
-                        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = Space.sm), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Katalog barang", style = MaterialTheme.typography.titleMedium)
                             Text("${matches.size} barang", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -161,8 +160,8 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
                     }
                     if (matches.isEmpty()) {
                         item {
-                            Surface(shape = RoundedCornerShape(14.dp)) {
-                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(shape = MaterialTheme.shapes.large) {
+                                Column(Modifier.fillMaxWidth().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                                     Text(if (products.isEmpty()) "Belum ada barang di inventori." else "Barang tidak ditemukan.")
                                     if (products.isEmpty()) OutlinedButton(onClick = openInventory) { Text("Buka inventori") }
                                 }
@@ -182,12 +181,12 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
             }
             if (wide) {
                 Surface(
-                    modifier = Modifier.width(330.dp).fillMaxHeight().padding(end = 16.dp, bottom = 12.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.width(330.dp).fillMaxHeight().padding(end = Space.lg, bottom = Space.md),
+                    shape = MaterialTheme.shapes.large,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     CartPanel(cart, currentItems, subtotal, model::setLine, onPay = { showPanel(CashierPanel.PAYMENT) },
-                        modifier = Modifier.padding(16.dp))
+                        modifier = Modifier.padding(Space.lg))
                 }
             }
         }
@@ -215,7 +214,7 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
                 receipt != null -> ReceiptPanel(receipt, finish = ::finishReceipt)
                 panel == CashierPanel.CART -> CartPanel(
                     cart, currentItems, subtotal, model::setLine, onPay = { showPanel(CashierPanel.PAYMENT) },
-                    modifier = Modifier.heightIn(max = 660.dp).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    modifier = Modifier.heightIn(max = 660.dp).padding(start = Space.lg, end = Space.lg, bottom = Space.lg),
                 )
                 subtotal != null -> PaymentPanel(model, subtotal, cart.size)
             }
@@ -228,8 +227,8 @@ private fun CatalogRow(item: StockItem, count: Long, onChange: (Long) -> Unit) {
     Surface(color = if (count > 0) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
         else MaterialTheme.colorScheme.surface) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.sm),
+            horizontalArrangement = Arrangement.spacedBy(Space.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -275,9 +274,9 @@ private fun QuantityStepper(item: StockItem, count: Long, onChange: (Long) -> Un
         onChange(amount)
     }
 
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = MaterialTheme.shapes.medium,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             color = MaterialTheme.colorScheme.surface,
         ) {
@@ -331,14 +330,14 @@ private fun CheckoutDock(count: Int, subtotal: Long?, onCart: () -> Unit, onPay:
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
                 OutlinedButton(onClick = onCart, modifier = Modifier.heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Keranjang ($count)") }
+                    contentPadding = PaddingValues(horizontal = Space.md)) { Text("Keranjang ($count)") }
                 Button(onClick = onPay, enabled = count > 0 && subtotal != null,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    contentPadding = PaddingValues(horizontal = Space.sm)) {
                     Text(subtotal?.let { "Bayar ${moneyLabel(it)}" } ?: "Nilai terlalu besar", textAlign = TextAlign.Center)
                 }
             }
@@ -356,17 +355,17 @@ private fun CartPanel(
     modifier: Modifier = Modifier,
 ) {
     val focus = LocalFocusManager.current
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Keranjang", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${cart.size} jenis barang", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LazyColumn(Modifier.weight(1f, fill = false)) {
-            if (cart.isEmpty()) item { Text("Keranjang kosong.", Modifier.padding(vertical = 12.dp)) }
+            if (cart.isEmpty()) item { Text("Keranjang kosong.", Modifier.padding(vertical = Space.md)) }
             items(cart, key = { it.item.id }) { line ->
                 val item = current[line.item.id] ?: line.item
-                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.fillMaxWidth().padding(vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     AmountRow(line.item.name, runCatching { moneyLabel(line.total) }.getOrDefault("Nilai terlalu besar"))
                     Text("${moneyLabel(line.item.price)} / ${line.item.unitOfSale.label}", style = MaterialTheme.typography.bodySmall)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

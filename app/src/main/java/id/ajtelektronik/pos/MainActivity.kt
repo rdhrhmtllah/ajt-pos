@@ -7,12 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
@@ -32,23 +29,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(
-                primary = Color(0xFF4035B3),
-                onPrimary = Color.White,
-                primaryContainer = Color(0xFFEFEDFF),
-                onPrimaryContainer = Color(0xFF312984),
-                surface = Color.White,
-                surfaceContainer = Color(0xFFEEF0F6),
-                surfaceContainerLow = Color(0xFFF6F7FB),
-                onSurface = Color(0xFF151B2E),
-                onSurfaceVariant = Color(0xFF505871),
-                background = Color(0xFFF6F7FB),
-                onBackground = Color(0xFF151B2E),
-                secondaryContainer = Color(0xFFEFEDFF),
-                onSecondaryContainer = Color(0xFF312984),
-                outline = Color(0xFF757D96),
-                outlineVariant = Color(0xFFE0E3F0),
-            )) {
+            AjtTheme {
                 StoreApp(model)
             }
         }

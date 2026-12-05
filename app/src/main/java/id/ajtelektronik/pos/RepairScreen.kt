@@ -32,18 +32,18 @@ fun RepairScreen(model: StoreViewModel) {
         androidx.activity.compose.BackHandler { active = null }
         TicketDetail(model, ticket) { active = null }
     } else {
-        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxSize().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Tiket servis", style = MaterialTheme.typography.headlineSmall)
                 Button(onClick = { model.clearError(); newTicket = true }) { Text("Tiket baru") }
             }
             Field("Cari nomor servis atau nama pelanggan", query) { query = it }
             val matches = tickets.filter { it.id.contains(query.trim(), true) || it.customer.contains(query.trim(), true) }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 if (matches.isEmpty()) item { Text("Tidak ada tiket yang cocok.") }
                 items(matches, key = { it.id }) { row ->
                     Card(Modifier.fillMaxWidth().clickable { active = row.id }) {
-                        Column(Modifier.padding(12.dp)) {
+                        Column(Modifier.padding(Space.md)) {
                             Text("${row.customer} · ${row.device}")
                             Text(row.id)
                             Text(status(row))
@@ -91,8 +91,8 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
         Stage.READY -> if (t.cancelled) listOf(Step.COLLECT) else listOf(Step.COLLECT, Step.REPRICE, Step.PART, Step.CANCEL)
         Stage.COLLECTED -> emptyList()
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         TextButton(onClick = close) { Text("Kembali ke daftar") }
         Text(t.id, style = MaterialTheme.typography.headlineSmall)
         Text(status(t))

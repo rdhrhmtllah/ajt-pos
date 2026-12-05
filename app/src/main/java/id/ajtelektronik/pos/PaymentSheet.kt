@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -75,8 +74,8 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
     val paid = cash.toLongOrNull()
 
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(start = Space.lg, end = Space.lg, bottom = Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Pembayaran tunai", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -85,13 +84,13 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
         }
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.md),
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.large,
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Total yang harus dibayar", style = MaterialTheme.typography.bodySmall)
@@ -115,7 +114,7 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 RupiahField("Uang diterima", cash, enabled = !busy, modifier = Modifier.weight(1.4f)) {
                     cash = it
                     model.clearError()
@@ -124,9 +123,9 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
             }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
             ) {
-                Box(Modifier.fillMaxWidth().padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                Box(Modifier.fillMaxWidth().padding(Space.md).semantics { liveRegion = LiveRegionMode.Polite }) {
                     val short = total != null && paid != null && paid < total
                     val value = if (total == null || paid == null) "—" else moneyLabel(if (short) total - paid else paid - total)
                     AmountRow(if (short) "Kurang" else "Kembalian", value)
@@ -159,7 +158,7 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             if (busy) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Text("Memproses pembayaran…")
                 }
@@ -182,7 +181,7 @@ private fun RupiahField(
         prefix = { Text("Rp") },
         placeholder = { Text("0") },
         singleLine = true,
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         visualTransformation = RupiahGrouping,
     )
@@ -213,13 +212,13 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit) {
     val sale = receipt.sale
     var expanded by rememberSaveable(sale.id) { mutableStateOf(!receipt.justPaid) }
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(start = Space.lg, end = Space.lg, bottom = Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
         Column(
             Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             horizontalAlignment = if (receipt.justPaid) Alignment.CenterHorizontally else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             if (receipt.justPaid) PaymentSuccessMark()
             Text(if (receipt.justPaid) "Pembayaran berhasil" else "Rincian penjualan",
@@ -229,10 +228,10 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit) {
             Text("Petugas ${sale.operatorName} · ${receipt.lines.size} jenis barang",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             item {
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(14.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
+                    Column(Modifier.fillMaxWidth().padding(Space.md)) {
                         Text("Kembalian", style = MaterialTheme.typography.bodySmall)
                         Text(moneyLabel(sale.cashReceived - sale.total),
                             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
