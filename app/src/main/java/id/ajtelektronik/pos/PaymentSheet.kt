@@ -236,7 +236,7 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit, onVoid: (() 
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             if (receipt.justPaid) PaymentSuccessMark()
-            Text(if (receipt.justPaid) "Pembayaran berhasil" else "Rincian penjualan",
+            Text(if (sale.voidedAt != null) "Nota dibatalkan" else if (receipt.justPaid) "Pembayaran berhasil" else "Rincian penjualan",
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} WIB · ${sale.paymentMethod}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -244,7 +244,7 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit, onVoid: (() 
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            item {
+            if (sale.voidedAt == null) item {
                 Surface(color = Ajt.colors.success.container, shape = MaterialTheme.shapes.large) {
                     Column(Modifier.fillMaxWidth().padding(Space.md)) {
                         Text("Kembalian", style = MaterialTheme.typography.bodyMedium, color = Ajt.colors.success.onContainer)

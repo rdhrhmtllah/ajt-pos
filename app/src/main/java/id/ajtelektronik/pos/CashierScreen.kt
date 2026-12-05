@@ -275,8 +275,10 @@ private fun CatalogRow(item: StockItem, count: Long, onAdd: () -> Unit, onChange
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2,
                     color = if (soldOut) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                Text("${moneyLabel(item.price)} / ${item.unitOfSale.label} · Stok ${quantityLabel(item.available)}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                Text("${moneyLabel(item.price)} / ${item.unitOfSale.label}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text("Stok ${quantityLabel(item.available)} ${item.unitOfSale.label}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 if (item.isLow) StockBadge(item.available, item.minimum)
             }
             QuantityStepper(item, count, onChange, onQuantity, compact = item.unitOfSale == UnitOfSale.PCS && count == 0L)

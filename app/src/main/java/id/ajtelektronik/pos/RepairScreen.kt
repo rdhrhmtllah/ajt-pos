@@ -56,7 +56,7 @@ import java.time.Instant
 
 private enum class Step(val label: String, val short: String = label) {
     START("Mulai pengerjaan"), ASSIGN("Ubah teknisi", "Teknisi"), PART("Atur suku cadang", "Suku cadang"),
-    QUOTE("Minta persetujuan", "Estimasi"), APPROVE("Catat persetujuan"), CANCEL("Batalkan servis"),
+    QUOTE("Minta persetujuan", "Estimasi"), APPROVE("Catat persetujuan"), CANCEL("Batalkan servis", "Pelanggan menolak"),
     READY("Siap diambil"), REPRICE("Ubah harga final", "Ubah harga"), COLLECT("Catat pengambilan"),
     ABANDON("Tutup tanpa pengambilan")
 }
@@ -68,11 +68,10 @@ internal fun newTicketNumber(random: java.util.Random = java.security.SecureRand
     "AJT-" + (1..8).map { TICKET_ALPHABET[random.nextInt(TICKET_ALPHABET.length)] }.joinToString("")
         .let { it.substring(0, 4) + "-" + it.substring(4) }
 
-/** Umur dihitung sejak pergantian tahap terakhir, bukan sejak tiket dibuat. */
+/** Umur dihitung sejak pergantian tahap terakhir. Nama tahap sudah ada di chip, jadi tidak diulang. */
 private fun ageText(t: Ticket): String {
     val days = ((System.currentTimeMillis() - (t.stageChangedAt ?: t.createdAt)) / 86_400_000L).toInt()
-    val stage = Stage.valueOf(t.stage).label.lowercase()
-    return if (days <= 0) "$stage hari ini" else "$stage $days hari"
+    return if (days <= 0) "sejak hari ini" else "$days hari di tahap ini"
 }
 
 @Composable
@@ -93,7 +92,7 @@ fun RepairScreen(model: StoreViewModel) {
             if (wide || active == null) {
                 Column(Modifier.weight(1f).padding(horizontal = Space.lg).padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                        Field("Cari nomor, nama, atau telepon", query, modifier = Modifier.weight(1f)) { query = it }
+                        Field("Cari tiket", query, modifier = Modifier.weight(1f)) { query = it }
                         Button(onClick = { model.clearError(); newTicket = true }, modifier = Modifier.heightIn(min = Space.primaryTap)) {
                             Icon(Icons.Default.Add, null, Modifier.padding(end = Space.xs)); Text("Tiket")
                         }
@@ -217,13 +216,14 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
     val secondary = when (stage) {
         Stage.RECEIVED -> listOf(Step.ASSIGN)
         Stage.WORKING -> listOf(Step.PART, Step.QUOTE, Step.ASSIGN)
-        Stage.WAITING -> listOf(Step.ASSIGN)
+        Stage.WAITING -> listOf(Step.CANCEL, Step.ASSIGN)
         Stage.READY -> if (t.cancelled) emptyList() else listOf(Step.REPRICE, Step.PART)
         Stage.COLLECTED -> emptyList()
     }
     val destructive = when {
         stage == Stage.COLLECTED -> emptyList()
         t.cancelled -> listOf(Step.ABANDON)
+        stage == Stage.WAITING -> listOf(Step.ABANDON)
         else -> listOf(Step.CANCEL, Step.ABANDON)
     }
     val enabled = !model.busy && loadedParts != null && parts.all { part -> products.any { it.id == part.productId } }
@@ -349,8 +349,9 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
     var priceReason by rememberSaveable { mutableStateOf("") }
     val setsPrice = step == Step.READY || step == Step.REPRICE
     val disposes = step == Step.CANCEL || step == Step.ABANDON
-    val needsPin = disposes || (setsPrice && (t.approved == null || value.toLongOrNull() != t.approved))
-    val needsReason = step == Step.REPRICE || step == Step.ABANDON || (setsPrice && needsPin && t.approved != null)
+    val deviates = step == Step.READY && t.approved != null && value.toLongOrNull() != t.approved
+    val needsPin = disposes || step == Step.REPRICE || deviates
+    val needsReason = step == Step.REPRICE || step == Step.ABANDON || deviates
     val expected = remember { t }
     var query by remember { mutableStateOf("") }
     var product by remember { mutableStateOf<StockItem?>(null) }
@@ -450,7 +451,7 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
             }
             Step.COLLECT -> {
                 val price = requireNotNull(t.price)
-                Text("Tagihan ${moneyLabel(price)}. Konfirmasi jumlah akhir suku cadang:", style = MaterialTheme.typography.bodyMedium)
+                Text("Tagihan ${moneyLabel(price)}. Pastikan jumlah akhir suku cadang di bawah sudah benar. Untuk mengubahnya, batalkan dialog ini dan pakai Suku cadang.", style = MaterialTheme.typography.bodyMedium)
                 if (parts.isEmpty()) Text("Tanpa suku cadang", style = MaterialTheme.typography.bodySmall)
                 for (p in parts) products.find { it.id == p.productId }?.let {
                     Text("${it.name}: ${quantityLabel(p.consumed ?: p.quantity)} ${it.unitOfSale.label}", style = MaterialTheme.typography.bodyMedium)

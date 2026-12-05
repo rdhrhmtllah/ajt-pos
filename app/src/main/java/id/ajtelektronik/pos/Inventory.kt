@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 
-private enum class StockFilter(val label: String) { ALL("Semua"), LOW("Menipis"), OUT("Habis") }
+private enum class StockFilter(val label: String) { ALL("Semua"), LOW("Perlu perhatian"), OUT("Habis") }
 
 private val DraftSaver = listSaver<ProductDraft, String>(
     save = { listOf(it.name, it.category, it.unit.name, it.price, it.cost, it.minimum, it.barcode, it.purchaseUnit, it.purchaseFactor) },
@@ -82,7 +82,7 @@ internal fun Inventory(model: StoreViewModel) {
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${products.size} barang", style = MaterialTheme.typography.titleMedium)
-                Text(if (low == 0) "Semua stok aman" else "$low perlu diperhatikan",
+                Text(if (low == 0) "Semua stok aman" else "$low perlu perhatian",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             OutlinedButton(onClick = { model.clearError(); takingStock = true }, enabled = products.isNotEmpty(),
@@ -124,8 +124,7 @@ internal fun Inventory(model: StoreViewModel) {
                             StockBadge(item.available, item.minimum)
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(quantityLabel(item.stock), style = MaterialTheme.typography.titleMedium)
-                            Text(item.unitOfSale.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${quantityLabel(item.stock)} ${item.unitOfSale.label}", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                             if (item.reserved > 0) Text("ditahan ${quantityLabel(item.reserved)}", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -370,9 +369,13 @@ private fun ReceiveStockDialog(model: StoreViewModel, item: StockItem, close: ()
         if (packages) convertedQuantity(amount, requireNotNull(item.purchaseFactor)) else quantity(amount, item.unitOfSale)
     }.getOrNull()
     val total = paid.toLongOrNull()
+    val check = if (received != null && total != null) receiptCostCheck(item.averageCost, received, total) else CostCheck.OK
+    var confirmed by rememberSaveable { mutableStateOf(false) }
+    var pin by androidx.compose.runtime.remember { mutableStateOf("") }
     FormDialog(model, "Barang masuk", "Simpan", close,
-        { model.receiveStock(item, amount, packages, paid, supplier, requestId, close) },
-        enabled = received != null && total != null) {
+        { model.receiveStock(item, amount, packages, paid, supplier, requestId, confirmed, pin, close) },
+        enabled = received != null && total != null && (check == CostCheck.OK || confirmed) &&
+            (check != CostCheck.OWNER || validExistingPin(pin))) {
         Text(item.name, style = MaterialTheme.typography.titleMedium)
         item.purchaseUnit?.let { pack ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -391,6 +394,15 @@ private fun ReceiveStockDialog(model: StoreViewModel, item: StockItem, close: ()
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Field("Pemasok (opsional)", supplier) { supplier = it }
+        if (check != CostCheck.OK) {
+            InlineBanner(if (total == 0L) "Total harga beli Rp0 akan menurunkan modal rata-rata. Pastikan ini barang gratis atau bonus."
+                else "Harga per ${item.unitOfSale.label} jauh berbeda dari modal sebelumnya. Periksa jumlah dan total harga.", tone = Tone.Warning)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(checked = confirmed, onCheckedChange = { confirmed = it })
+                Text("Saya sudah memeriksa angka ini")
+            }
+            if (check == CostCheck.OWNER) PinField(pin) { pin = it }
+        }
     }
 }
 

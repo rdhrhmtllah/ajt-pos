@@ -47,10 +47,11 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
             else -> null
         }
         val observed = requireNotNull(dao.ticket(expected.id)) { "Tiket tidak ditemukan." }
-        val needsApproval = quotedPrice != null && quotedPrice != observed.approved
+        // Harga final pertama (belum ada nominal disetujui) tidak butuh PIN. PIN hanya bila menyimpang dari yang disetujui pelanggan.
+        val needsApproval = action is RepairAction.Ready && observed.approved != null && quotedPrice != observed.approved
         if (action is RepairAction.Abandon) require(action.reason.isNotBlank()) { "Isi alasan penutupan tiket." }
-        if (needsApproval || action is RepairAction.Cancel || action is RepairAction.Abandon) store.authenticate(pin)
-        if (needsApproval && observed.approved != null || action is RepairAction.Reprice) {
+        if (needsApproval || action is RepairAction.Reprice || action is RepairAction.Cancel || action is RepairAction.Abandon) store.authenticate(pin)
+        if (needsApproval || action is RepairAction.Reprice) {
             val reason = if (action is RepairAction.Ready) action.reason else (action as RepairAction.Reprice).reason
             require(reason.isNotBlank()) { "Isi alasan penetapan harga." }
         }
