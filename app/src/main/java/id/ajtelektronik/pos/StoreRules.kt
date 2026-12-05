@@ -14,11 +14,13 @@ enum class UnitOfSale(val label: String) {
 fun quantity(text: String, unit: UnitOfSale, allowZero: Boolean = false): Long {
     val value = text.trim().replace(',', '.')
     val pattern = if (unit == UnitOfSale.PCS) "\\d+" else "\\d+(\\.\\d{1,2})?"
-    require(value.matches(Regex(pattern))) {
+    require(value.length <= 20 && value.matches(Regex(pattern))) {
         if (unit == UnitOfSale.PCS) "Jumlah pcs harus bilangan bulat."
         else "Jumlah meter boleh memakai sampai 2 angka desimal."
     }
-    return value.toBigDecimal().movePointRight(2).longValueExact().also {
+    val scaled = value.toBigDecimal().movePointRight(2)
+    require(scaled <= BigDecimal.valueOf(Long.MAX_VALUE)) { "Jumlah terlalu besar." }
+    return scaled.longValueExact().also {
         require(allowZero || it > 0) { "Jumlah harus lebih dari nol." }
     }
 }
@@ -32,9 +34,12 @@ fun rupiah(text: String): Long {
     return value
 }
 
-fun lineTotal(units: Long, price: Long): Long =
-    BigDecimal.valueOf(units, 2).multiply(BigDecimal.valueOf(price))
-        .setScale(0, RoundingMode.HALF_UP).longValueExact()
+fun lineTotal(units: Long, price: Long): Long {
+    require(units >= 0 && price >= 0) { "Jumlah dan harga harus positif atau nol." }
+    val total = BigDecimal.valueOf(units, 2).multiply(BigDecimal.valueOf(price)).setScale(0, RoundingMode.HALF_UP)
+    require(total <= BigDecimal.valueOf(Long.MAX_VALUE)) { "Total baris terlalu besar. Periksa jumlah dan harga." }
+    return total.longValueExact()
+}
 
 fun averageCost(stock: Long, cost: Long, received: Long, amountPaid: Long): Long {
     val previousValue = BigDecimal.valueOf(stock, 2).multiply(BigDecimal.valueOf(cost))

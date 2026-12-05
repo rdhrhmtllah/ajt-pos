@@ -55,6 +55,27 @@ class StoreRulesTest {
         assertEquals("9.223.372.036.854.775.807", groupedRupiahDigits(Long.MAX_VALUE.toString()))
     }
 
+    @Test fun extremeAndMalformedValuesDoNotReachCart() {
+        assertEquals(8333L, lineTotal(quantity("2,5", UnitOfSale.METER), 3333))
+        assertEquals(1L, quantity("0,01", UnitOfSale.METER))
+        assertEquals(50L, quantity(" 00,50\t", UnitOfSale.METER))
+        listOf("1,", ",5", "1.5.2", "٣", "1e3", "1".repeat(40), "0,005").forEach {
+            assertThrows(IllegalArgumentException::class.java) { quantity(it, UnitOfSale.METER) }
+        }
+        assertEquals(Long.MAX_VALUE, lineTotal(100, Long.MAX_VALUE))
+        assertThrows(IllegalArgumentException::class.java) { lineTotal(200, Long.MAX_VALUE) }
+        assertEquals(0L, averageCost(0, 0, 100, 0))
+        assertEquals(1L, averageCost(100, 1, 100, 0))
+    }
+
+    @Test fun pinWaitUsesElapsedTimeWithinBootAndAfterRestart() {
+        val deadline = pinDeadline(5, 8, 1000)
+        assertEquals(29000L, pinWaitMillis(5, deadline, 8, 2000, Long.MAX_VALUE))
+        assertEquals(29000L, pinWaitMillis(5, deadline, 8, 2000, 0))
+        assertEquals(29900L, pinWaitMillis(5, deadline, 9, 100, 0))
+        assertEquals(0L, pinWaitMillis(5, deadline, 9, 40000, 0))
+    }
+
     @Test
     fun pastedRupiahNeverSilentlyDropsDecimalsOrOverflow() {
         assertEquals("100000", rupiahInputDigits("Rp 100.000"))

@@ -125,18 +125,48 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     var receipt by mutableStateOf<SaleReceipt?>(null)
         private set
 
-    private val heldCarts = mutableMapOf<String, Pair<List<CartLine>, String>>()
+    private fun cartKey() = "keranjang:" + staff().id
+    private fun cartState(): String {
+        val rows = org.json.JSONArray()
+        cart.forEach { rows.put(org.json.JSONArray().put(it.item.id).put(it.quantity).put(it.item.price)) }
+        return org.json.JSONObject().put("id", saleRequest).put("rows", rows).toString()
+    }
+    private fun saveCart() { drafts.edit().putString(cartKey(), cartState()).apply() }
+
+    private suspend fun restoreCart() {
+        val saved = org.json.JSONObject(drafts.getString(cartKey(), "{}") ?: "{}")
+        saleRequest = saved.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
+        val paid = database.dao().sale(saleRequest)
+        if (paid != null) {
+            cart = emptyList()
+            receipt = SaleReceipt(paid, store.saleLines(paid.id), justPaid = true)
+            return
+        }
+        val rows = saved.optJSONArray("rows") ?: org.json.JSONArray()
+        cart = buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONArray(i)
+                val product = database.dao().item(row.getString(0)) ?: continue
+                add(CartLine(product.copy(price = row.getLong(2)), row.getLong(1)))
+            }
+        }
+    }
 
     var notice by mutableStateOf<String?>(null)
         private set
     fun clearNotice() { notice = null }
 
     fun clearError() { error = null }
-    fun closeReceipt() { receipt = null }
+    fun closeReceipt() {
+        if (receipt?.justPaid == true) {
+            saleRequest = java.util.UUID.randomUUID().toString()
+            saveCart()
+        }
+        receipt = null
+    }
     fun lock() {
         if (!busy) {
             closeOwnerMode()
-            operatorName?.let { if (cart.isNotEmpty()) heldCarts[it] = cart to saleRequest }
             cart = emptyList()
             operatorName = null
             receipt = null
@@ -161,10 +191,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             store.createOperator(name, pin)
         }
         val selected = Staff(name.trim())
-        val held = heldCarts.remove(selected.name)
-        cart = held?.first.orEmpty()
-        saleRequest = held?.second ?: java.util.UUID.randomUUID().toString()
         operatorName = selected.name
+        restoreCart()
         loadCounts()
         lastInteraction = SystemClock.elapsedRealtime()
         idleWatch = viewModelScope.launch {
@@ -229,20 +257,27 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         saleRequest = java.util.UUID.randomUUID().toString()
         if (amount == 0L) {
             cart = cart.filterNot { it.item.id == item.id }
+            saveCart()
             return
         }
         if (amount !in 1..item.available || (item.unitOfSale == UnitOfSale.PCS && amount % 100 != 0L)) return
+        if (runCatching { lineTotal(amount, item.price) }.isFailure) {
+            error = "Total baris terlalu besar. Periksa jumlah dan harga."
+            return
+        }
         val line = CartLine(item, amount)
         cart = if (cart.any { it.item.id == item.id }) {
             cart.map { if (it.item.id == item.id) line else it }
         } else {
             cart + line
         }
+        saveCart()
     }
 
     fun checkout(discount: String, reason: String, cash: String, pin: String) = runAction {
+        val editor = drafts.edit().putString(cartKey(), cartState())
+        require(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { editor.commit() }) { "Keranjang belum tersimpan. Coba lagi." }
         val saved = store.checkout(cart, rupiah(discount.ifBlank { "0" }), reason, rupiah(cash), pin, saleRequest, staff())
-        saleRequest = java.util.UUID.randomUUID().toString()
         cart = emptyList()
         receipt = SaleReceipt(saved.first, saved.second, justPaid = true)
     }

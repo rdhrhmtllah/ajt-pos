@@ -491,7 +491,7 @@ internal fun Field(
     transformation: VisualTransformation = VisualTransformation.None, enabled: Boolean = true,
     modifier: Modifier = Modifier.fillMaxWidth(), change: (String) -> Unit,
 ) {
-    OutlinedTextField(value = value, onValueChange = change, label = { Text(label) }, enabled = enabled,
+    OutlinedTextField(value = value, onValueChange = { if (it.length <= 2048) change(it) }, label = { Text(label) }, enabled = enabled,
         singleLine = true, modifier = modifier, shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard), visualTransformation = transformation)
 }
