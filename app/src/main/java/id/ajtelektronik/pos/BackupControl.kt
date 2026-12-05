@@ -32,7 +32,8 @@ fun BackupControl(model: StoreViewModel, restore: Boolean) {
         FormDialog(model, title, title, { uri = null }, {
             model.backup(Uri.parse(destination), password, pin, restore) { uri = null }
         }, enabled = password.length >= 10 && (restore || password == confirm) &&
-            if (restore) (validExistingPin(pin) || validRecoveryCode(pin)) else validExistingPin(pin)) {
+            if (restore) (validExistingPin(pin) || validRecoveryCode(pin)) else validExistingPin(pin),
+            kind = FormKind.Sheet) {
             if (restore) InlineBanner("Memulihkan data menggantikan seluruh isi aplikasi ini. Pastikan berkas dan sandi benar.", tone = Tone.Warning)
             Text(if (restore) "Masukkan sandi cadangan, lalu PIN pemilik yang berlaku saat cadangan dibuat. Bila PIN lupa, isi kode pemulihan pemilik."
                  else "Simpan sandi cadangan terpisah dari berkas. Sandi ini diperlukan untuk mengembalikan inventori, transaksi, tiket, dan PIN.")

@@ -166,7 +166,7 @@ private fun NewTicket(model: StoreViewModel, close: () -> Unit, select: (String)
     var complaint by rememberSaveable { mutableStateOf("") }
     FormDialog(model, "Terima barang servis", "Simpan tiket", close, {
         model.createTicket(id, name, phone, address, device, complaint) { select(id) }
-    }, enabled = listOf(name, phone, address, device, complaint).all { it.isNotBlank() }) {
+    }, enabled = listOf(name, phone, address, device, complaint).all { it.isNotBlank() }, kind = FormKind.Screen) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
             Column(Modifier.fillMaxWidth().padding(Space.md), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Tulis nomor ini di label barang", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -382,7 +382,7 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
         }
         model.repairAction(expected, action, pin, close)
     }, enabled = (step != Step.PART || product != null) && (!needsPin || validExistingPin(pin)) &&
-        (!needsReason || priceReason.isNotBlank()) && partsComplete) {
+        (!needsReason || priceReason.isNotBlank()) && partsComplete, kind = FormKind.Sheet) {
         when (step) {
             Step.START -> Text("Mulai pengerjaan ${t.device}?")
             Step.ASSIGN -> {

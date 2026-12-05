@@ -4,8 +4,18 @@ import androidx.compose.material3.*
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun OwnerGate(model: StoreViewModel, close: () -> Unit) {
@@ -26,7 +36,7 @@ internal fun ResetPinDialog(model: StoreViewModel, close: () -> Unit) {
     var new by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     FormDialog(model, "Atur ulang PIN", "Atur ulang", close, { model.resetPin(code, new, confirm, close) },
-        enabled = validRecoveryCode(code) && new.length in 6..12 && new == confirm) {
+        enabled = validRecoveryCode(code) && new.length in 6..12 && new == confirm, kind = FormKind.Sheet) {
         Text("Masukkan kode pemulihan 12 karakter yang dicatat saat toko disiapkan. Kode hangus setelah dipakai dan kode baru akan ditampilkan.")
         Field("Kode pemulihan", code) { code = it.uppercase().take(14) }
         PinField(new, "PIN baru (6–12 angka)") { new = it }
@@ -39,24 +49,29 @@ internal fun ResetPinDialog(model: StoreViewModel, close: () -> Unit) {
 internal fun RecoveryCodeDialog(code: String, close: () -> Unit) {
     var noted by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     SecureScreen()
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text("Catat kode pemulihan") },
-        text = {
-            androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Space.md)) {
-                Text("Kode ini hanya tampil sekali. Tulis di kertas dan simpan di tempat aman, terpisah dari perangkat. Dengan kode ini PIN pemilik bisa diatur ulang bila lupa.")
-                androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
-                    Text(code, Modifier.fillMaxWidth().padding(Space.lg), style = MaterialTheme.typography.headlineSmall,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    androidx.compose.ui.window.Dialog(onDismissRequest = {}, properties = androidx.compose.ui.window.DialogProperties(
+        dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
+        Surface(Modifier.padding(Space.lg).widthIn(max = 440.dp).fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
+            Column(Modifier.padding(Space.xl).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                Text("Catat kode pemulihan", style = MaterialTheme.typography.titleLarge)
+                Text("Dengan kode ini PIN pemilik bisa diatur ulang bila lupa. Tulis di kertas dan simpan di tempat aman, terpisah dari perangkat.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.large) {
+                    Text(code, Modifier.fillMaxWidth().padding(vertical = Space.xl, horizontal = Space.md), style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
-                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    androidx.compose.material3.Checkbox(checked = noted, onCheckedChange = { noted = it })
-                    Text("Saya sudah mencatat kode ini")
+                InlineBanner("Kode ini hanya tampil sekali. Setelah ditutup tidak bisa dilihat lagi.", tone = Tone.Warning)
+                Row(Modifier.fillMaxWidth().selectable(noted, role = Role.Checkbox, onClick = { noted = !noted }).heightIn(min = Space.tap),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    Checkbox(checked = noted, onCheckedChange = null)
+                    Text("Saya sudah mencatat kode ini", style = MaterialTheme.typography.bodyLarge)
                 }
+                Button(onClick = close, enabled = noted, modifier = Modifier.fillMaxWidth().heightIn(min = Space.primaryTap)) { Text("Selesai") }
             }
-        },
-        confirmButton = { Button(onClick = close, enabled = noted, modifier = Modifier.heightIn(min = Space.tap)) { Text("Selesai") } },
-    )
+        }
+    }
 }
 
 @Composable
@@ -66,7 +81,7 @@ private fun ChangeOwnerPin(model: StoreViewModel, close: () -> Unit) {
     var confirm by remember { mutableStateOf("") }
     FormDialog(model, "Ganti PIN pemilik", "Simpan PIN", close, {
         model.changePin(old, new, confirm, close)
-    }, enabled = validExistingPin(old) && new.length in 6..12 && new == confirm) {
+    }, enabled = validExistingPin(old) && new.length in 6..12 && new == confirm, kind = FormKind.Sheet) {
         if (model.upgradePin) Text("Ganti PIN empat digit lama dengan PIN baru untuk membuka mode pemilik.")
         PinField(old, "PIN saat ini") { old = it }
         PinField(new, "PIN baru (6–12 angka)") { new = it }
