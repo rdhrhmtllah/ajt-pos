@@ -69,7 +69,7 @@ internal class OperationalBackup(private val db: StoreDatabase) {
         }
     }
 
-    suspend fun restore(input: InputStream, password: String) {
+    suspend fun restore(input: InputStream, password: String, ownerPin: String) {
         val stream = DataInputStream(input)
         fun bytes(n: Int) = ByteArray(n).also(stream::readFully)
         require(bytes(magic.size).contentEquals(magic)) { "Format cadangan tidak dikenal." }
@@ -117,7 +117,7 @@ internal class OperationalBackup(private val db: StoreDatabase) {
                     "Relasi pada cadangan tidak valid."
                 }
                 require(sql.query("SELECT COUNT(*) FROM Operator").use { it.moveToFirst(); it.getLong(0) == 1L }) { "Jumlah pemilik cadangan tidak sesuai." }
-                val owner = requireNotNull(db.dao().operator()) { "Cadangan tidak memiliki pemilik." }
+                val owner = StoreRepository(db).authenticate(ownerPin)
                 db.dao().insertAudit(AuditEvent(java.util.UUID.randomUUID().toString(), owner.id, owner.name,
                     owner.id, "Memulihkan cadangan operasional", System.currentTimeMillis()))
             }

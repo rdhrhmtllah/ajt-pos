@@ -87,7 +87,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             val resolver = getApplication<Application>().contentResolver
             val archive = OperationalBackup(database)
             if (restore) {
-                requireNotNull(resolver.openInputStream(uri)).use { archive.restore(it, password) }
+                requireNotNull(resolver.openInputStream(uri)).use { archive.restore(it, password, pin) }
             } else {
                 store.authenticate(pin)
                 requireNotNull(resolver.openOutputStream(uri, "wt")).use { archive.export(it, password) }

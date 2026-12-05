@@ -97,10 +97,11 @@ class OperationsTest {
         try {
             val archive = OperationalBackup(copy)
             val damaged = bytes.toByteArray().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
-            rejected { archive.restore(ByteArrayInputStream(damaged), "Sandi contoh panjang") }
+            rejected { archive.restore(ByteArrayInputStream(damaged), "Sandi contoh panjang", pin) }
+            rejected { archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", "0000") }
             assertNull(copy.dao().operator())
-            archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang")
-            rejected { archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang") }
+            archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", pin)
+            rejected { archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", pin) }
             val restored = StoreRepository(copy)
             assertEquals("Pemilik uji", restored.authenticate(pin).name)
             assertEquals(store.saleLines("sale"), restored.saleLines("sale"))
