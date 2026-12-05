@@ -278,8 +278,11 @@ internal fun SummaryCard(
 
 /** Kartu datar berbingkai tipis (elevasi tonal level 0). */
 @Composable
-internal fun OutlinedPanel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+internal fun OutlinedPanel(
+    modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+    container: Color = MaterialTheme.colorScheme.surface, content: @Composable () -> Unit,
+) {
+    val colors = CardDefaults.cardColors(containerColor = container, disabledContainerColor = container)
     val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     if (onClick != null) Card(onClick, modifier, colors = colors, border = border, shape = MaterialTheme.shapes.large) { content() }
     else Card(modifier, colors = colors, border = border, shape = MaterialTheme.shapes.large) { content() }

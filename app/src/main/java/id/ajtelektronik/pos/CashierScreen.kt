@@ -53,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -194,7 +195,7 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
                         Modifier.weight(1f),
                         state = gridState,
                         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, bottom = Space.md),
-                        verticalArrangement = Arrangement.spacedBy(Space.sm),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(Space.sm),
                     ) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -263,30 +264,25 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
 @Composable
 private fun CatalogRow(item: StockItem, count: Long, onAdd: () -> Unit, onChange: (Long) -> Unit, onQuantity: () -> Unit) {
     val soldOut = item.available <= 0
-    OutlinedPanel(Modifier.fillMaxWidth(), onClick = if (soldOut) null else onAdd) {
+    val picked = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f).compositeOver(MaterialTheme.colorScheme.surface)
+    OutlinedPanel(Modifier.fillMaxWidth(), onClick = if (soldOut) null else onAdd,
+        container = if (count > 0) picked else MaterialTheme.colorScheme.surface) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.sm)
-                .background_if(count > 0, MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+            Modifier.fillMaxWidth().padding(start = Space.md, end = Space.sm, top = Space.xs, bottom = Space.xs),
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                Text("${moneyLabel(item.price)} / ${item.unitOfSale.label}", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Stok ${quantityLabel(item.available)} ${item.unitOfSale.label}", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    StockBadge(item.available, item.minimum)
-                }
+                Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+                    color = if (soldOut) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                Text("${moneyLabel(item.price)} / ${item.unitOfSale.label} · Stok ${quantityLabel(item.available)}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                if (item.isLow) StockBadge(item.available, item.minimum)
             }
             QuantityStepper(item, count, onChange, onQuantity, compact = item.unitOfSale == UnitOfSale.PCS && count == 0L)
         }
     }
 }
-
-private fun Modifier.background_if(condition: Boolean, color: androidx.compose.ui.graphics.Color): Modifier =
-    if (condition) this.then(Modifier.background(color)) else this
 
 @Composable
 private fun QuantityStepper(item: StockItem, count: Long, onChange: (Long) -> Unit, onQuantity: () -> Unit, compact: Boolean = false) {
@@ -322,7 +318,8 @@ private fun QuantityStepper(item: StockItem, count: Long, onChange: (Long) -> Un
                 onClick = { step(true) }, enabled = count < item.available,
                 modifier = Modifier.size(Space.tap).semantics { contentDescription = "Tambah ${item.name}" },
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.Add, contentDescription = null,
+                    tint = if (count < item.available) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
             }
         }
     }
