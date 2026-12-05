@@ -395,7 +395,10 @@ private var secureCount = 0
 @Composable
 internal fun SecureScreen() {
     val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(view) {
+    // Build debug (debuggable) tidak memakai FLAG_SECURE agar tangkapan layar uji bisa diambil; build rilis selalu memakainya.
+    val debuggable = (view.context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    androidx.compose.runtime.DisposableEffect(view, debuggable) {
+        if (debuggable) return@DisposableEffect onDispose {}
         var context = view.context
         var activity: android.app.Activity? = null
         while (context is android.content.ContextWrapper) {
