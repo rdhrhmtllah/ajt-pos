@@ -16,29 +16,29 @@ internal class OperationalBackup(private val db: StoreDatabase) {
     private val tables = listOf("Operator", "Product", "StockReceipt", "Sale", "SaleLine",
         "StockMovement", "AuditEvent", "Ticket", "RepairPart")
     private val magic = "AJTPOS02".toByteArray(Charsets.US_ASCII)
-    private val maxBytes = 32 * 1024 * 1024
+    private val currentMagic = "AJTPOS03".toByteArray(Charsets.US_ASCII)
+    private val legacyMaxBytes = 32 * 1024 * 1024
 
-    private fun cipher(mode: Int, password: String, salt: ByteArray, iv: ByteArray): Cipher {
+    private fun key(password: String, salt: ByteArray): SecretKeySpec {
         require(password.length >= 10) { "Gunakan sandi cadangan minimal 10 karakter." }
         val spec = PBEKeySpec(password.toCharArray(), salt, 210_000, 256)
         return try {
             val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-            Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-                updateAAD(magic)
-            }
+            SecretKeySpec(key, "AES")
         } finally { spec.clearPassword() }
     }
 
     suspend fun export(output: OutputStream, password: String) {
         val random = SecureRandom()
         val salt = ByteArray(16).also(random::nextBytes)
-        val iv = ByteArray(12).also(random::nextBytes)
-        val encryption = cipher(Cipher.ENCRYPT_MODE, password, salt, iv)
-        output.write(magic)
+        val prefix = ByteArray(4).also(random::nextBytes)
+        val secret = key(password, salt)
+        output.write(currentMagic)
         output.write(salt)
-        output.write(iv)
-        DataOutputStream(BufferedOutputStream(CipherOutputStream(output, encryption))).use { out ->
+        output.write(prefix)
+        DataOutputStream(BufferedOutputStream(BackupFrames.encrypt(output, secret, prefix))).use { out ->
+            out.writeInt(3)
+            out.writeUTF("0.4.0")
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
                 for (table in tables) sql.query("SELECT * FROM `$table`").use { rows ->
@@ -61,7 +61,6 @@ internal class OperationalBackup(private val db: StoreDatabase) {
                                 else -> error("Tipe kolom tidak dikenal.")
                             }
                         }
-                        require(out.size() < maxBytes - 1024) { "Data melebihi batas cadangan 32 MiB." }
                     }
                     out.writeBoolean(false)
                 }
@@ -72,19 +71,45 @@ internal class OperationalBackup(private val db: StoreDatabase) {
     suspend fun restore(input: InputStream, password: String, ownerPin: String) {
         val stream = DataInputStream(input)
         fun bytes(n: Int) = ByteArray(n).also(stream::readFully)
-        require(bytes(magic.size).contentEquals(magic)) { "Format cadangan tidak dikenal." }
-        val decrypt = cipher(Cipher.DECRYPT_MODE, password, bytes(16), bytes(12))
+        val format = bytes(magic.size)
+        require(format.contentEquals(magic) || format.contentEquals(currentMagic)) { "Format cadangan tidak dikenal." }
+        val secret = key(password, bytes(16))
+        val framed = format.contentEquals(currentMagic)
+        val plaintext = if (framed) BackupFrames.decrypt(stream, secret, bytes(4)) else {
+            val decrypt = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, bytes(12)))
+                updateAAD(magic)
+            }
+            legacyPlaintext(stream, decrypt)
+        }
+        try {
+            DataInputStream(BufferedInputStream(plaintext)).use { data ->
+                if (framed) {
+                    require(data.readInt() == 3) { "Versi skema cadangan belum didukung." }
+                    data.readUTF()
+                }
+                importTables(data, ownerPin)
+            }
+        } catch (failure: IOException) {
+            throw IllegalArgumentException("Cadangan terpotong, rusak, atau sandinya salah.", failure)
+        }
+    }
+
+    private fun legacyPlaintext(stream: InputStream, decrypt: Cipher): InputStream {
         val encrypted = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         while (true) {
             val n = stream.read(buffer)
             if (n < 0) break
-            require(encrypted.size() + n <= maxBytes) { "Berkas cadangan terlalu besar." }
+            require(encrypted.size() + n <= legacyMaxBytes) { "Berkas cadangan terlalu besar." }
             encrypted.write(buffer, 0, n)
         }
         val plain = try { decrypt.doFinal(encrypted.toByteArray()) }
             catch (_: java.security.GeneralSecurityException) { throw IllegalArgumentException("Sandi salah atau cadangan rusak.") }
-        DataInputStream(ByteArrayInputStream(plain)).use { data ->
+        return plain.inputStream()
+    }
+
+    private suspend fun importTables(data: DataInputStream, ownerPin: String) {
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
                 for (table in tables) {
@@ -106,7 +131,7 @@ internal class OperationalBackup(private val db: StoreDatabase) {
                                 Cursor.FIELD_TYPE_INTEGER -> insert.bindLong(i, data.readLong())
                                 Cursor.FIELD_TYPE_STRING -> {
                                     val n = data.readInt()
-                                    require(n in 0..data.available()) { "Isi cadangan tidak lengkap." }
+                                    require(n in 0..(16 * 1024 * 1024)) { "Isi cadangan tidak lengkap." }
                                     insert.bindString(i, ByteArray(n).also(data::readFully).toString(Charsets.UTF_8))
                                 }
                                 Cursor.FIELD_TYPE_NULL -> insert.bindNull(i)
@@ -125,7 +150,6 @@ internal class OperationalBackup(private val db: StoreDatabase) {
                 db.dao().insertAudit(AuditEvent(java.util.UUID.randomUUID().toString(), owner.id, owner.name,
                     owner.id, "Memulihkan cadangan operasional", System.currentTimeMillis()))
             }
-        }
     }
 }
 

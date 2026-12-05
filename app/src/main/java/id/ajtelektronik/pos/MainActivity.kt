@@ -75,7 +75,13 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 requireNotNull(resolver.openInputStream(uri)).use { archive.restore(it, password, pin) }
             } else {
                 store.authenticate(pin)
-                requireNotNull(resolver.openOutputStream(uri, "wt")).use { archive.export(it, password) }
+                val snapshot = java.io.File.createTempFile("cadangan-", ".ajt", getApplication<Application>().cacheDir)
+                try {
+                    snapshot.outputStream().use { archive.export(it, password) }
+                    requireNotNull(resolver.openOutputStream(uri, "wt")).use { out ->
+                        snapshot.inputStream().use { it.copyTo(out) }
+                    }
+                } finally { snapshot.delete() }
             }
         }
         done()

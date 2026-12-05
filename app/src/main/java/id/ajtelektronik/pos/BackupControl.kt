@@ -30,7 +30,7 @@ fun BackupControl(model: StoreViewModel, restore: Boolean) {
         FormDialog(model, title, title, { uri = null }, {
             model.backup(Uri.parse(destination), password, pin, restore) {
                 uri = null
-                Toast.makeText(context, if (restore) "Data dipulihkan. Masuk dengan PIN asal." else "Cadangan disimpan.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, if (restore) "Data dipulihkan. Pilih nama petugas." else "Cadangan disimpan.", Toast.LENGTH_LONG).show()
             }
         }, enabled = password.length >= 10 && pin.length == 4 && (restore || password == confirm)) {
             Text(if (restore) "Masukkan sandi cadangan dan PIN pemilik yang berlaku saat cadangan dibuat."
