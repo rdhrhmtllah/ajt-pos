@@ -91,12 +91,8 @@ fun RepairScreen(model: StoreViewModel) {
         Row(Modifier.fillMaxSize()) {
             if (wide || active == null) {
                 Column(Modifier.weight(1f).padding(horizontal = Space.lg).padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                        Field("Cari tiket", query, modifier = Modifier.weight(1f)) { query = it }
-                        Button(onClick = { model.clearError(); newTicket = true }, modifier = Modifier.heightIn(min = Space.primaryTap)) {
-                            Icon(Icons.Default.Add, null, Modifier.padding(end = Space.xs)); Text("Tiket")
-                        }
-                    }
+                    SearchRow(query, { query = it }, "Cari tiket, nama, telepon",
+                        actionLabel = "Tiket baru", onAction = { model.clearError(); newTicket = true })
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         item {
                             FilterChip(selected = stage == null, onClick = { stage = null },

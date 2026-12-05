@@ -132,14 +132,10 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
                     Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, top = Space.md, bottom = Space.sm),
                     verticalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
-                    OutlinedTextField(
+                    SearchRow(
                         value = search,
                         onValueChange = { search = it; scope.launch { gridState.scrollToItem(0) } },
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Cari barang" },
-                        placeholder = { Text("Cari nama atau pindai barcode", maxLines = 1) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.medium,
+                        placeholder = "Cari nama atau pindai barcode",
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {
                             val key = search.trim()

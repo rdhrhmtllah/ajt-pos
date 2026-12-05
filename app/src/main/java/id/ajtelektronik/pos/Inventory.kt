@@ -97,7 +97,7 @@ internal fun Inventory(model: StoreViewModel) {
             if (value != null) Text("Nilai persediaan (modal): ${moneyLabel(value)}", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Field("Cari barang", search) { search = it }
+        SearchRow(search, { search = it }, "Cari barang atau barcode")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             items(StockFilter.entries.toList()) { option ->
                 val n = when (option) { StockFilter.ALL -> products.size; StockFilter.LOW -> low; StockFilter.OUT -> out }

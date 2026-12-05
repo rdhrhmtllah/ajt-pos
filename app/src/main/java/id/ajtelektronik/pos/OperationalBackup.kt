@@ -39,7 +39,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         output.write(prefix)
         DataOutputStream(BufferedOutputStream(BackupFrames.encrypt(output, secret, prefix))).use { out ->
             out.writeInt(5)
-            out.writeUTF("0.5.1")
+            out.writeUTF("0.5.2")
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
                 for (table in tables) sql.query("SELECT * FROM `$table`").use { rows ->

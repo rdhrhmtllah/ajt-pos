@@ -254,8 +254,8 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit, onVoid: (() 
                     }
                 }
             }
-            item { AmountRow("Total penjualan", moneyLabel(sale.total)) }
-            item { AmountRow("Uang diterima", moneyLabel(sale.cashReceived)) }
+            item { AmountRow("Total penjualan", moneyLabel(sale.total), struck = sale.voidedAt != null) }
+            item { AmountRow("Uang diterima", moneyLabel(sale.cashReceived), struck = sale.voidedAt != null) }
             if (sale.discount > 0) item { AmountRow("Potongan", moneyLabel(sale.discount)) }
             if (sale.voidedAt != null) item {
                 InlineBanner("Nota dibatalkan ${dateFormat.format(Instant.ofEpochMilli(sale.voidedAt))} oleh ${sale.voidedBy.orEmpty()}: ${sale.voidReason.orEmpty()}")

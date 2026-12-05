@@ -200,8 +200,8 @@ private fun SalesList(model: StoreViewModel) {
             items(list, key = { it.id }) { sale ->
                 OutlinedPanel(Modifier.fillMaxWidth(), onClick = { model.showReceipt(sale) }) {
                     Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        AmountRow("Nota #%03d".format(numbers[sale.id] ?: 0), moneyLabel(sale.total))
-                        if (sale.voidedAt != null) StatusChip(Tone.Danger, "Dibatalkan", Icons.Default.Close)
+                        AmountRow("Nota #%03d".format(numbers[sale.id] ?: 0), moneyLabel(sale.total), struck = sale.voidedAt != null)
+                        if (sale.voidedAt != null) StatusChip(Tone.Danger, "Batal", Icons.Default.Close)
                         Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} · ${sale.operatorName}" +
                             (if (sale.discount > 0) " · potongan ${moneyLabel(sale.discount)}" else ""),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

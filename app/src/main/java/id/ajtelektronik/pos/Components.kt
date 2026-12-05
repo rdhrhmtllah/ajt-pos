@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -240,11 +242,51 @@ internal fun SectionHeader(title: String, modifier: Modifier = Modifier, trailin
 }
 
 @Composable
-internal fun AmountRow(label: String, amount: String, emphasis: Boolean = false, modifier: Modifier = Modifier) {
+internal fun AmountRow(label: String, amount: String, emphasis: Boolean = false, modifier: Modifier = Modifier, struck: Boolean = false) {
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = if (emphasis) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
+        Text(label, Modifier.weight(1f), style = if (emphasis) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+            color = if (struck) dim else androidx.compose.ui.graphics.Color.Unspecified)
         Text(amount, style = if (emphasis) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-            fontWeight = if (emphasis) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+            fontWeight = if (emphasis) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1,
+            color = if (struck) dim else androidx.compose.ui.graphics.Color.Unspecified,
+            textDecoration = if (struck) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+    }
+}
+
+/**
+ * Pola "kolom cari + tombol" yang sama di semua layar: satu baris, ikon kaca pembesar, tinggi 56dp.
+ * Tombol aksi menjadi ikon saja pada layar sempit atau font besar.
+ */
+@Composable
+internal fun SearchRow(
+    value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
+    actionLabel: String? = null, actionIcon: ImageVector = Icons.Default.Add, onAction: (() -> Unit)? = null,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+        val compact = maxWidth < 400.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedTextField(
+                value = value, onValueChange = { if (it.length <= 2048) onValueChange(it) },
+                modifier = Modifier.weight(1f).heightIn(min = Space.primaryTap)
+                    .semantics { contentDescription = placeholder },
+                placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true, shape = MaterialTheme.shapes.medium,
+                keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
+            )
+            if (onAction != null && actionLabel != null) {
+                if (compact) androidx.compose.material3.FilledIconButton(onClick = onAction, shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.size(Space.primaryTap).semantics { contentDescription = actionLabel }) {
+                    Icon(actionIcon, contentDescription = null)
+                } else Button(onClick = onAction, shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.height(Space.primaryTap)) {
+                    Icon(actionIcon, null, Modifier.padding(end = Space.xs)); Text(actionLabel, maxLines = 1)
+                }
+            }
+        }
     }
 }
 
