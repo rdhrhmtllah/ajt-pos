@@ -76,6 +76,7 @@ class OperationsTest {
         assertEquals(Stage.READY.name, ticket().stage)
         sql.execSQL("DROP TRIGGER fail_close")
         repeat(2) { repairs.apply(ready, RepairAction.Collect("0"), "", staff) }
+        rejected { repairs.apply(ready, RepairAction.Collect("100"), "", staff) }
         val item = db.dao().item(product.id)!!
         assertEquals(800L, item.stock)
         assertEquals(0L, item.reserved)

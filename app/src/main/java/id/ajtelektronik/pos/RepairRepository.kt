@@ -41,7 +41,10 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
         db.withTransaction {
             val t = requireNotNull(dao.ticket(expected.id)) { "Tiket tidak ditemukan." }
             val stage = Stage.valueOf(t.stage)
-            if (action is RepairAction.Collect && stage == Stage.COLLECTED) return@withTransaction
+            if (action is RepairAction.Collect && stage == Stage.COLLECTED) {
+                require(t.cash == rupiah(action.cash)) { "Pengambilan sudah tercatat dengan nominal tunai berbeda." }
+                return@withTransaction
+            }
             require(t.revision == expected.revision) { "Tiket sudah berubah. Periksa ulang." }
             fun allow(vararg allowed: Stage) = require(stage in allowed) { "Tahap tiket tidak sesuai." }
             val next = when (action) {

@@ -68,6 +68,21 @@ class RoomSqlTest(unittest.TestCase):
         self.db.execute("UPDATE Ticket SET stage='COLLECTED' WHERE id='a'")
         self.check_stock(850, 300)
 
+    def test_payment_migration_backfills_only_collected_tickets(self):
+        other = sqlite3.connect(":memory:")
+        self.addCleanup(other.close)
+        migration = (SRC / "Repair.kt").read_text(encoding="utf8")
+        v2, v3 = migration.split("val migration2To3")
+        for sql in re.findall(r'db\.execSQL\("([^"]+)"\)', v2):
+            other.execute(sql)
+        for stage in ("READY", "COLLECTED"):
+            other.execute("INSERT INTO Ticket VALUES(?, 'Nama','0800','Alamat','Barang','Keluhan',1,?,'',NULL,NULL,100,0,NULL,NULL,0)",
+                          (stage, stage))
+        for sql in re.findall(r'db\.execSQL\("([^"]+)"\)', v3):
+            other.execute(sql)
+        self.assertEqual([("COLLECTED", "Tunai"), ("READY", None)],
+                         other.execute("SELECT stage,paymentMethod FROM Ticket ORDER BY stage").fetchall())
+
     def test_invalid_or_duplicate_part_is_rejected(self):
         self.ticket("a", "WORKING")
         self.db.execute("INSERT INTO RepairPart VALUES('a','p',100,NULL)")
