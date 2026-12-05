@@ -38,8 +38,8 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         output.write(salt)
         output.write(prefix)
         DataOutputStream(BufferedOutputStream(BackupFrames.encrypt(output, secret, prefix))).use { out ->
-            out.writeInt(4)
-            out.writeUTF("0.4.0")
+            out.writeInt(5)
+            out.writeUTF("0.5.0")
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
                 for (table in tables) sql.query("SELECT * FROM `$table`").use { rows ->
@@ -86,7 +86,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         try {
             DataInputStream(BufferedInputStream(plaintext)).use { data ->
                 if (framed) {
-                    require(data.readInt() in 3..4) { "Versi skema cadangan belum didukung." }
+                    require(data.readInt() in 3..5) { "Versi skema cadangan belum didukung." }
                     data.readUTF()
                 }
                 importTables(data, ownerPin)
@@ -126,13 +126,17 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                     require(count in 1..columns.size) { "Jumlah kolom cadangan berbeda." }
                     val incoming = List(count) { data.readUTF() }
                     val additions = when (table) {
-                        "Ticket" -> listOf("paymentMethod")
+                        "Ticket" -> listOf("paymentMethod", "stageChangedAt")
+                        "Sale" -> listOf("voidedAt", "voidReason", "voidedBy")
+                        "Operator" -> listOf("recoverySalt", "recoveryHash")
                         "RepairPart" -> listOf("unitCost")
                         "StockReceipt" -> listOf("priorCost", "reversalReason")
                         else -> emptyList()
                     }
-                    val expected = if (count == columns.size) columns else columns - additions.toSet()
-                    require(incoming.size == expected.size && incoming.toSet() == expected.toSet()) { "Kolom cadangan berbeda." }
+                    val required = columns - additions.toSet()
+                    require(incoming.toSet().size == incoming.size && incoming.all { it in columns } && required.all { it in incoming }) {
+                        "Kolom cadangan berbeda."
+                    }
                     val names = incoming.joinToString { "`$it`" }
                     val marks = incoming.joinToString { "?" }
                     sql.compileStatement("INSERT INTO `$table` ($names) VALUES ($marks)").use { insert ->
@@ -152,6 +156,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                     }
                 }
                 sql.execSQL("UPDATE Ticket SET paymentMethod='Tunai' WHERE stage='COLLECTED' AND paymentMethod IS NULL")
+                sql.execSQL("UPDATE Ticket SET stageChangedAt = COALESCE(pickedAt, createdAt) WHERE stageChangedAt IS NULL")
                 require(data.read() == -1 && sql.query("PRAGMA foreign_key_check").use { !it.moveToFirst() }) {
                     "Relasi pada cadangan tidak valid."
                 }

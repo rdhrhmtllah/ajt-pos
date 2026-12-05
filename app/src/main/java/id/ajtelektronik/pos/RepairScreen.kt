@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,10 +21,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,10 +54,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 
-private enum class Step(val label: String) {
-    START("Mulai pengerjaan"), ASSIGN("Ubah teknisi"), PART("Atur suku cadang"), QUOTE("Minta persetujuan"),
-    APPROVE("Catat persetujuan"), CANCEL("Batalkan servis"), READY("Siap diambil"), REPRICE("Ubah harga final"),
-    COLLECT("Catat pengambilan"), ABANDON("Tutup tanpa pengambilan")
+private enum class Step(val label: String, val short: String = label) {
+    START("Mulai pengerjaan"), ASSIGN("Ubah teknisi", "Teknisi"), PART("Atur suku cadang", "Suku cadang"),
+    QUOTE("Minta persetujuan", "Estimasi"), APPROVE("Catat persetujuan"), CANCEL("Batalkan servis"),
+    READY("Siap diambil"), REPRICE("Ubah harga final", "Ubah harga"), COLLECT("Catat pengambilan"),
+    ABANDON("Tutup tanpa pengambilan")
 }
 
 private const val TICKET_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -60,9 +68,11 @@ internal fun newTicketNumber(random: java.util.Random = java.security.SecureRand
     "AJT-" + (1..8).map { TICKET_ALPHABET[random.nextInt(TICKET_ALPHABET.length)] }.joinToString("")
         .let { it.substring(0, 4) + "-" + it.substring(4) }
 
-private fun ageText(createdAt: Long): String {
-    val days = ((System.currentTimeMillis() - createdAt) / 86_400_000L).toInt()
-    return if (days <= 0) "Masuk hari ini" else "Masuk $days hari lalu"
+/** Umur dihitung sejak pergantian tahap terakhir, bukan sejak tiket dibuat. */
+private fun ageText(t: Ticket): String {
+    val days = ((System.currentTimeMillis() - (t.stageChangedAt ?: t.createdAt)) / 86_400_000L).toInt()
+    val stage = Stage.valueOf(t.stage).label.lowercase()
+    return if (days <= 0) "$stage hari ini" else "$stage $days hari"
 }
 
 @Composable
@@ -119,7 +129,7 @@ fun RepairScreen(model: StoreViewModel) {
                                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically) {
                                         StageChip(row)
-                                        Text(row.price?.let { moneyLabel(it) } ?: ageText(row.createdAt), style = MaterialTheme.typography.bodySmall,
+                                        Text(row.price?.let { moneyLabel(it) } ?: ageText(row), style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
@@ -222,14 +232,33 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
         if (option == Step.START) model.repairAction(t, RepairAction.Start, "") {} else stepName = option.name
     }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            TextButton(onClick = close, modifier = Modifier.heightIn(min = Space.tap)) { Text("← Kembali ke daftar") }
-            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Text(t.id, style = MaterialTheme.typography.headlineSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                    StageChip(t)
-                    Text(ageText(t.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = close, modifier = Modifier.size(Space.tap)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali ke daftar tiket")
                 }
+                Column(Modifier.weight(1f)) {
+                    Text(t.id, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    Text(t.customer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                if (destructive.isNotEmpty()) Box {
+                    var menu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menu = true }, enabled = enabled, modifier = Modifier.size(Space.tap)) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Tindakan lain")
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        destructive.forEach { option ->
+                            DropdownMenuItem(text = { Text(option.label, color = MaterialTheme.colorScheme.error) },
+                                onClick = { menu = false; choose(option) })
+                        }
+                    }
+                }
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                StageChip(t)
+                Text(ageText(t), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             StageStepper(t)
             InfoBlock("Pelanggan") {
@@ -280,23 +309,18 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
                 }
             }
             if (step == null) ErrorText(model.error)
-            if (destructive.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                destructive.forEach { option ->
-                    TextButton(onClick = { choose(option) }, enabled = enabled, modifier = Modifier.heightIn(min = Space.tap)) {
-                        Text(option.label, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
         }
         if (primary != null) Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Button(onClick = { choose(primary) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = Space.primaryTap)) {
                     Text(primary.label, style = MaterialTheme.typography.titleMedium)
                 }
-                if (secondary.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    items(secondary) { option ->
-                        OutlinedButton(onClick = { choose(option) }, enabled = enabled, modifier = Modifier.heightIn(min = Space.tap)) { Text(option.label) }
+                if (secondary.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    secondary.forEach { option ->
+                        OutlinedButton(onClick = { choose(option) }, enabled = enabled,
+                            modifier = Modifier.weight(1f).heightIn(min = Space.tap), contentPadding = PaddingValues(horizontal = Space.sm)) {
+                            Text(option.short, maxLines = 1)
+                        }
                     }
                 }
             }

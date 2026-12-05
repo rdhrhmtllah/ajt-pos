@@ -201,15 +201,29 @@ internal object RupiahGrouping : VisualTransformation {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReceiptHistorySheet(receipt: SaleReceipt, close: () -> Unit) {
+internal fun ReceiptHistorySheet(model: StoreViewModel, receipt: SaleReceipt, close: () -> Unit) {
+    var voiding by rememberSaveable { mutableStateOf(false) }
+    val sale = receipt.sale
+    val sameDay = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate() == java.time.LocalDate.now(storeZone)
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface) {
-        ReceiptPanel(receipt, close)
+        ReceiptPanel(receipt, close, onVoid = if (sale.voidedAt == null && sameDay) ({ model.clearError(); voiding = true }) else null)
+    }
+    if (voiding) {
+        var reason by rememberSaveable { mutableStateOf("") }
+        var pin by remember { mutableStateOf("") }
+        FormDialog(model, "Batalkan nota", "Batalkan nota", { voiding = false }, { model.voidSale(sale.id, reason, pin) { voiding = false } },
+            enabled = reason.isNotBlank() && validExistingPin(pin)) {
+            Text("Stok barang dikembalikan dan total hari ini disesuaikan. Nota tetap tersimpan dengan tanda batal dan tercatat di log.",
+                style = MaterialTheme.typography.bodyMedium)
+            Field("Alasan pembatalan", reason) { reason = it }
+            PinField(pin) { pin = it }
+        }
     }
 }
 
 @Composable
-internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit) {
+internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit, onVoid: (() -> Unit)? = null) {
     val sale = receipt.sale
     var expanded by rememberSaveable(sale.id) { mutableStateOf(!receipt.justPaid) }
     Column(
@@ -243,6 +257,9 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit) {
             item { AmountRow("Total penjualan", moneyLabel(sale.total)) }
             item { AmountRow("Uang diterima", moneyLabel(sale.cashReceived)) }
             if (sale.discount > 0) item { AmountRow("Potongan", moneyLabel(sale.discount)) }
+            if (sale.voidedAt != null) item {
+                InlineBanner("Nota dibatalkan ${dateFormat.format(Instant.ofEpochMilli(sale.voidedAt))} oleh ${sale.voidedBy.orEmpty()}: ${sale.voidReason.orEmpty()}")
+            }
             if (receipt.justPaid) item {
                 OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (expanded) "Sembunyikan rincian barang" else "Rincian barang")
@@ -258,6 +275,9 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit) {
         }
         Button(onClick = finish, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(if (receipt.justPaid) "Transaksi baru" else "Tutup rincian")
+        }
+        if (onVoid != null) TextButton(onClick = onVoid, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("Batalkan nota (butuh PIN pemilik)", color = MaterialTheme.colorScheme.error)
         }
     }
 }

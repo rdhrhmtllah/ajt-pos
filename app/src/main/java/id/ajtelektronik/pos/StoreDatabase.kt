@@ -18,6 +18,8 @@ data class Operator(
     val name: String,
     val pinSalt: String,
     val pinHash: String,
+    val recoverySalt: String? = null,
+    val recoveryHash: String? = null,
 )
 
 @Entity(indices = [Index(value = ["barcode"], unique = true)])
@@ -79,6 +81,9 @@ data class Sale(
     val total: Long,
     val cashReceived: Long,
     val paymentMethod: String = CASH_METHOD,
+    val voidedAt: Long? = null,
+    val voidReason: String? = null,
+    val voidedBy: String? = null,
 )
 
 @Entity(
@@ -127,9 +132,9 @@ data class DayTotals(val total: Long, val n: Int, val discount: Long)
 
 @Dao
 interface StoreDao {
-    @Query("SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS n, COALESCE(SUM(discount),0) AS discount FROM Sale WHERE createdAt >= :from AND createdAt < :to")
+    @Query("SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS n, COALESCE(SUM(discount),0) AS discount FROM Sale WHERE voidedAt IS NULL AND createdAt >= :from AND createdAt < :to")
     fun dayTotals(from: Long, to: Long): Flow<DayTotals>
-    @Query("SELECT l.* FROM SaleLine l JOIN Sale s ON s.id = l.saleId WHERE s.createdAt >= :from AND s.createdAt < :to")
+    @Query("SELECT l.* FROM SaleLine l JOIN Sale s ON s.id = l.saleId WHERE s.voidedAt IS NULL AND s.createdAt >= :from AND s.createdAt < :to")
     fun dayLines(from: Long, to: Long): Flow<List<SaleLine>>
     @Query("SELECT COALESCE(SUM(price),0) FROM Ticket WHERE stage='COLLECTED' AND cancelled=0 AND pickedAt >= :from AND pickedAt < :to")
     fun serviceIncome(from: Long, to: Long): Flow<Long>
@@ -182,6 +187,8 @@ interface StoreDao {
 
     @Query("SELECT * FROM Sale WHERE id=:id")
     suspend fun sale(id: String): Sale?
+    @Query("UPDATE Sale SET voidedAt=:at, voidReason=:reason, voidedBy=:by WHERE id=:id AND voidedAt IS NULL")
+    suspend fun markVoid(id: String, at: Long, reason: String, by: String): Int
     @Update suspend fun updateOperator(operator: Operator)
     @Insert suspend fun insertOperator(operator: Operator)
     @Insert suspend fun insertProduct(product: Product)
@@ -211,7 +218,7 @@ interface StoreDao {
 @Database(
     entities = [Operator::class, Product::class, StockMovement::class, StockReceipt::class,
         Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class],
-    version = 4,
+    version = 5,
 )
 abstract class StoreDatabase : RoomDatabase() {
     abstract fun repairs(): RepairDao

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
@@ -153,7 +154,7 @@ private fun Summary(model: StoreViewModel, openRepairs: () -> Unit, openStock: (
                             Text("${ticket.customer} · ${ticket.device}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                             Text(ticket.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        StatusChip(Tone.Warning, ageLabel(ticket.createdAt), stageIcon(Stage.WAITING))
+                        StatusChip(Tone.Warning, ageLabel(ticket.stageChangedAt ?: ticket.createdAt), stageIcon(Stage.WAITING))
                     }
                 }
             }
@@ -184,12 +185,14 @@ private fun SalesList(model: StoreViewModel) {
     LazyColumn(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         grouped.forEach { (date, list) ->
             item(key = "h-$date") {
-                SectionHeader(dayHeading.format(date), trailing = "${list.size} nota · ${moneyLabel(list.sumOf { it.total })}")
+                val valid = list.filter { it.voidedAt == null }
+                SectionHeader(dayHeading.format(date), trailing = "${valid.size} nota · ${moneyLabel(valid.sumOf { it.total })}")
             }
             items(list, key = { it.id }) { sale ->
                 OutlinedPanel(Modifier.fillMaxWidth(), onClick = { model.showReceipt(sale) }) {
                     Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         AmountRow("Nota #%03d".format(numbers[sale.id] ?: 0), moneyLabel(sale.total))
+                        if (sale.voidedAt != null) StatusChip(Tone.Danger, "Dibatalkan", Icons.Default.Close)
                         Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} · ${sale.operatorName}" +
                             (if (sale.discount > 0) " · potongan ${moneyLabel(sale.discount)}" else ""),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
 }
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
-    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2, migration2To3, migration3To4).build()
+    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2, migration2To3, migration3To4, migration4To5).build()
     private val store = StoreRepository(database, android.provider.Settings.Global.getInt(application.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
     val staffNames = store.staffNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })
@@ -97,8 +97,31 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var upgradePin by mutableStateOf(false)
         private set
+    var recoveryCode by mutableStateOf<String?>(null)
+        private set
+    fun dismissRecovery() { recoveryCode = null }
+    fun resetPin(code: String, replacement: String, confirmation: String, done: () -> Unit) = runAction {
+        require(replacement == confirmation) { "Konfirmasi PIN belum sama." }
+        recoveryCode = store.resetPinWithRecovery(code, replacement)
+        upgradePin = false
+        ownerMode = true
+        notice = "PIN diatur ulang"
+        done()
+    }
+    fun regenerateRecovery(pin: String, done: () -> Unit) = runAction {
+        recoveryCode = store.regenerateRecovery(pin)
+        done()
+    }
+    fun voidSale(id: String, reason: String, pin: String, done: () -> Unit) = runAction {
+        require(operatorName != null) { "Masuk terlebih dahulu." }
+        store.voidSale(id, reason, pin, staff())
+        notice = "Nota dibatalkan"
+        database.dao().sale(id)?.let { openReceipt(it) }
+        done()
+    }
     fun confirmOwner(pin: String, done: () -> Unit) = runAction {
         store.authenticate(pin)
+        store.issueRecoveryIfMissing()?.let { recoveryCode = it }
         upgradePin = pin.length == 4
         ownerMode = !upgradePin
         done()
@@ -106,6 +129,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun changePin(previous: String, replacement: String, confirmation: String, done: () -> Unit) = runAction {
         require(replacement == confirmation) { "Konfirmasi PIN belum sama." }
         store.changePin(previous, replacement)
+        store.issueRecoveryIfMissing()?.let { recoveryCode = it }
         ownerMode = true
         upgradePin = false
         notice = "PIN pemilik diperbarui"
@@ -196,7 +220,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         if (setup) {
             require(pin == confirmation) { "Konfirmasi PIN belum sama." }
             Staff(name.trim())
-            store.createOperator(name, pin)
+            recoveryCode = store.createOperator(name, pin)
         }
         val selected = Staff(name.trim())
         operatorName = selected.name

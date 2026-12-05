@@ -33,7 +33,8 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                     listOf(name, phone, address, device, complaint).map(String::trim)) { "Nomor servis sudah digunakan." }
                 return@withTransaction
             }
-            val ticket = Ticket(id, name.trim(), phone.trim(), address.trim(), device.trim(), complaint.trim(), System.currentTimeMillis())
+            val created = System.currentTimeMillis()
+            val ticket = Ticket(id, name.trim(), phone.trim(), address.trim(), device.trim(), complaint.trim(), created, stageChangedAt = created)
             dao.insert(ticket)
             log(operator, id, "Menerima ${ticket.device} dari ${ticket.customer}")
         }
@@ -150,7 +151,8 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                     t.copy(stage = Stage.COLLECTED.name, cash = cash, pickedAt = time, paymentMethod = CASH_METHOD)
                 }
             }
-            dao.update(next.copy(revision = t.revision + 1))
+            dao.update(next.copy(revision = t.revision + 1,
+                stageChangedAt = if (next.stage != t.stage) System.currentTimeMillis() else t.stageChangedAt ?: t.createdAt))
             if (next.stage != t.stage) {
                 val detail = when (action) {
                     is RepairAction.Quote -> " · estimasi ${moneyLabel(next.estimate!!)}"

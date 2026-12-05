@@ -25,3 +25,13 @@ fun pinWaitMillis(failures: Int, deadline: Long, boot: Int, elapsed: Long, wall:
     return (finish - elapsed).coerceIn(0L, penalty(failures))
 }
 
+
+private const val RECOVERY_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+
+/** Kode pemulihan 12 karakter (±59 bit), mudah dicatat tangan: XXXX-XXXX-XXXX. */
+fun newRecoveryCode(random: java.util.Random = java.security.SecureRandom()): String =
+    (1..12).map { RECOVERY_ALPHABET[random.nextInt(RECOVERY_ALPHABET.length)] }.chunked(4).joinToString("-") { it.joinToString("") }
+
+fun normalizeRecoveryCode(input: String): String = input.uppercase().filter { it in RECOVERY_ALPHABET }
+
+fun validRecoveryCode(input: String): Boolean = normalizeRecoveryCode(input).length == 12

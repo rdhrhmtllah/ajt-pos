@@ -193,8 +193,9 @@ fun StoreApp(model: StoreViewModel) {
         }
     }
     model.receipt?.takeUnless { it.justPaid }?.let { receipt ->
-        ReceiptHistorySheet(receipt, close = model::closeReceipt)
+        ReceiptHistorySheet(model, receipt, close = model::closeReceipt)
     }
+    model.recoveryCode?.let { code -> RecoveryCodeDialog(code, close = model::dismissRecovery) }
 }
 
 @Composable

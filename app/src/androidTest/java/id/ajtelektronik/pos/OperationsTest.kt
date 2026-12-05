@@ -186,6 +186,55 @@ class OperationsTest {
         rejected { store.saveProduct(null, ProductDraft("Baru", "Lain", UnitOfSale.PCS, "9000000000000000", "10"), pin, staff) }
     }
 
+    @Test fun voidSaleReturnsStockSameDayOnlyAndKeepsOriginalReceipt() = runBlocking {
+        store.checkout(listOf(CartLine(product, 200)), 0, "", 200, "", "v", staff)
+        assertEquals(800L, db.dao().item(product.id)!!.stock)
+        rejected { store.voidSale("v", " ", pin, staff) }
+        rejected { store.voidSale("v", "Salah input", "", staff) }
+        repeat(2) { store.voidSale("v", "Salah input", pin, staff) }
+        rejected { store.voidSale("v", "Alasan lain", pin, staff) }
+        assertEquals(1000L, db.dao().item(product.id)!!.stock)
+        val sale = db.dao().sale("v")!!
+        assertEquals("Salah input", sale.voidReason)
+        assertEquals(staff.name, sale.voidedBy)
+        assertEquals(1, store.sales.first().size)
+        assertEquals(0, store.dayTotals(0, Long.MAX_VALUE).first().n)
+        assertTrue(store.audit.first().any { "Membatalkan nota" in it.description })
+        store.checkout(listOf(CartLine(product, 100)), 0, "", 100, "", "lama", staff)
+        val later = System.currentTimeMillis() + 2 * 86_400_000L
+        rejected { store.voidSale("lama", "Terlambat", pin, staff, now = later) }
+        assertEquals(900L, db.dao().item(product.id)!!.stock)
+    }
+
+    @Test fun recoveryCodeResetsPinOnceAndLegacyInstallsGetOne() = runBlocking {
+        assertNull(store.issueRecoveryIfMissing())
+        val code = store.regenerateRecovery(pin)
+        rejected { store.resetPinWithRecovery("AAAA-BBBB-CCCC", "864209") }
+        rejected { store.resetPinWithRecovery(code, "123456") }
+        val next = store.resetPinWithRecovery(code.lowercase().replace("-", " "), "864209")
+        assertTrue(next != code)
+        assertEquals("Pemilik uji", store.authenticate("864209").name)
+        rejected { store.authenticate(pin) }
+        rejected { store.resetPinWithRecovery(code, "975310") }
+        assertEquals(2, db.dao().attempts()!!.failures)
+        assertTrue(store.audit.first().any { "dengan kode pemulihan" in it.description })
+        db.dao().updateOperator(db.dao().operator()!!.copy(recoverySalt = null, recoveryHash = null))
+        assertNotNull(store.issueRecoveryIfMissing())
+        assertNull(store.issueRecoveryIfMissing())
+    }
+
+    @Test fun ticketRecordsStageChangeTimeOnlyWhenStageChanges() = runBlocking {
+        reserve()
+        val working = ticket()
+        assertNotNull(working.stageChangedAt)
+        Thread.sleep(5)
+        act(RepairAction.Assign("Teknisi lain"))
+        assertEquals(working.stageChangedAt, ticket().stageChangedAt)
+        Thread.sleep(5)
+        act(RepairAction.Quote("100"))
+        assertTrue(ticket().stageChangedAt!! > working.stageChangedAt!!)
+    }
+
     @Test fun stocktakePreservesSalesAfterCounting() = runBlocking {
         val counted = mapOf(product.id to CountedStock("9", product.stock))
         store.checkout(listOf(CartLine(product, 200)), 0, "", 200, "", "t", staff)
@@ -222,7 +271,7 @@ class OperationsTest {
                 for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
                 old.version = 1
             }
-            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2, migration2To3, migration3To4).build()
+            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2, migration2To3, migration3To4, migration4To5).build()
             try { assertEquals(250L, migrated.dao().item("p")!!.available) } finally { migrated.close() }
         } finally { context.deleteDatabase(file) }
     }

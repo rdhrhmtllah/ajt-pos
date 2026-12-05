@@ -19,6 +19,7 @@ data class Ticket(
     val cancelled: Boolean = false, val cash: Long? = null, val pickedAt: Long? = null,
     val revision: Long = 0,
     val paymentMethod: String? = null,
+    val stageChangedAt: Long? = null,
 )
 
 @Entity(primaryKeys = ["ticketId", "productId"], foreignKeys = [
@@ -36,7 +37,7 @@ data class StageCount(val stage: String, val n: Int)
 interface RepairDao {
     @Query("SELECT stage, COUNT(*) AS n FROM Ticket GROUP BY stage")
     fun stageCounts(): Flow<List<StageCount>>
-    @Query("SELECT * FROM Ticket WHERE stage=:stage ORDER BY createdAt, id LIMIT :limit")
+    @Query("SELECT * FROM Ticket WHERE stage=:stage ORDER BY COALESCE(stageChangedAt, createdAt), id LIMIT :limit")
     fun oldest(stage: String, limit: Int): Flow<List<Ticket>>
     @Query("""SELECT * FROM Ticket WHERE (:stage = '' OR stage = :stage)
         AND (instr(lower(id), lower(:query)) > 0 OR instr(lower(customer), lower(:query)) > 0 OR instr(phone, :query) > 0)
@@ -78,5 +79,17 @@ val migration3To4 = object : Migration(3, 4) {
         db.execSQL("ALTER TABLE RepairPart ADD COLUMN unitCost INTEGER")
         db.execSQL("ALTER TABLE StockReceipt ADD COLUMN priorCost INTEGER")
         db.execSQL("ALTER TABLE StockReceipt ADD COLUMN reversalReason TEXT")
+    }
+}
+
+val migration4To5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Ticket ADD COLUMN stageChangedAt INTEGER")
+        db.execSQL("UPDATE Ticket SET stageChangedAt = COALESCE(pickedAt, createdAt)")
+        db.execSQL("ALTER TABLE Sale ADD COLUMN voidedAt INTEGER")
+        db.execSQL("ALTER TABLE Sale ADD COLUMN voidReason TEXT")
+        db.execSQL("ALTER TABLE Sale ADD COLUMN voidedBy TEXT")
+        db.execSQL("ALTER TABLE Operator ADD COLUMN recoverySalt TEXT")
+        db.execSQL("ALTER TABLE Operator ADD COLUMN recoveryHash TEXT")
     }
 }

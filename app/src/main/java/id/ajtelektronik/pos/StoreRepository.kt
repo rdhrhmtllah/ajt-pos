@@ -50,15 +50,94 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
     fun dayLines(from: Long, to: Long) = dao.dayLines(from, to)
     fun serviceIncome(from: Long, to: Long) = dao.serviceIncome(from, to)
 
-    suspend fun createOperator(name: String, pin: String) {
+    /** Mengembalikan kode pemulihan yang hanya ditampilkan sekali. */
+    suspend fun createOperator(name: String, pin: String): String {
         require(name.isNotBlank()) { "Isi nama pemilik." }
         requireNewPin(pin)
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val operator = Operator(newId(), name.trim(), encode(salt), encode(hash(pin, salt)))
+        val code = newRecoveryCode()
+        val (recoverySalt, recoveryHash) = recoveryPair(code)
+        val operator = Operator(newId(), name.trim(), encode(salt), encode(hash(pin, salt)), recoverySalt, recoveryHash)
         database.withTransaction {
             require(dao.operator() == null) { "Pemilik sudah terdaftar." }
             dao.insertOperator(operator)
             dao.insertAudit(AuditEvent(newId(), operator.id, operator.name, operator.id, "Mendaftarkan PIN pemilik", System.currentTimeMillis()))
+        }
+        return code
+    }
+
+    private suspend fun recoveryPair(code: String): Pair<String, String> {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        return encode(salt) to encode(hash(normalizeRecoveryCode(code), salt))
+    }
+
+    private suspend fun storeRecovery(note: String): String {
+        val code = newRecoveryCode()
+        val (salt, digest) = recoveryPair(code)
+        database.withTransaction {
+            val owner = requireNotNull(dao.operator()) { "Daftarkan pemilik dahulu." }
+            dao.updateOperator(owner.copy(recoverySalt = salt, recoveryHash = digest))
+            dao.insertAudit(AuditEvent(newId(), owner.id, owner.name, owner.id, note, System.currentTimeMillis()))
+        }
+        return code
+    }
+
+    /** Untuk instalasi lama: dipanggil setelah pemilik masuk dengan PIN. Null bila kode sudah ada. */
+    suspend fun issueRecoveryIfMissing(): String? =
+        if (dao.operator()?.recoveryHash == null && dao.operator() != null) storeRecovery("Membuat kode pemulihan PIN") else null
+
+    suspend fun regenerateRecovery(pin: String): String {
+        authenticate(pin)
+        return storeRecovery("Membuat ulang kode pemulihan PIN")
+    }
+
+    /** Mengatur ulang PIN dengan kode pemulihan; mengembalikan kode pemulihan baru (kode lama hangus). */
+    suspend fun resetPinWithRecovery(code: String, replacement: String): String {
+        require(validRecoveryCode(code)) { "Kode pemulihan terdiri dari 12 huruf dan angka." }
+        requireNewPin(replacement)
+        checkPinDelay()
+        val owner = requireNotNull(dao.operator()) { "Daftarkan pemilik dahulu." }
+        val recoverySalt = owner.recoverySalt
+        val recoveryHash = owner.recoveryHash
+        require(recoverySalt != null && recoveryHash != null) { "Belum ada kode pemulihan. Masuk dengan PIN untuk membuatnya." }
+        val actual = hash(normalizeRecoveryCode(code), Base64.decode(recoverySalt, Base64.NO_WRAP))
+        if (!MessageDigest.isEqual(Base64.decode(recoveryHash, Base64.NO_WRAP), actual)) {
+            recordFailedPin()
+            throw IllegalArgumentException("Kode pemulihan salah.")
+        }
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val newHash = encode(hash(replacement, salt))
+        val next = newRecoveryCode()
+        val (nextSalt, nextDigest) = recoveryPair(next)
+        database.withTransaction {
+            require(dao.operator() == owner) { "Data pemilik berubah. Coba lagi." }
+            dao.updateOperator(owner.copy(pinSalt = encode(salt), pinHash = newHash, recoverySalt = nextSalt, recoveryHash = nextDigest))
+            dao.attempts(PinAttempts())
+            dao.insertAudit(AuditEvent(newId(), owner.id, owner.name, owner.id, "Mengatur ulang PIN dengan kode pemulihan", System.currentTimeMillis()))
+        }
+        return next
+    }
+
+    /** Membatalkan nota hari yang sama: stok kembali, nota tetap tersimpan dengan tanda batal. */
+    suspend fun voidSale(
+        id: String, reason: String, pin: String, operator: Staff,
+        now: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.of("Asia/Jakarta"),
+    ) {
+        require(reason.isNotBlank()) { "Isi alasan pembatalan nota." }
+        authenticate(pin)
+        database.withTransaction {
+            val sale = requireNotNull(dao.sale(id)) { "Nota tidak ditemukan." }
+            if (sale.voidedAt != null) {
+                require(sale.voidReason == reason.trim()) { "Nota sudah dibatalkan." }
+                return@withTransaction
+            }
+            fun day(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
+            require(day(sale.createdAt) == day(now)) { "Pembatalan hanya untuk nota hari yang sama. Retur nota lama belum tersedia." }
+            for (line in dao.saleLines(id)) {
+                dao.insertMovement(StockMovement(newId(), line.productId, line.quantity, "BATAL JUAL", id, operator.id, now))
+            }
+            require(dao.markVoid(id, now, reason.trim(), operator.name) == 1) { "Nota sudah dibatalkan." }
+            audit(operator, id, "Membatalkan nota ${moneyLabel(sale.total)}: ${reason.trim()}", now)
         }
     }
 

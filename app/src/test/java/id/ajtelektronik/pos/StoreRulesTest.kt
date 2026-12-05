@@ -137,4 +137,13 @@ class StoreRulesTest {
             assert(Regex("AJT-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}").matches(it)) { it }
         }
     }
+
+    @Test fun recoveryCodesAreReadableAndNormalizeInput() {
+        val code = newRecoveryCode()
+        assert(Regex("[2-9A-HJKMNP-Z]{4}(-[2-9A-HJKMNP-Z]{4}){2}").matches(code)) { code }
+        assertEquals(12, normalizeRecoveryCode(code.lowercase().replace("-", " ")).length)
+        assertEquals(false, validRecoveryCode("AAAA-BBBB"))
+        assertEquals(true, validRecoveryCode("abcd efgh jkmn"))
+        assertEquals(1000, (1..1000).map { newRecoveryCode() }.toSet().size)
+    }
 }
