@@ -51,6 +51,24 @@ fun averageCost(stock: Long, cost: Long, received: Long, amountPaid: Long): Long
         .divide(newQuantity, 0, RoundingMode.HALF_UP).longValueExact()
 }
 
+enum class CostCheck { OK, CONFIRM, OWNER }
+
+/**
+ * Menilai harga beli per satuan terhadap modal rata-rata. Rp0 atau penyimpangan di atas 50% butuh PIN pemilik,
+ * penyimpangan di atas 25% butuh konfirmasi.
+ */
+fun receiptCostCheck(currentCost: Long, received: Long, paid: Long): CostCheck {
+    if (paid == 0L) return CostCheck.OWNER
+    if (currentCost <= 0L || received <= 0L) return CostCheck.OK
+    val unit = BigDecimal.valueOf(paid).multiply(BigDecimal(100)).divide(BigDecimal.valueOf(received), 4, RoundingMode.HALF_UP)
+    val ratio = unit.divide(BigDecimal.valueOf(currentCost), 4, RoundingMode.HALF_UP)
+    return when {
+        ratio > BigDecimal("1.5") || ratio < BigDecimal("0.5") -> CostCheck.OWNER
+        ratio > BigDecimal("1.25") || ratio < BigDecimal("0.75") -> CostCheck.CONFIRM
+        else -> CostCheck.OK
+    }
+}
+
 fun totalAfterDiscount(subtotal: Long, discount: Long, reason: String): Long {
     require(discount in 0..subtotal) { "Potongan tidak boleh melebihi subtotal." }
     require(discount == 0L || reason.isNotBlank()) { "Isi alasan potongan." }

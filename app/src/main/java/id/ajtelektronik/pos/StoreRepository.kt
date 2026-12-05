@@ -46,6 +46,9 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
     val audit = dao.audit()
     val operatorCount = dao.operatorCount()
     val staffNames = dao.staffNames()
+    fun salesPage(limit: Int) = dao.salesPage(limit)
+    fun auditPage(limit: Int) = dao.auditPage(limit)
+    suspend fun countSales(from: Long, to: Long) = dao.countSales(from, to)
     fun dayTotals(from: Long, to: Long) = dao.dayTotals(from, to)
     fun dayLines(from: Long, to: Long) = dao.dayLines(from, to)
     fun serviceIncome(from: Long, to: Long) = dao.serviceIncome(from, to)
@@ -152,6 +155,15 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
         if (!validExistingPin(pin)) return false
         val actual = hash(pin, Base64.decode(owner.pinSalt, Base64.NO_WRAP))
         return MessageDigest.isEqual(Base64.decode(owner.pinHash, Base64.NO_WRAP), actual)
+    }
+
+    /** Kode pemulihan sebagai pengganti PIN (dipakai saat memulihkan cadangan). Kode tidak dihanguskan. */
+    suspend fun matchesRecovery(owner: Operator, code: String): Boolean {
+        val salt = owner.recoverySalt
+        val digest = owner.recoveryHash
+        if (salt == null || digest == null || !validRecoveryCode(code)) return false
+        val actual = hash(normalizeRecoveryCode(code), Base64.decode(salt, Base64.NO_WRAP))
+        return MessageDigest.isEqual(Base64.decode(digest, Base64.NO_WRAP), actual)
     }
 
     suspend fun recordFailedPin() = database.withTransaction {
@@ -269,8 +281,22 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
 
     suspend fun receiveStock(
         productId: String, amount: String, inPurchaseUnit: Boolean, paid: String, supplier: String, operator: Staff, requestId: String,
+        confirmed: Boolean = false, pin: String = "",
     ) {
         val amountPaid = rupiah(paid)
+        run {
+            val product = requireNotNull(dao.item(productId)) { "Barang tidak ditemukan." }
+            val units = if (inPurchaseUnit) convertedQuantity(amount, requireNotNull(product.purchaseFactor) { "Konversi belum diatur." })
+                else quantity(amount, product.unitOfSale)
+            when (receiptCostCheck(product.averageCost, units, amountPaid)) {
+                CostCheck.OK -> {}
+                CostCheck.CONFIRM -> require(confirmed) { "Harga beli menyimpang dari modal. Periksa lalu centang konfirmasi." }
+                CostCheck.OWNER -> {
+                    require(confirmed) { "Harga beli Rp0 atau jauh dari modal. Periksa lalu centang konfirmasi." }
+                    authenticate(pin)
+                }
+            }
+        }
         database.withTransaction {
             val product = requireNotNull(dao.item(productId)) { "Barang tidak ditemukan." }
             val received = if (inPurchaseUnit) {

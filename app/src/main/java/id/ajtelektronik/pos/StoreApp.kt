@@ -248,6 +248,10 @@ internal fun FormDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dismiss = { model.clearError(); close() }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        model.formOpened()
+        onDispose { model.formClosed() }
+    }
     AlertDialog(
         onDismissRequest = { if (!model.busy) dismiss() },
         title = { Text(title) },
@@ -271,6 +275,7 @@ internal fun PinField(
     value: String, label: String = "PIN pemilik", enabled: Boolean = true,
     modifier: Modifier = Modifier.fillMaxWidth(), change: (String) -> Unit,
 ) {
+    SecureScreen()
     Field(label, value, KeyboardType.NumberPassword, PasswordVisualTransformation(), enabled, modifier) {
         change(it.filter { digit -> digit in '0'..'9' }.take(12))
     }

@@ -31,15 +31,19 @@ fun BackupControl(model: StoreViewModel, restore: Boolean) {
         var pin by remember { mutableStateOf("") }
         FormDialog(model, title, title, { uri = null }, {
             model.backup(Uri.parse(destination), password, pin, restore) { uri = null }
-        }, enabled = password.length >= 10 && validExistingPin(pin) && (restore || password == confirm)) {
+        }, enabled = password.length >= 10 && (restore || password == confirm) &&
+            if (restore) (validExistingPin(pin) || validRecoveryCode(pin)) else validExistingPin(pin)) {
             if (restore) InlineBanner("Memulihkan data menggantikan seluruh isi aplikasi ini. Pastikan berkas dan sandi benar.", tone = Tone.Warning)
-            Text(if (restore) "Masukkan sandi cadangan dan PIN pemilik yang berlaku saat cadangan dibuat."
+            Text(if (restore) "Masukkan sandi cadangan, lalu PIN pemilik yang berlaku saat cadangan dibuat. Bila PIN lupa, isi kode pemulihan pemilik."
                  else "Simpan sandi cadangan terpisah dari berkas. Sandi ini diperlukan untuk mengembalikan inventori, transaksi, tiket, dan PIN.")
             Field("Sandi cadangan (minimal 10 karakter)", password, KeyboardType.Password, PasswordVisualTransformation()) { password = it }
             if (!restore) {
                 Field("Ulangi sandi cadangan", confirm, KeyboardType.Password, PasswordVisualTransformation()) { confirm = it }
             }
-            PinField(pin) { pin = it }
+            if (restore) {
+                SecureScreen()
+                Field("PIN atau kode pemulihan", pin, KeyboardType.Password, PasswordVisualTransformation()) { pin = it.uppercase().take(14) }
+            } else PinField(pin) { pin = it }
         }
     }
 }

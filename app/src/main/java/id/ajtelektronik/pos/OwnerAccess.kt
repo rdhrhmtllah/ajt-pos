@@ -38,6 +38,7 @@ internal fun ResetPinDialog(model: StoreViewModel, close: () -> Unit) {
 @Composable
 internal fun RecoveryCodeDialog(code: String, close: () -> Unit) {
     var noted by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    SecureScreen()
     AlertDialog(
         onDismissRequest = {},
         title = { Text("Catat kode pemulihan") },

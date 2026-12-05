@@ -166,27 +166,36 @@ private fun Summary(model: StoreViewModel, openRepairs: () -> Unit, openStock: (
 
 @Composable
 private fun SalesList(model: StoreViewModel) {
-    val sales by model.sales.collectAsStateWithLifecycle()
-    val ready by model.salesReady.collectAsStateWithLifecycle()
     var limit by rememberSaveable { mutableStateOf(60) }
-    if (!ready) { Column(Modifier.padding(Space.lg)) { LoadingList(5) }; return }
-    if (sales.isEmpty()) {
+    val page by remember(limit) { model.salesPage(limit + 1) }.collectAsStateWithLifecycle(null)
+    val loaded = page
+    if (loaded == null) { Column(Modifier.padding(Space.lg)) { LoadingList(5) }; return }
+    if (loaded.isEmpty()) {
         EmptyState(Icons.Default.DateRange, "Belum ada penjualan", "Nota akan muncul di sini setelah kasir menyelesaikan pembayaran.")
         return
     }
-    val shown = sales.take(limit)
+    val shown = loaded.take(limit)
     val grouped = remember(shown) {
         shown.groupBy { Instant.ofEpochMilli(it.createdAt).atZone(storeZone).toLocalDate() }
     }
-    val numbers = remember(sales) {
-        sales.groupBy { Instant.ofEpochMilli(it.createdAt).atZone(storeZone).toLocalDate() }
-            .flatMap { (_, list) -> list.sortedBy { it.createdAt }.mapIndexed { i, s -> s.id to i + 1 } }.toMap()
+    // Hari paling lama yang tampil mungkin terpotong; nomor nota memakai jumlah nota hari itu yang lebih tua.
+    val oldest = shown.last()
+    val offset by produceState(0, oldest.id) {
+        val day = Instant.ofEpochMilli(oldest.createdAt).atZone(storeZone).toLocalDate()
+        value = model.countSales(startOf(day), oldest.createdAt)
+    }
+    val oldestDay = Instant.ofEpochMilli(oldest.createdAt).atZone(storeZone).toLocalDate()
+    val numbers = remember(shown, offset) {
+        grouped.flatMap { (date, list) ->
+            list.sortedBy { it.createdAt }.mapIndexed { i, s -> s.id to i + 1 + (if (date == oldestDay) offset else 0) }
+        }.toMap()
     }
     LazyColumn(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         grouped.forEach { (date, list) ->
             item(key = "h-$date") {
                 val valid = list.filter { it.voidedAt == null }
-                SectionHeader(dayHeading.format(date), trailing = "${valid.size} nota · ${moneyLabel(valid.sumOf { it.total })}")
+                SectionHeader(dayHeading.format(date), trailing = if (date == oldestDay && loaded.size > limit) "${valid.size}+ nota"
+                    else "${valid.size} nota · ${moneyLabel(valid.sumOf { it.total })}")
             }
             items(list, key = { it.id }) { sale ->
                 OutlinedPanel(Modifier.fillMaxWidth(), onClick = { model.showReceipt(sale) }) {
@@ -200,15 +209,16 @@ private fun SalesList(model: StoreViewModel) {
                 }
             }
         }
-        if (sales.size > limit) item { TextButton(onClick = { limit += 60 }, modifier = Modifier.heightIn(min = Space.tap)) { Text("Tampilkan nota sebelumnya") } }
+        if (loaded.size > limit) item { TextButton(onClick = { limit += 60 }, modifier = Modifier.heightIn(min = Space.tap)) { Text("Tampilkan nota sebelumnya") } }
         item { ErrorText(model.error) }
     }
 }
 
 @Composable
 private fun ActivityLog(model: StoreViewModel) {
-    val events by model.audit.collectAsStateWithLifecycle()
     var limit by rememberSaveable { mutableStateOf(100) }
+    val page by remember(limit) { model.auditPage(limit + 1) }.collectAsStateWithLifecycle(emptyList())
+    val events = page
     var unlocking by rememberSaveable { mutableStateOf(false) }
     if (!model.ownerMode) {
         EmptyState(Icons.Default.Lock, "Log aktivitas dikunci", "Riwayat perubahan stok, harga, dan servis hanya terbuka untuk pemilik.",

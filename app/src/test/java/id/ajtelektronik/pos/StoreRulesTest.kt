@@ -146,4 +146,16 @@ class StoreRulesTest {
         assertEquals(true, validRecoveryCode("abcd efgh jkmn"))
         assertEquals(1000, (1..1000).map { newRecoveryCode() }.toSet().size)
     }
+
+    @Test fun receiptCostCheckFlagsZeroAndLargeDeviations() {
+        assertEquals(CostCheck.OWNER, receiptCostCheck(10, 500, 0))
+        assertEquals(CostCheck.OK, receiptCostCheck(10, 1000, 100))
+        assertEquals(CostCheck.OK, receiptCostCheck(0, 1000, 5000))
+        assertEquals(CostCheck.OK, receiptCostCheck(10, 1000, 120))
+        assertEquals(CostCheck.CONFIRM, receiptCostCheck(10, 1000, 130))
+        assertEquals(CostCheck.CONFIRM, receiptCostCheck(10, 1000, 70))
+        assertEquals(CostCheck.OWNER, receiptCostCheck(10, 1000, 151))
+        assertEquals(CostCheck.OWNER, receiptCostCheck(10, 1000, 49))
+        assertEquals(CostCheck.OWNER, receiptCostCheck(1000, 100, 100_000_000))
+    }
 }

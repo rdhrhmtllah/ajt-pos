@@ -82,6 +82,17 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                     requireNotNull(resolver.openOutputStream(uri, "wt")).use { out ->
                         snapshot.inputStream().use { it.copyTo(out) }
                     }
+                    // Baca ulang berkas yang sudah ditulis dan cocokkan dengan hasil ekspor.
+                    fun digest(stream: java.io.InputStream) = stream.use {
+                        val sha = java.security.MessageDigest.getInstance("SHA-256")
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) { val n = it.read(buffer); if (n < 0) break; sha.update(buffer, 0, n) }
+                        sha.digest()
+                    }
+                    val written = digest(requireNotNull(resolver.openInputStream(uri)) { "Berkas cadangan tidak bisa dibaca ulang." })
+                    require(written.contentEquals(digest(snapshot.inputStream()))) {
+                        "Berkas cadangan gagal diverifikasi setelah ditulis. Simpan ke lokasi lain lalu ulangi."
+                    }
                 } finally { snapshot.delete() }
             }
         }
@@ -140,10 +151,11 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private var lastInteraction = 0L
     private var idleWatch: Job? = null
     val products = store.inventory.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val sales = store.sales.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val audit = store.audit.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun salesPage(limit: Int) = store.salesPage(limit)
+    fun auditPage(limit: Int) = store.auditPage(limit)
+    suspend fun countSales(from: Long, to: Long) = store.countSales(from, to)
     val inventoryReady = store.inventory.map { true }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-    val salesReady = store.sales.map { true }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val salesReady = store.salesPage(1).map { true }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val operatorCount = store.operatorCount.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     var operatorName by mutableStateOf<String?>(null)
@@ -212,8 +224,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         lastInteraction = SystemClock.elapsedRealtime()
     }
 
+    private var openForms = 0
+    fun formOpened() { openForms++ }
+    fun formClosed() { openForms = (openForms - 1).coerceAtLeast(0); lastInteraction = SystemClock.elapsedRealtime() }
+
     fun checkIdle() {
-        if (operatorName != null && SystemClock.elapsedRealtime() - lastInteraction >= idleLimitMs) lock()
+        if (operatorName != null && openForms == 0 && SystemClock.elapsedRealtime() - lastInteraction >= idleLimitMs) lock()
     }
 
     fun unlock(name: String, pin: String, setup: Boolean, confirmation: String) = runAction {
@@ -289,8 +305,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun receiveStock(item: StockItem, count: String, packs: Boolean, paid: String, supplier: String,
-        requestId: String, done: () -> Unit) = runAction {
-        store.receiveStock(item.id, count, packs, paid, supplier, staff(), requestId)
+        requestId: String, confirmed: Boolean, pin: String, done: () -> Unit) = runAction {
+        store.receiveStock(item.id, count, packs, paid, supplier, staff(), requestId, confirmed, pin)
         notice = "Penerimaan barang tersimpan"
         done()
     }

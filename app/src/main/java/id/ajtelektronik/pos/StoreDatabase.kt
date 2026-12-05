@@ -179,6 +179,13 @@ interface StoreDao {
     @Query("SELECT * FROM Sale ORDER BY createdAt DESC, id DESC")
     fun sales(): Flow<List<Sale>>
 
+    @Query("SELECT * FROM Sale ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun salesPage(limit: Int): Flow<List<Sale>>
+    @Query("SELECT COUNT(*) FROM Sale WHERE createdAt >= :from AND createdAt < :to")
+    suspend fun countSales(from: Long, to: Long): Int
+    @Query("SELECT * FROM AuditEvent ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun auditPage(limit: Int): Flow<List<AuditEvent>>
+
     @Query("SELECT * FROM SaleLine WHERE saleId = :saleId ORDER BY productName COLLATE NOCASE")
     suspend fun saleLines(saleId: String): List<SaleLine>
 

@@ -39,7 +39,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         output.write(prefix)
         DataOutputStream(BufferedOutputStream(BackupFrames.encrypt(output, secret, prefix))).use { out ->
             out.writeInt(5)
-            out.writeUTF("0.5.0")
+            out.writeUTF("0.5.1")
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
                 for (table in tables) sql.query("SELECT * FROM `$table`").use { rows ->
@@ -93,7 +93,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
             }
         } catch (denied: BackupPinMismatch) {
             store.recordFailedPin()
-            throw IllegalArgumentException("PIN pemilik cadangan salah.")
+            throw IllegalArgumentException("PIN atau kode pemulihan pemilik cadangan salah.")
         } catch (failure: IOException) {
             throw IllegalArgumentException("Cadangan terpotong, rusak, atau sandinya salah.", failure)
         }
@@ -163,7 +163,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                 require(sql.query("SELECT COUNT(*) FROM Operator").use { it.moveToFirst(); it.getLong(0) == 1L }) { "Jumlah pemilik cadangan tidak sesuai." }
                 val owner = requireNotNull(db.dao().operator())
                 store.checkPinDelay()
-                if (!store.matches(owner, ownerPin)) throw BackupPinMismatch()
+                if (!store.matches(owner, ownerPin) && !store.matchesRecovery(owner, ownerPin)) throw BackupPinMismatch()
                 db.dao().attempts(PinAttempts())
                 db.dao().insertAudit(AuditEvent(java.util.UUID.randomUUID().toString(), owner.id, owner.name,
                     owner.id, "Memulihkan cadangan operasional", System.currentTimeMillis()))

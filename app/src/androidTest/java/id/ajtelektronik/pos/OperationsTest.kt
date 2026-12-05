@@ -137,8 +137,7 @@ class OperationsTest {
         rejected { store.checkout(cart, 5, "Uji", 100, "", "s", staff) }
         val sale = store.checkout(cart, 0, "", 100, "", "s", staff).first
         assertEquals(staff.name, sale.operatorName)
-        rejected { repairs.apply(ticket(), RepairAction.Ready("100"), "", staff) }
-        repairs.apply(ticket(), RepairAction.Ready("100"), pin, staff)
+        repairs.apply(ticket(), RepairAction.Ready("100"), "", staff)
         rejected { repairs.apply(ticket(), RepairAction.Reprice("80", "Koreksi"), "", staff) }
         rejected { repairs.apply(ticket(), RepairAction.Cancel(mapOf(product.id to "0")), "", staff) }
         repairs.apply(ticket(), RepairAction.Reprice("80", "Koreksi"), pin, staff)
@@ -148,7 +147,7 @@ class OperationsTest {
 
     @Test fun receiptReversalRestoresStockAndCostOnlyWhenNothingChanged() = runBlocking {
         val costBefore = db.dao().item(product.id)!!.averageCost
-        store.receiveStock(product.id, "5", false, "5000", "Pemasok salah", staff, "salah")
+        store.receiveStock(product.id, "5", false, "5000", "Pemasok salah", staff, "salah", confirmed = true, pin = pin)
         assertTrue(db.dao().item(product.id)!!.averageCost != costBefore)
         rejected { store.reverseReceipt("salah", "", pin, staff) }
         rejected { store.reverseReceipt("salah", "Salah ketik", "", staff) }
@@ -159,7 +158,7 @@ class OperationsTest {
         assertEquals(1000L, after.stock)
         assertEquals(costBefore, after.averageCost)
         assertTrue(store.audit.first().any { "Membatalkan penerimaan" in it.description })
-        store.receiveStock(product.id, "5", false, "100", "", staff, "lain")
+        store.receiveStock(product.id, "5", false, "100", "", staff, "lain", confirmed = true, pin = pin)
         store.checkout(listOf(CartLine(db.dao().item(product.id)!!, 100)), 0, "", 100, "", "jual-setelah", staff)
         rejected { store.reverseReceipt("lain", "Terlambat", pin, staff) }
     }
@@ -233,6 +232,48 @@ class OperationsTest {
         Thread.sleep(5)
         act(RepairAction.Quote("100"))
         assertTrue(ticket().stageChangedAt!! > working.stageChangedAt!!)
+    }
+
+    @Test fun finalPriceNeedsOwnerOnlyWhenItDiffersFromApprovedAmount() = runBlocking {
+        reserve()
+        act(RepairAction.Quote("210"))
+        act(RepairAction.Approve("200"))
+        rejected { repairs.apply(ticket(), RepairAction.Ready("250", "Tambah part"), "", staff) }
+        rejected { repairs.apply(ticket(), RepairAction.Ready("250", " "), pin, staff) }
+        repairs.apply(ticket(), RepairAction.Ready("250", "Tambah part"), pin, staff)
+        assertEquals(250L, ticket().price!!)
+        assertTrue(store.audit.first().any { "Otorisasi harga final" in it.description })
+    }
+
+    @Test fun suspiciousReceiptCostNeedsConfirmationAndOwnerPin() = runBlocking {
+        rejected { store.receiveStock(product.id, "5", false, "0", "", staff, "nol") }
+        rejected { store.receiveStock(product.id, "5", false, "0", "", staff, "nol", confirmed = true) }
+        rejected { store.receiveStock(product.id, "5", false, "5000", "", staff, "mahal", confirmed = true, pin = "") }
+        store.receiveStock(product.id, "5", false, "0", "Bonus", staff, "nol", confirmed = true, pin = pin)
+        // 5 pcs seharga Rp70 = Rp14/pcs, 40% di atas modal: butuh konfirmasi tetapi tanpa PIN.
+        val cost = db.dao().item(product.id)!!.averageCost
+        val paid = (cost * 5 * 14 / 10).toString()
+        rejected { store.receiveStock(product.id, "5", false, paid, "", staff, "agak") }
+        store.receiveStock(product.id, "5", false, paid, "", staff, "agak", confirmed = true)
+        assertEquals(1000L + 500 + 500, db.dao().item(product.id)!!.stock)
+    }
+
+    @Test fun backupRestoreAcceptsRecoveryCodeInsteadOfPinWithSameFailureCounting() = runBlocking {
+        val code = store.regenerateRecovery(pin)
+        val bytes = ByteArrayOutputStream()
+        OperationalBackup(db, store).export(bytes, "Sandi contoh panjang")
+        val copy = Room.inMemoryDatabaseBuilder(context, StoreDatabase::class.java).build()
+        try {
+            val archive = OperationalBackup(copy)
+            rejected { archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", "AAAA-BBBB-CCCC") }
+            assertNull(copy.dao().operator())
+            assertEquals(1, copy.dao().attempts()!!.failures)
+            archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", code.lowercase())
+            val restored = StoreRepository(copy)
+            assertEquals("Pemilik uji", restored.authenticate(pin).name)
+            assertNotNull(copy.dao().operator()!!.recoveryHash)
+            assertEquals(product.id, copy.dao().item(product.id)!!.id)
+        } finally { copy.close() }
     }
 
     @Test fun stocktakePreservesSalesAfterCounting() = runBlocking {

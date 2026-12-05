@@ -343,3 +343,34 @@ private fun Color.forInverse(tone: Tone): Color = when (tone) {
     Tone.Warning -> Color(0xFFF2B84B)
     else -> Color(0xFF7CC4F2)
 }
+
+private var secureCount = 0
+
+/**
+ * Menahan tangkapan layar dan pratinjau aplikasi terbaru selama PIN atau kode pemulihan tampil
+ * (FLAG_SECURE pada jendela aktivitas dan jendela dialog).
+ */
+@Composable
+internal fun SecureScreen() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        var context = view.context
+        var activity: android.app.Activity? = null
+        while (context is android.content.ContextWrapper) {
+            if (context is android.app.Activity) { activity = context; break }
+            context = context.baseContext
+        }
+        val dialog = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        dialog?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        secureCount++
+        onDispose {
+            secureCount--
+            if (secureCount <= 0) {
+                secureCount = 0
+                activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            dialog?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+}
