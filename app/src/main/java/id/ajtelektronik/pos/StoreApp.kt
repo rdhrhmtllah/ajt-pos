@@ -76,12 +76,12 @@ internal val dateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/
 /** Tempat snackbar bersama untuk seluruh layar. */
 internal val LocalSnack = staticCompositionLocalOf<SnackbarHostState?> { null }
 
-private enum class Page(val label: String, val icon: ImageVector) {
+private enum class Page(val label: String, val icon: ImageVector, val navLabel: String = label) {
     CASHIER("Kasir", Icons.Default.ShoppingCart),
     REPAIRS("Servis", Icons.Default.Build),
     STOCK("Stok", AjtIcons.Stock),
     REPORTS("Laporan", AjtIcons.Report),
-    SETTINGS("Pengaturan", Icons.Default.Settings),
+    SETTINGS("Pengaturan", Icons.Default.Settings, "Setelan"),
 }
 
 /** Menahan lebar isi pada tablet agar teks tidak membentang. */
@@ -131,7 +131,7 @@ fun StoreApp(model: StoreViewModel) {
                             NavigationRailItem(
                                 selected = page == destination, onClick = { navigate(destination) },
                                 icon = { NavIcon(destination.icon, badge(destination)) },
-                                label = { Text(destination.label, maxLines = 1) }, alwaysShowLabel = true,
+                                label = { Text(destination.navLabel, maxLines = 1) }, alwaysShowLabel = true,
                             )
                         }
                     }
@@ -167,7 +167,7 @@ fun StoreApp(model: StoreViewModel) {
                                     NavigationBarItem(
                                         selected = page == destination, onClick = { navigate(destination) },
                                         icon = { NavIcon(destination.icon, badge(destination)) },
-                                        label = { Text(destination.label, maxLines = 1, style = MaterialTheme.typography.labelMedium) },
+                                        label = { Text(destination.navLabel, maxLines = 1, style = MaterialTheme.typography.labelMedium) },
                                         alwaysShowLabel = true,
                                     )
                                 }

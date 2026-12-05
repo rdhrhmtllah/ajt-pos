@@ -276,7 +276,7 @@ private fun CatalogRow(item: StockItem, count: Long, onAdd: () -> Unit, onChange
                 Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2,
                     color = if (soldOut) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                 Text("${moneyLabel(item.price)} / ${item.unitOfSale.label} · Stok ${quantityLabel(item.available)}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                 if (item.isLow) StockBadge(item.available, item.minimum)
             }
             QuantityStepper(item, count, onChange, onQuantity, compact = item.unitOfSale == UnitOfSale.PCS && count == 0L)
@@ -437,7 +437,8 @@ private fun CartPanel(
         }
         LazyColumn(Modifier.weight(1f, fill = false)) {
             if (cart.isEmpty()) item {
-                EmptyState(Icons.Default.ShoppingCart, "Keranjang kosong", "Ketuk barang di katalog untuk menambahkannya.")
+                Text("Keranjang kosong. Ketuk barang di katalog untuk menambahkannya.", Modifier.padding(vertical = Space.md),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(cart, key = { it.item.id }) { line ->
                 val item = current[line.item.id] ?: line.item
