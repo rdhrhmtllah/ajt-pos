@@ -208,10 +208,10 @@ private fun ImportReview(
     val reason = when {
         importable == 0 -> "Tidak ada baris yang bisa diimpor. Perbaiki berkas lalu pilih lagi."
         count == 0 -> "Semua barang sudah ada dan Anda memilih Lewati. Pilih Perbarui atau ganti berkas."
-        !validExistingPin(pin) -> "Masukkan PIN pemilik agar tombol Impor aktif."
+        !validExistingPin(pin) -> "Masukkan PIN pemilik di kartu Konfirmasi agar tombol Impor aktif."
         else -> null
     }
-    val action = ActionState(count, pin, { pin = it }, reason, errors.size, importable > 0) {
+    val action = ActionState(count, reason, errors.size) {
         model.runImport(mode, requestId, pin)
     }
     val counts = listOf(plan.create.size, plan.update.size, errors.size)
@@ -227,6 +227,7 @@ private fun ImportReview(
                     Column(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                             Summary(model, preview, mode, setMode, tab, counts, replace) { tab = it }
+                            if (importable > 0) PinCard(pin, { pin = it }, model.busy)
                         }
                         ImportActionBar(model, action, cancel)
                     }
@@ -234,7 +235,7 @@ private fun ImportReview(
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                PhoneList(Modifier.weight(1f), model, preview, errors, mode, setMode, tab, counts, replace) { tab = it }
+                PhoneList(Modifier.weight(1f), model, preview, errors, mode, setMode, tab, counts, replace, { tab = it }) { PinCard(pin, { pin = it }, model.busy) }
                 ImportActionBar(model, action, cancel)
             }
         }
@@ -248,6 +249,7 @@ private fun Modifier.width360(): Modifier = this.widthIn(min = 360.dp, max = 400
 private fun PhoneList(
     modifier: Modifier, model: StoreViewModel, preview: StoreViewModel.ImportPreview, errors: List<ImportError>,
     mode: ExistingMode, setMode: (ExistingMode) -> Unit, tab: ImportTab, counts: List<Int>, replace: () -> Unit, select: (ImportTab) -> Unit,
+    pin: @Composable () -> Unit,
 ) {
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -255,6 +257,7 @@ private fun PhoneList(
         item("stats") { Box(Modifier.padding(top = Space.xs)) { StatRow(counts, tab, select) } }
         if (preview.plan.update.isNotEmpty()) item("mode") { Box(Modifier.padding(top = Space.xs)) { ExistingChoice(preview.plan.update.size, mode, setMode) } }
         item("note") { StockNote() }
+        item("pin") { pin() }
         stickyHeader("tabs") {
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = Space.sm)) { ImportTabs(tab, counts, select) }
         }
@@ -335,11 +338,12 @@ private fun ImportTabs(selected: ImportTab, counts: List<Int>, select: (ImportTa
                     modifier = Modifier.weight(1f).heightIn(min = Space.tap).selectable(on, onClick = { select(tab) }, role = Role.Tab),
                     color = if (on) MaterialTheme.colorScheme.surface else Color.Transparent,
                     shape = MaterialTheme.shapes.small, tonalElevation = if (on) 2.dp else 0.dp,
+                    border = if (on) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                 ) {
                     Box(Modifier.padding(horizontal = Space.xs), contentAlignment = Alignment.Center) {
                         Text("${tab.label} ${counts[i]}", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                            color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -514,10 +518,20 @@ private fun ErrorRowCard(error: ImportError) {
 
 // ───────────────────────────── Bilah aksi ─────────────────────────────
 
-private class ActionState(
-    val count: Int, val pin: String, val setPin: (String) -> Unit, val reason: String?, val errorRows: Int,
-    val canConfirm: Boolean, val submit: () -> Unit,
-)
+private class ActionState(val count: Int, val reason: String?, val errorRows: Int, val submit: () -> Unit)
+
+@Composable
+private fun PinCard(pin: String, setPin: (String) -> Unit, busy: Boolean) {
+    OutlinedPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Column {
+                Text("Konfirmasi", style = MaterialTheme.typography.titleSmall)
+                Text("PIN pemilik diperlukan untuk menyimpan impor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            PinField(pin, "PIN pemilik", enabled = !busy, modifier = Modifier.fillMaxWidth(), change = setPin)
+        }
+    }
+}
 
 @Composable
 private fun ImportActionBar(model: StoreViewModel, a: ActionState, cancel: () -> Unit) {
@@ -531,7 +545,6 @@ private fun ImportActionBar(model: StoreViewModel, a: ActionState, cancel: () ->
                 Text(if (total > 0) "Menyimpan ${model.importProgress} dari $total barang baru…" else "Menyimpan perubahan…",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                if (a.canConfirm) PinField(a.pin, "PIN pemilik", modifier = Modifier.fillMaxWidth(), change = a.setPin)
                 if (a.reason != null) Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Default.Warning, null, Modifier.size(18.dp).padding(top = 1.dp), tint = Ajt.colors.warning.color)
                     Text(a.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
