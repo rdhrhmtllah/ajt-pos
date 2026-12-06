@@ -341,7 +341,7 @@ private fun ImportTabs(selected: ImportTab, counts: List<Int>, select: (ImportTa
                     border = if (on) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                 ) {
                     Box(Modifier.padding(horizontal = Space.xs), contentAlignment = Alignment.Center) {
-                        Text("${tab.label} ${counts[i]}", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text("${tab.label} ${counts[i]}", style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
