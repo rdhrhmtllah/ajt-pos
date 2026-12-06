@@ -42,8 +42,9 @@ import java.time.Instant
 private enum class StockFilter(val label: String) { ALL("Semua"), LOW("Perlu perhatian"), OUT("Habis") }
 
 private val DraftSaver = listSaver<ProductDraft, String>(
-    save = { listOf(it.name, it.category, it.unit.name, it.price, it.cost, it.minimum, it.barcode, it.purchaseUnit, it.purchaseFactor) },
-    restore = { ProductDraft(it[0], it[1], UnitOfSale.valueOf(it[2]), it[3], it[4], it[5], it[6], it[7], it[8]) },
+    save = { listOf(it.name, it.category, it.unit.name, it.price, it.cost, it.minimum, it.barcode, it.purchaseUnit, it.purchaseFactor,
+        if (it.unit.decimal) "1" else "0") },
+    restore = { ProductDraft(it[0], it[1], UnitOfSale.of(it[2], it[9] == "1"), it[3], it[4], it[5], it[6], it[7], it[8]) },
 )
 
 private fun movementLabel(kind: String) = when (kind) {
@@ -244,7 +245,6 @@ private fun ProductDialog(model: StoreViewModel, item: StockItem?, all: List<Sto
         ))
     }
     var pin by androidx.compose.runtime.remember { mutableStateOf("") }
-    val categories = androidx.compose.runtime.remember(all) { all.map { it.category }.distinct().sorted().take(8) }
     val price = draft.price.toLongOrNull()
     val cost = draft.cost.toLongOrNull()
     FormDialog(model, if (item == null) "Barang baru" else "Ubah barang", "Simpan", close,
@@ -252,17 +252,8 @@ private fun ProductDialog(model: StoreViewModel, item: StockItem?, all: List<Sto
         enabled = draft.name.isNotBlank() && draft.category.isNotBlank() && validExistingPin(pin), kind = FormKind.Screen) {
         SectionHeader("Identitas")
         Field("Nama barang", draft.name) { draft = draft.copy(name = it) }
-        Field("Kategori", draft.category) { draft = draft.copy(category = it) }
-        if (categories.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            items(categories) { c -> FilterChip(selected = draft.category == c, onClick = { draft = draft.copy(category = c) }, label = { Text(c) }) }
-        }
-        Text("Satuan jual", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            UnitOfSale.entries.forEach { unit ->
-                FilterChip(selected = draft.unit == unit, onClick = { draft = draft.copy(unit = unit) }, enabled = item == null,
-                    label = { Text(unit.label) })
-            }
-        }
+        CategoryPicker(model, draft.category) { draft = draft.copy(category = it) }
+        UnitPicker(model, draft.unit, enabled = item == null) { draft = draft.copy(unit = it) }
         if (item != null) Text("Satuan tidak bisa diubah setelah barang dibuat karena stok lama memakai satuan ini.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SectionHeader("Harga")
@@ -276,7 +267,7 @@ private fun ProductDialog(model: StoreViewModel, item: StockItem?, all: List<Sto
         SectionHeader("Stok dan pembelian")
         Field("Stok minimum", draft.minimum, quantityKeyboard(draft.unit)) { draft = draft.copy(minimum = it) }
         Field("Barcode (opsional)", draft.barcode) { draft = draft.copy(barcode = it) }
-        Field("Satuan beli (opsional, mis. gulungan)", draft.purchaseUnit) { draft = draft.copy(purchaseUnit = it) }
+        PurchaseUnitField(model, draft.purchaseUnit, draft.unit) { draft = draft.copy(purchaseUnit = it) }
         if (draft.purchaseUnit.isNotBlank() || draft.purchaseFactor.isNotBlank()) {
             Field("Jumlah ${draft.unit.label} per satuan beli", draft.purchaseFactor, quantityKeyboard(draft.unit)) {
                 draft = draft.copy(purchaseFactor = it)

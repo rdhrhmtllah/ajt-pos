@@ -42,6 +42,31 @@ enum class StockAdjustment(val label: String) {
 class StoreRepository(private val database: StoreDatabase, private val boot: Int = 0) {
     private val dao = database.dao()
     val inventory = dao.inventory()
+    val categories = dao.categories()
+    val units = dao.unitDefs()
+
+    /** Menambah kategori ke master. Bila sudah ada (tanpa membedakan huruf besar kecil), nama yang tersimpan dikembalikan. */
+    suspend fun addCategory(raw: String, operator: Staff): String {
+        val name = normalizeCategory(raw)
+        return database.withTransaction {
+            dao.category(name) ?: run {
+                dao.addCategory(name)
+                audit(operator, "kategori:" + name.lowercase(), "Menambah kategori $name", System.currentTimeMillis())
+                name
+            }
+        }
+    }
+
+    /** Menambah satuan ke master dengan aturan jumlah bulat atau boleh desimal. */
+    suspend fun addUnit(raw: String, decimal: Boolean, operator: Staff): UnitOfSale {
+        val label = normalizeUnitLabel(raw)
+        return database.withTransaction {
+            dao.unitDef(label)?.let { return@withTransaction UnitOfSale.custom(it.code, it.allowsDecimal) }
+            dao.insertUnit(UnitDef(label, decimal))
+            audit(operator, "satuan:" + label.lowercase(), "Menambah satuan $label (${if (decimal) "boleh desimal" else "harus bulat"})", System.currentTimeMillis())
+            UnitOfSale.custom(label, decimal)
+        }
+    }
     val sales = dao.sales()
     val audit = dao.audit()
     val operatorCount = dao.operatorCount()
@@ -205,12 +230,16 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
     suspend fun saveProduct(productId: String?, draft: ProductDraft, pin: String, operator: Staff) {
         require(draft.name.isNotBlank() && draft.category.isNotBlank()) { "Isi nama dan kategori barang." }
         authenticate(pin)
-        val factor = draft.purchaseFactor.takeIf { it.isNotBlank() }?.let { quantity(it, draft.unit) }
+        // Aturan bulat/desimal selalu diambil dari master, bukan dari nilai yang dikirim layar.
+        val unit = UnitOfSale.builtIns.firstOrNull { it.name == draft.unit.name }
+            ?: dao.unitDef(draft.unit.name)?.let { UnitOfSale.custom(it.code, it.allowsDecimal) }
+            ?: throw IllegalArgumentException("Satuan ${draft.unit.label} belum terdaftar. Tambahkan satuan dahulu.")
+        val factor = draft.purchaseFactor.takeIf { it.isNotBlank() }?.let { quantity(it, unit) }
         val purchaseUnit = draft.purchaseUnit.trim().ifEmpty { null }
         require((purchaseUnit == null) == (factor == null)) { "Isi satuan beli dan konversinya bersamaan." }
-        val minimum = quantity(draft.minimum, draft.unit, allowZero = true)
+        val minimum = quantity(draft.minimum, unit, allowZero = true)
         val product = Product(
-            productId ?: newId(), draft.name.trim(), draft.category.trim(), draft.unit.name,
+            productId ?: newId(), draft.name.trim(), normalizeCategory(draft.category), unit.name,
             rupiah(draft.price), rupiah(draft.cost), minimum,
             draft.barcode.trim().ifEmpty { null }, purchaseUnit, factor,
         )
@@ -219,6 +248,7 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
                 "Barcode sudah dipakai barang lain."
             }
             require(dao.matchingName(product.name, product.id) == 0) { "Nama barang sudah dipakai barang lain." }
+            dao.addCategory(product.category)
             val time = System.currentTimeMillis()
             if (productId == null) {
                 dao.insertProduct(product)
@@ -266,6 +296,8 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
             val products = plan.create.map { row ->
                 Product(newId(), row.name, row.category, row.unit.name, row.price, row.cost, row.minimum, row.barcode, null, null) to row
             }
+            (plan.create.map { it.category } + if (mode == ExistingMode.UPDATE) plan.update.map { it.second.category } else emptyList())
+                .distinctBy { it.lowercase() }.forEach { dao.addCategory(it) }
             var done = 0
             for (chunk in products.chunked(500)) {
                 dao.insertProducts(chunk.map { it.first })
@@ -414,7 +446,7 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
             val lines = cart.map { (item, amount) ->
                 val current = requireNotNull(dao.item(item.id)) { "Barang tidak ditemukan." }
                 require(amount in 1..current.available) { "Stok ${current.name} tidak cukup." }
-                require(current.unitOfSale != UnitOfSale.PCS || amount % 100 == 0L) { "Jumlah pcs harus bulat." }
+                require(current.unitOfSale.decimal || amount % 100 == 0L) { "Jumlah ${current.unitOfSale.label} harus bulat." }
                 require(current.price == item.price) { "Harga ${current.name} sudah berubah. Tambahkan ulang barang." }
                 SaleLine(newId(), id, current.id, current.name, amount, current.unit, current.price,
                     current.averageCost, lineTotal(amount, current.price))

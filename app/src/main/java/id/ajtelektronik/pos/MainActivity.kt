@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
 }
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
-    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2, migration2To3, migration3To4, migration4To5).build()
+    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6).build()
     private val store = StoreRepository(database, android.provider.Settings.Global.getInt(application.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
     val staffNames = store.staffNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })
@@ -151,6 +151,22 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private var lastInteraction = 0L
     private var idleWatch: Job? = null
     val products = store.inventory.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val categories = store.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** pcs dan m selalu ada, diikuti satuan dari master. */
+    val units = store.units.map { defs -> UnitOfSale.builtIns + defs.map { UnitOfSale.custom(it.code, it.allowsDecimal) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UnitOfSale.builtIns)
+    fun addCategory(name: String, done: (String) -> Unit) = runAction {
+        require(operatorName != null) { "Masuk terlebih dahulu." }
+        val saved = store.addCategory(name, staff())
+        notice = "Kategori $saved tersimpan"
+        done(saved)
+    }
+    fun addUnit(name: String, decimal: Boolean, done: (UnitOfSale) -> Unit) = runAction {
+        require(operatorName != null) { "Masuk terlebih dahulu." }
+        val saved = store.addUnit(name, decimal, staff())
+        notice = "Satuan ${saved.label} tersimpan"
+        done(saved)
+    }
     fun salesPage(limit: Int) = store.salesPage(limit)
     fun auditPage(limit: Int) = store.auditPage(limit)
     suspend fun countSales(from: Long, to: Long) = store.countSales(from, to)
@@ -329,7 +345,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 out.toByteArray()
             }
-            val parsed = parseProductCsv(bytes)
+            val units = database.dao().allUnits().map { UnitOfSale.custom(it.code, it.allowsDecimal) }
+            val parsed = parseProductCsv(bytes, units)
             ImportPreview(displayName(uri), parsed, planImport(parsed.rows, database.dao().allProducts()))
         }
         importProgress = 0
@@ -382,7 +399,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             saveCart()
             return
         }
-        if (amount !in 1..item.available || (item.unitOfSale == UnitOfSale.PCS && amount % 100 != 0L)) return
+        if (amount !in 1..item.available || (!item.unitOfSale.decimal && amount % 100 != 0L)) return
         if (runCatching { lineTotal(amount, item.price) }.isFailure) {
             error = "Total baris terlalu besar. Periksa jumlah dan harga."
             return

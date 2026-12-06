@@ -1,5 +1,6 @@
 package id.ajtelektronik.pos
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -49,11 +50,20 @@ data class StockItem(
     val purchaseFactor: Long?,
     val stock: Long,
     val reserved: Long = 0,
+    val unitDecimal: Boolean = false,
 ) {
     val available: Long get() = stock - reserved
-    val unitOfSale: UnitOfSale get() = UnitOfSale.valueOf(unit)
+    val unitOfSale: UnitOfSale get() = UnitOfSale.of(unit, unitDecimal)
     fun asProduct() = Product(id, name, category, unit, price, averageCost, minimum, barcode, purchaseUnit, purchaseFactor)
 }
+
+/** Master kategori barang. Dipilih atau ditambah langsung dari form barang; tetap ada walau tidak dipakai barang. */
+@Entity
+data class Category(@PrimaryKey @ColumnInfo(collate = ColumnInfo.NOCASE) val name: String)
+
+/** Master satuan tambahan selain pcs dan m. [allowsDecimal] menentukan apakah jumlah boleh pecahan (2 desimal). */
+@Entity
+data class UnitDef(@PrimaryKey @ColumnInfo(collate = ColumnInfo.NOCASE) val code: String, val allowsDecimal: Boolean)
 
 @Entity(
     foreignKeys = [ForeignKey(entity = Product::class, parentColumns = ["id"], childColumns = ["productId"])],
@@ -155,7 +165,9 @@ interface StoreDao {
     @Query("""
         SELECT p.*, COALESCE(SUM(m.quantityDelta), 0) AS stock,
             COALESCE((SELECT SUM(COALESCE(r.consumed, r.quantity)) FROM RepairPart r
-                JOIN Ticket t ON t.id=r.ticketId WHERE r.productId=p.id AND t.stage != 'COLLECTED'), 0) AS reserved
+                JOIN Ticket t ON t.id=r.ticketId WHERE r.productId=p.id AND t.stage != 'COLLECTED'), 0) AS reserved,
+            CASE p.unit WHEN 'PCS' THEN 0 WHEN 'METER' THEN 1
+                ELSE COALESCE((SELECT u.allowsDecimal FROM UnitDef u WHERE u.code = p.unit), 0) END AS unitDecimal
         FROM Product p LEFT JOIN StockMovement m ON m.productId = p.id
         GROUP BY p.id ORDER BY p.name COLLATE NOCASE, p.id
     """)
@@ -164,11 +176,27 @@ interface StoreDao {
     @Query("""
         SELECT p.*, COALESCE(SUM(m.quantityDelta), 0) AS stock,
             COALESCE((SELECT SUM(COALESCE(r.consumed, r.quantity)) FROM RepairPart r
-                JOIN Ticket t ON t.id=r.ticketId WHERE r.productId=p.id AND t.stage != 'COLLECTED'), 0) AS reserved
+                JOIN Ticket t ON t.id=r.ticketId WHERE r.productId=p.id AND t.stage != 'COLLECTED'), 0) AS reserved,
+            CASE p.unit WHEN 'PCS' THEN 0 WHEN 'METER' THEN 1
+                ELSE COALESCE((SELECT u.allowsDecimal FROM UnitDef u WHERE u.code = p.unit), 0) END AS unitDecimal
         FROM Product p LEFT JOIN StockMovement m ON m.productId = p.id
         WHERE p.id = :id GROUP BY p.id
     """)
     suspend fun item(id: String): StockItem?
+
+    @Query("SELECT name FROM Category ORDER BY name COLLATE NOCASE")
+    fun categories(): Flow<List<String>>
+    @Query("SELECT name FROM Category WHERE name = :name")
+    suspend fun category(name: String): String?
+    @Query("INSERT OR IGNORE INTO Category(name) VALUES (:name)")
+    suspend fun addCategory(name: String)
+    @Query("SELECT * FROM UnitDef ORDER BY code COLLATE NOCASE")
+    fun unitDefs(): Flow<List<UnitDef>>
+    @Query("SELECT * FROM UnitDef")
+    suspend fun allUnits(): List<UnitDef>
+    @Query("SELECT * FROM UnitDef WHERE code = :code")
+    suspend fun unitDef(code: String): UnitDef?
+    @Insert suspend fun insertUnit(unit: UnitDef)
 
     @Query("SELECT COUNT(*) FROM Product WHERE name = :name COLLATE NOCASE AND id != :productId")
     suspend fun matchingName(name: String, productId: String): Int
@@ -229,8 +257,9 @@ interface StoreDao {
 
 @Database(
     entities = [Operator::class, Product::class, StockMovement::class, StockReceipt::class,
-        Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class],
-    version = 5,
+        Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class,
+        Category::class, UnitDef::class],
+    version = 6,
 )
 abstract class StoreDatabase : RoomDatabase() {
     abstract fun repairs(): RepairDao

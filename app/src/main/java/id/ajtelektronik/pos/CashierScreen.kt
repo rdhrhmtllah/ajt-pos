@@ -108,7 +108,7 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
 
     fun add(item: StockItem) {
         val count = selected[item.id]?.quantity ?: 0L
-        if (item.unitOfSale == UnitOfSale.METER) { quantityFor = item.id; return }
+        if (item.unitOfSale.decimal) { quantityFor = item.id; return }
         if (count >= item.available) {
             scope.launch { snack?.show("Stok ${item.name} hanya ${quantityLabel(item.available)} ${item.unitOfSale.label}", Tone.Warning) }
             return
@@ -277,7 +277,7 @@ private fun CatalogRow(item: StockItem, count: Long, onAdd: () -> Unit, onChange
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 if (item.isLow) StockBadge(item.available, item.minimum)
             }
-            QuantityStepper(item, count, onChange, onQuantity, compact = item.unitOfSale == UnitOfSale.PCS && count == 0L)
+            QuantityStepper(item, count, onChange, onQuantity, compact = !item.unitOfSale.decimal && count == 0L)
         }
     }
 }
@@ -302,7 +302,7 @@ private fun QuantityStepper(item: StockItem, count: Long, onChange: (Long) -> Un
                     modifier = Modifier.size(Space.tap).semantics { contentDescription = "Kurangi ${item.name}" }) {
                     Text("−", style = MaterialTheme.typography.titleLarge)
                 }
-                if (item.unitOfSale == UnitOfSale.METER) {
+                if (item.unitOfSale.decimal) {
                     androidx.compose.material3.TextButton(onClick = onQuantity, modifier = Modifier.heightIn(min = Space.tap).width(60.dp)
                         .semantics { contentDescription = "Ubah jumlah ${item.name} (meter)" },
                         contentPadding = PaddingValues(horizontal = Space.xs)) {
@@ -331,7 +331,7 @@ private fun QuantitySheet(item: StockItem, current: Long, close: () -> Unit, set
     val amount = runCatching { quantity(text, item.unitOfSale, allowZero = true) }.getOrNull()
     val within = amount != null && amount <= item.available
     val total = if (amount != null && amount > 0) runCatching { lineTotal(amount, item.price) }.getOrNull() else null
-    val quick = if (item.unitOfSale == UnitOfSale.METER) listOf("1", "2", "2,5", "5", "10", "25", "50") else listOf("1", "2", "5", "10")
+    val quick = if (item.unitOfSale.decimal) listOf("1", "2", "2,5", "5", "10", "25", "50") else listOf("1", "2", "5", "10")
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(start = Space.lg, end = Space.lg, bottom = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
@@ -358,8 +358,8 @@ private fun QuantitySheet(item: StockItem, current: Long, close: () -> Unit, set
                     FilterChip(selected = text == chip, onClick = { text = chip }, label = { Text(chip) })
                 }
             }
-            Numpad(if (item.unitOfSale == UnitOfSale.METER) "," else "") { key ->
-                text = appendQuantity(text, key, item.unitOfSale == UnitOfSale.METER)
+            Numpad(if (item.unitOfSale.decimal) "," else "") { key ->
+                text = appendQuantity(text, key, item.unitOfSale.decimal)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 if (current > 0) OutlinedButton(onClick = { set(0) }, modifier = Modifier.heightIn(min = Space.primaryTap)) { Text("Hapus") }

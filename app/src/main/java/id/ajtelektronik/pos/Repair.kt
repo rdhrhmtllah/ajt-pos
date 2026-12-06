@@ -93,3 +93,17 @@ val migration4To5 = object : Migration(4, 5) {
         db.execSQL("ALTER TABLE Operator ADD COLUMN recoveryHash TEXT")
     }
 }
+
+val migration5To6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `Category` (`name` TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY(`name`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `UnitDef` (`code` TEXT NOT NULL COLLATE NOCASE, `allowsDecimal` INTEGER NOT NULL, PRIMARY KEY(`code`))")
+        backfillMasters(db)
+    }
+}
+
+/** Kategori dan satuan yang sudah dipakai barang selalu tercatat di master (migrasi, pulihkan cadangan lama). */
+fun backfillMasters(db: SupportSQLiteDatabase) {
+    db.execSQL("INSERT OR IGNORE INTO Category(name) SELECT DISTINCT TRIM(category) FROM Product WHERE TRIM(category) != ''")
+    db.execSQL("INSERT OR IGNORE INTO UnitDef(code, allowsDecimal) SELECT DISTINCT unit, 0 FROM Product WHERE unit NOT IN ('PCS', 'METER')")
+}

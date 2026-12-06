@@ -9,15 +9,44 @@ const val CASH_METHOD = "Tunai"
 const val MAX_RUPIAH = 1_000_000_000L
 const val MAX_UNITS = 10_000_000L
 
-enum class UnitOfSale(val label: String) {
-    PCS("pcs"), METER("m")
+/**
+ * Satuan jual. [name] adalah kode yang disimpan di Product.unit: "PCS" dan "METER" untuk satuan bawaan,
+ * atau nama satuan itu sendiri untuk satuan dari master (mis. "roll"). [decimal] menentukan apakah jumlah boleh pecahan.
+ */
+data class UnitOfSale(val name: String, val label: String, val decimal: Boolean) {
+    companion object {
+        val PCS = UnitOfSale("PCS", "pcs", false)
+        val METER = UnitOfSale("METER", "m", true)
+        val builtIns: List<UnitOfSale> = listOf(PCS, METER)
+        /** Satuan dari kode yang tersimpan; satuan master memakai [decimal] dari tabel UnitDef. */
+        fun of(code: String, decimal: Boolean = false): UnitOfSale = builtIns.firstOrNull { it.name == code } ?: UnitOfSale(code, code, decimal)
+        fun valueOf(code: String): UnitOfSale = of(code)
+        fun custom(label: String, decimal: Boolean) = UnitOfSale(label, label, decimal)
+    }
+}
+
+/** Nama satuan baru: huruf, angka, spasi, titik, atau garis miring; 1–20 karakter. */
+fun normalizeUnitLabel(raw: String): String {
+    val label = raw.trim().replace(Regex("\\s+"), " ")
+    require(label.length in 1..20) { "Nama satuan 1–20 karakter." }
+    require(Regex("[\\p{L}\\p{N} ./²³]+").matches(label)) { "Nama satuan hanya boleh huruf, angka, spasi, titik, atau garis miring." }
+    require(UnitOfSale.builtIns.none { it.label.equals(label, true) || it.name.equals(label, true) } &&
+        !label.equals("meter", true) && !label.equals("pc", true)) { "Satuan $label sudah ada." }
+    return label
+}
+
+/** Nama kategori: spasi dirapikan, 1–60 karakter. */
+fun normalizeCategory(raw: String): String {
+    val name = raw.trim().replace(Regex("\\s+"), " ")
+    require(name.length in 1..60) { "Nama kategori 1–60 karakter." }
+    return name
 }
 
 fun quantity(text: String, unit: UnitOfSale, allowZero: Boolean = false): Long {
     val value = text.trim().replace(',', '.')
-    val pattern = if (unit == UnitOfSale.PCS) "\\d+" else "\\d+(\\.\\d{1,2})?"
+    val pattern = if (!unit.decimal) "\\d+" else "\\d+(\\.\\d{1,2})?"
     require(value.length <= 20 && value.matches(Regex(pattern))) {
-        if (unit == UnitOfSale.PCS) "Jumlah pcs harus bilangan bulat."
+        if (!unit.decimal) "Jumlah pcs harus bilangan bulat."
         else "Jumlah meter boleh memakai sampai 2 angka desimal."
     }
     val scaled = value.toBigDecimal().movePointRight(2)

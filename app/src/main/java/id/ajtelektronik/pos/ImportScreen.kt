@@ -151,7 +151,7 @@ private fun ImportStart(model: StoreViewModel, pick: () -> Unit, template: () ->
                 }
             }
             StepCard(2, "Isi di Excel, simpan sebagai CSV", "") {
-                Text("Kolom: nama, kategori, satuan (pcs atau m), harga jual, modal, stok awal, stok minimum, barcode (boleh kosong).",
+                Text("Kolom: nama, kategori, satuan (pcs, m, atau satuan yang sudah terdaftar), harga jual, modal, stok awal, stok minimum, barcode (boleh kosong).",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Di Excel pilih Simpan Sebagai, lalu CSV UTF-8.", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)

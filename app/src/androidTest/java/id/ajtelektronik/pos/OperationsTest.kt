@@ -369,9 +369,42 @@ class OperationsTest {
                 for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
                 old.version = 1
             }
-            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2, migration2To3, migration3To4, migration4To5).build()
-            try { assertEquals(250L, migrated.dao().item("p")!!.available) } finally { migrated.close() }
+            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6).build()
+            try {
+                assertEquals(250L, migrated.dao().item("p")!!.available)
+                assertEquals(listOf("uji"), migrated.dao().categories().first())
+                assertEquals(UnitOfSale.METER, migrated.dao().item("p")!!.unitOfSale)
+            } finally { migrated.close() }
         } finally { context.deleteDatabase(file) }
     }
-}
 
+    @Test fun categoryAndUnitMastersPersistAndTravelWithBackup() = runBlocking {
+        assertEquals(listOf("Uji"), store.categories.first())
+        assertEquals("Uji", store.addCategory("  uji ", staff))
+        assertEquals("Kabel LAN", store.addCategory("Kabel  LAN", staff))
+        assertEquals(listOf("Kabel LAN", "Uji"), store.categories.first())
+        val roll = store.addUnit("roll", decimal = false, staff)
+        val kg = store.addUnit("kg", decimal = true, staff)
+        assertEquals(roll, store.addUnit("ROLL", decimal = true, staff))
+        rejected { store.addUnit("pcs", decimal = false, staff) }
+        rejected { store.saveProduct(null, ProductDraft("Tanpa satuan", "Uji", UnitOfSale.custom("liter", true), "1", "1"), pin, staff) }
+        store.saveProduct(null, ProductDraft("Paku", "Perkakas", kg, "25000", "20000", "1,5"), pin, staff)
+        store.saveProduct(null, ProductDraft("Kabel gulung", "Kabel LAN", roll, "150000", "120000"), pin, staff)
+        val paku = store.inventory.first().single { it.name == "Paku" }
+        assertEquals(kg, paku.unitOfSale)
+        assertEquals(150L, paku.minimum)
+        assertTrue("Perkakas" in store.categories.first())
+        store.receiveStock(paku.id, "2,25", false, "50000", "", staff, "kg")
+        assertEquals(225L, db.dao().item(paku.id)!!.stock)
+        rejected { store.receiveStock(store.inventory.first().single { it.name == "Kabel gulung" }.id, "1,5", false, "1000", "", staff, "roll") }
+        val bytes = ByteArrayOutputStream()
+        OperationalBackup(db).export(bytes, "Sandi contoh panjang")
+        val copy = Room.inMemoryDatabaseBuilder(context, StoreDatabase::class.java).build()
+        try {
+            OperationalBackup(copy).restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", pin)
+            assertEquals(listOf("Kabel LAN", "Perkakas", "Uji"), copy.dao().categories().first())
+            assertEquals(setOf("roll" to false, "kg" to true), copy.dao().allUnits().map { it.code to it.allowsDecimal }.toSet())
+            assertEquals(kg, copy.dao().item(paku.id)!!.unitOfSale)
+        } finally { copy.close() }
+    }
+}

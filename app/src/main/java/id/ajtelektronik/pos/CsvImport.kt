@@ -115,7 +115,7 @@ fun parseQuantityCell(raw: String, unit: UnitOfSale): Long? {
         Regex("\\d+(\\.\\d{1,2})?").matches(t) -> t
         else -> return null
     }
-    val normalized = if (unit == UnitOfSale.PCS) {
+    val normalized = if (!unit.decimal) {
         val frac = plain.substringAfter('.', "")
         if (frac.isNotEmpty() && frac.any { it != '0' }) return null
         plain.substringBefore('.')
@@ -142,8 +142,11 @@ private val requiredColumns = listOf("name", "category", "unit", "price", "cost"
 
 private fun normalizeHeader(cell: String) = cell.trim().lowercase().replace('_', ' ').replace(Regex("\\s+"), " ")
 
-/** Membaca CSV barang. Galat per baris dikumpulkan; galat berkas (judul, ukuran, encoding) dilempar. */
-fun parseProductCsv(bytes: ByteArray): ParsedImport {
+/**
+ * Membaca CSV barang. Galat per baris dikumpulkan; galat berkas (judul, ukuran, encoding) dilempar.
+ * [units] berisi satuan master selain pcs dan m yang boleh dipakai di kolom satuan.
+ */
+fun parseProductCsv(bytes: ByteArray, units: List<UnitOfSale> = emptyList()): ParsedImport {
     val records = CsvParser.parse(CsvParser.decode(bytes))
     require(records.isNotEmpty()) { "Berkas kosong." }
     val header = records.first().cells.map { headerAliases[normalizeHeader(it)] }
@@ -167,21 +170,27 @@ fun parseProductCsv(bytes: ByteArray): ParsedImport {
         if (name.isEmpty()) { fail("Nama kosong.", "Nama kosong", "nama"); continue }
         if (name.length > 120) { fail("Nama lebih dari 120 karakter.", "Nama lebih dari 120 karakter", "nama", name.take(40) + "…"); continue }
         if (category.isEmpty()) { fail("Kategori kosong.", "Kategori kosong", "kategori"); continue }
-        val unit = when (cell("unit").lowercase()) {
+        val unitCell = cell("unit").replace(Regex("\\s+"), " ")
+        val unit = when (unitCell.lowercase()) {
             "pcs", "pc" -> UnitOfSale.PCS
             "m", "meter" -> UnitOfSale.METER
-            else -> { fail("Satuan \"${cell("unit")}\" salah. Isi pcs atau m.", "Satuan harus pcs atau m", "satuan", cell("unit")); continue }
+            else -> units.firstOrNull { it.label.equals(unitCell, ignoreCase = true) } ?: run {
+                fail(if (unitCell.isEmpty()) "Satuan kosong. Isi pcs, m, atau satuan yang sudah terdaftar."
+                    else "Satuan \"$unitCell\" belum terdaftar. Isi pcs, m, atau tambahkan satuan lewat form barang.",
+                    if (unitCell.isEmpty()) "Satuan kosong" else "Satuan belum terdaftar", "satuan", unitCell)
+                null
+            } ?: continue
         }
         val price = parseRupiahCell(cell("price")) ?: run { fail("Harga jual \"${cell("price")}\" bukan rupiah bulat yang valid (maksimal Rp1.000.000.000).", "Harga jual bukan rupiah bulat (maks Rp1.000.000.000)", "harga jual", cell("price")); null } ?: continue
         val cost = parseRupiahCell(cell("cost")) ?: run { fail("Modal \"${cell("cost")}\" bukan rupiah bulat yang valid (maksimal Rp1.000.000.000).", "Modal bukan rupiah bulat (maks Rp1.000.000.000)", "modal", cell("cost")); null } ?: continue
         val stock = parseQuantityCell(cell("stock"), unit) ?: run {
-            fail(if (unit == UnitOfSale.PCS) "Stok awal \"${cell("stock")}\" harus bilangan bulat." else "Stok awal \"${cell("stock")}\" tidak valid. Meter boleh sampai 2 desimal.",
-                if (unit == UnitOfSale.PCS) "Stok awal harus bilangan bulat" else "Stok awal tidak valid (maks 2 desimal)", "stok awal", cell("stock"))
+            fail(if (!unit.decimal) "Stok awal \"${cell("stock")}\" harus bilangan bulat." else "Stok awal \"${cell("stock")}\" tidak valid. Satuan ${unit.label} boleh sampai 2 desimal.",
+                if (!unit.decimal) "Stok awal harus bilangan bulat" else "Stok awal tidak valid (maks 2 desimal)", "stok awal", cell("stock"))
             null
         } ?: continue
         val minimum = parseQuantityCell(cell("minimum"), unit) ?: run {
-            fail(if (unit == UnitOfSale.PCS) "Stok minimum \"${cell("minimum")}\" harus bilangan bulat." else "Stok minimum \"${cell("minimum")}\" tidak valid.",
-                if (unit == UnitOfSale.PCS) "Stok minimum harus bilangan bulat" else "Stok minimum tidak valid (maks 2 desimal)", "stok minimum", cell("minimum"))
+            fail(if (!unit.decimal) "Stok minimum \"${cell("minimum")}\" harus bilangan bulat." else "Stok minimum \"${cell("minimum")}\" tidak valid.",
+                if (!unit.decimal) "Stok minimum harus bilangan bulat" else "Stok minimum tidak valid (maks 2 desimal)", "stok minimum", cell("minimum"))
             null
         } ?: continue
         if (stock > MAX_UNITS || minimum > MAX_UNITS) { fail("Jumlah melebihi 100.000.", "Jumlah melebihi 100.000", if (stock > MAX_UNITS) "stok awal" else "stok minimum", cell(if (stock > MAX_UNITS) "stock" else "minimum")); continue }
@@ -220,7 +229,7 @@ fun planImport(rows: List<ImportRow>, existing: List<Product>): ImportPlan {
                 errors.add(ImportError(row.line, "Barcode sudah dipakai barang lain (${sameBarcode.name}).", "Barcode dipakai ${sameBarcode.name}", "barcode", row.barcode))
             sameName != null && sameName.unit != row.unit.name ->
                 {
-                val existingUnit = sameName.unit.lowercase().let { if (it == "pcs") "pcs" else "m" }
+                val existingUnit = UnitOfSale.of(sameName.unit).label
                 errors.add(ImportError(row.line, "Satuan berbeda dari barang yang sudah ada ($existingUnit).",
                     "Satuan beda dari barang yang ada ($existingUnit)", "satuan", row.unit.label))
             }

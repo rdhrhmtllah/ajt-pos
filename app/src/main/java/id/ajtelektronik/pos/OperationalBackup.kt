@@ -15,7 +15,9 @@ import javax.crypto.spec.SecretKeySpec
 internal class OperationalBackup(private val db: StoreDatabase, private val store: StoreRepository = StoreRepository(db)) {
     private class BackupPinMismatch : RuntimeException()
     private val tables = listOf("Operator", "Product", "StockReceipt", "Sale", "SaleLine",
-        "StockMovement", "AuditEvent", "Ticket", "RepairPart")
+        "StockMovement", "AuditEvent", "Ticket", "RepairPart", "Category", "UnitDef")
+    /** Tabel master yang baru ada sejak skema 6; cadangan lama tidak memuatnya dan diisi ulang dari data barang. */
+    private val masterTables = setOf("Category", "UnitDef")
     private val magic = "AJTPOS02".toByteArray(Charsets.US_ASCII)
     private val currentMagic = "AJTPOS03".toByteArray(Charsets.US_ASCII)
     private val legacyMaxBytes = 32 * 1024 * 1024
@@ -38,8 +40,8 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         output.write(salt)
         output.write(prefix)
         DataOutputStream(BufferedOutputStream(BackupFrames.encrypt(output, secret, prefix))).use { out ->
-            out.writeInt(5)
-            out.writeUTF("0.6.0")
+            out.writeInt(6)
+            out.writeUTF("0.6.3")
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
                 for (table in tables) sql.query("SELECT * FROM `$table`").use { rows ->
@@ -85,11 +87,13 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         }
         try {
             DataInputStream(BufferedInputStream(plaintext)).use { data ->
+                var schema = 4
                 if (framed) {
-                    require(data.readInt() in 3..5) { "Versi skema cadangan belum didukung." }
+                    schema = data.readInt()
+                    require(schema in 3..6) { "Versi skema cadangan belum didukung." }
                     data.readUTF()
                 }
-                importTables(data, ownerPin)
+                importTables(data, ownerPin, if (schema >= 6) tables else tables.filter { it !in masterTables })
             }
         } catch (denied: BackupPinMismatch) {
             store.recordFailedPin()
@@ -113,10 +117,13 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         return plain.inputStream()
     }
 
-    private suspend fun importTables(data: DataInputStream, ownerPin: String) {
+    private suspend fun importTables(data: DataInputStream, ownerPin: String, incomingTables: List<String>) {
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
-                for (table in tables) {
+                for (table in tables) require(sql.query("SELECT 1 FROM `$table` LIMIT 1").use { !it.moveToFirst() }) {
+                    "Pemulihan hanya tersedia pada basis data kosong."
+                }
+                for (table in incomingTables) {
                     require(sql.query("SELECT 1 FROM `$table` LIMIT 1").use { !it.moveToFirst() }) {
                         "Pemulihan hanya tersedia pada basis data kosong."
                     }
@@ -155,6 +162,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                         }
                     }
                 }
+                backfillMasters(sql)
                 sql.execSQL("UPDATE Ticket SET paymentMethod='Tunai' WHERE stage='COLLECTED' AND paymentMethod IS NULL")
                 sql.execSQL("UPDATE Ticket SET stageChangedAt = COALESCE(pickedAt, createdAt) WHERE stageChangedAt IS NULL")
                 require(data.read() == -1 && sql.query("PRAGMA foreign_key_check").use { !it.moveToFirst() }) {

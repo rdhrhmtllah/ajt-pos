@@ -432,7 +432,7 @@ internal fun Field(
 }
 
 internal fun quantityKeyboard(unit: UnitOfSale) =
-    if (unit == UnitOfSale.PCS) KeyboardType.Number else KeyboardType.Decimal
+    if (!unit.decimal) KeyboardType.Number else KeyboardType.Decimal
 
 internal fun findProducts(products: List<StockItem>, search: String): List<StockItem> {
     val query = search.trim()

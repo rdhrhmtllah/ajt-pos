@@ -158,4 +158,25 @@ class StoreRulesTest {
         assertEquals(CostCheck.OWNER, receiptCostCheck(10, 1000, 49))
         assertEquals(CostCheck.OWNER, receiptCostCheck(1000, 100, 100_000_000))
     }
+
+    @Test
+    fun customUnitsFollowTheirDecimalRule() {
+        val box = UnitOfSale.custom("box", false)
+        val kg = UnitOfSale.custom("kg", true)
+        assertEquals(300L, quantity("3", box))
+        assertThrows(IllegalArgumentException::class.java) { quantity("1,5", box) }
+        assertEquals(125L, quantity("1,25", kg))
+        assertEquals(UnitOfSale.PCS, UnitOfSale.of("PCS"))
+        assertEquals(kg, UnitOfSale.of("kg", decimal = true))
+    }
+
+    @Test
+    fun normalizesMasterNamesAndRejectsBuiltInDuplicates() {
+        assertEquals("Kabel LAN", normalizeCategory("  Kabel   LAN "))
+        assertEquals("roll", normalizeUnitLabel(" roll "))
+        assertThrows(IllegalArgumentException::class.java) { normalizeUnitLabel("PCS") }
+        assertThrows(IllegalArgumentException::class.java) { normalizeUnitLabel("meter") }
+        assertThrows(IllegalArgumentException::class.java) { normalizeUnitLabel("") }
+        assertThrows(IllegalArgumentException::class.java) { normalizeCategory("   ") }
+    }
 }

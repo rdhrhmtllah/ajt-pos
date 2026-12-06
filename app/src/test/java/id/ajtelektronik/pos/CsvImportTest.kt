@@ -135,4 +135,21 @@ class CsvImportTest {
         assertTrue(plan.errors[0].reason.contains("Satuan berbeda"))
         assertTrue(plan.errors[1].reason.contains("Barcode sudah dipakai"))
     }
+
+    @Test fun acceptsRegisteredCustomUnitsAndRejectsUnknownOnes() {
+        val roll = UnitOfSale.custom("roll", false)
+        val kg = UnitOfSale.custom("kg", true)
+        val parsed = parseProductCsv(csv(header,
+            "Kabel Roll;Kabel;Roll;150.000;120.000;3;1;",
+            "Paku;Perkakas;kg;25.000;20.000;2,5;1;",
+            "Lem;Perkakas;liter;10.000;8.000;1;1;",
+            "Isolasi;Aksesori;roll;5.000;4.000;1,5;1;",
+        ), listOf(roll, kg))
+        assertEquals(listOf("Kabel Roll", "Paku"), parsed.rows.map { it.name })
+        assertEquals(roll, parsed.rows[0].unit)
+        assertEquals(250L, parsed.rows[1].stock)
+        assertEquals(listOf(4, 5), parsed.errors.map { it.line })
+        assertEquals("Satuan belum terdaftar", parsed.errors[0].short)
+        assertTrue(parsed.errors[1].reason.contains("bilangan bulat"))
+    }
 }
