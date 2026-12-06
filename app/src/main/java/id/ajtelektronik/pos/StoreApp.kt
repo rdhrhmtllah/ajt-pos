@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -106,6 +110,7 @@ fun StoreApp(model: StoreViewModel) {
     }
 
     val snack = remember { SnackbarHostState() }
+    val overlay = remember { OverlayHost() }
     LaunchedEffect(model.notice) {
         model.notice?.let { text ->
             model.clearNotice()
@@ -124,7 +129,7 @@ fun StoreApp(model: StoreViewModel) {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val rail = maxWidth >= Space.railWidth || maxHeight < 480.dp
-        CompositionLocalProvider(LocalSnack provides snack) {
+        CompositionLocalProvider(LocalSnack provides snack, LocalOverlayHost provides overlay) {
             Row(Modifier.fillMaxSize()) {
                 if (rail && operator != null) {
                     CappedFontScale { NavigationRail(containerColor = MaterialTheme.colorScheme.surface,
@@ -145,7 +150,7 @@ fun StoreApp(model: StoreViewModel) {
                     topBar = {
                         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                             Row(
-                                Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = Space.lg),
+                                Modifier.fillMaxWidth().windowInsetsPadding(safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(horizontal = Space.lg),
                                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically,
@@ -193,7 +198,10 @@ fun StoreApp(model: StoreViewModel) {
                 }
             }
         }
-        if (importing && operator != null) ImportFlow(model) { importing = false }
+        CompositionLocalProvider(LocalOverlayHost provides overlay) {
+            if (importing && operator != null) ImportFlow(model) { importing = false }
+            overlay.content?.invoke()
+        }
     }
     model.receipt?.takeUnless { it.justPaid }?.let { receipt ->
         ReceiptHistorySheet(model, receipt, close = model::closeReceipt)
@@ -297,29 +305,75 @@ internal fun FormDialog(
                 actions()
             }
         }
-        FormKind.Screen -> androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.IconButton(onClick = onDismiss, enabled = !model.busy, modifier = Modifier.size(Space.tap)) {
-                                Icon(androidx.compose.material.icons.Icons.Default.Close, contentDescription = "Tutup")
-                            }
-                            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = Space.xs))
-                        }
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        FormKind.Screen -> {
+            val screen: @Composable () -> Unit = {
+                FullScreenFrame(title, onDismiss, enabled = !model.busy, bottomBar = {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Box(Modifier.widthIn(max = 640.dp)) { actions() } }
+                }) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(horizontal = Space.lg).padding(top = Space.md),
                             verticalArrangement = Arrangement.spacedBy(Space.sm), content = body)
                     }
-                    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp, shadowElevation = 6.dp) {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.md), contentAlignment = Alignment.Center) {
-                            Box(Modifier.widthIn(max = 640.dp)) { actions() }
-                        }
-                    }
                 }
+            }
+            val host = LocalOverlayHost.current
+            if (host == null) androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) { screen() }
+            else {
+                val token = remember { Any() }
+                androidx.compose.runtime.SideEffect { host.show(token, screen) }
+                androidx.compose.runtime.DisposableEffect(token) { onDispose { host.hide(token) } }
+            }
+        }
+    }
+}
+
+/**
+ * Tempat layar penuh digambar di jendela Activity (bukan jendela Dialog), supaya inset edge-to-edge Android 15
+ * (bilah status, navigasi gestur atau 3 tombol, keyboard, cutout) dihitung dari satu sumber yang benar.
+ */
+internal class OverlayHost {
+    private var token: Any? = null
+    var content by mutableStateOf<(@Composable () -> Unit)?>(null)
+        private set
+    fun show(owner: Any, screen: @Composable () -> Unit) { token = owner; content = screen }
+    fun hide(owner: Any) { if (token === owner) { token = null; content = null } }
+}
+
+internal val LocalOverlayHost = staticCompositionLocalOf<OverlayHost?> { null }
+
+/** Inset aman untuk semua permukaan layar penuh: bilah sistem, cutout, dan keyboard. */
+internal val safeInsets: WindowInsets @Composable get() = WindowInsets.safeDrawing
+
+/**
+ * Kerangka layar penuh bersama: bilah atas dengan tombol tutup/kembali, isi, dan bilah aksi lengket yang selalu berada
+ * di atas area navigasi sistem dan keyboard.
+ */
+@Composable
+internal fun FullScreenFrame(
+    title: String, onBack: () -> Unit, enabled: Boolean = true, backIcon: ImageVector = androidx.compose.material.icons.Icons.Default.Close,
+    backLabel: String = "Tutup", bottomBar: (@Composable () -> Unit)? = null, content: @Composable () -> Unit,
+) {
+    androidx.activity.compose.BackHandler(enabled = enabled) { onBack() }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize()) {
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                Row(Modifier.fillMaxWidth().windowInsetsPadding(safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .heightIn(min = 56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.IconButton(onClick = onBack, enabled = enabled, modifier = Modifier.size(Space.tap)) {
+                        Icon(backIcon, contentDescription = backLabel)
+                    }
+                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = Space.xs))
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(safeInsets.only(WindowInsetsSides.Top))
+                .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal + if (bottomBar == null) WindowInsetsSides.Bottom else WindowInsetsSides.Horizontal))) {
+                content()
+            }
+            if (bottomBar != null) Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp, shadowElevation = 6.dp) {
+                Box(Modifier.fillMaxWidth().windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = Space.lg, vertical = Space.md)) { bottomBar() }
             }
         }
     }
