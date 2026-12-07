@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -19,10 +20,13 @@ import androidx.compose.ui.platform.LocalContext
 import java.time.Instant
 
 @Composable
-internal fun SettingsScreen(model: StoreViewModel) {
+internal fun SettingsScreen(model: StoreViewModel, openPrinter: () -> Unit) {
     val context = LocalContext.current
     val version = remember_version(context)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        OutlinedButton(onClick = openPrinter, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) {
+            Text("Printer struk")
+        }
         SectionHeader("Cadangan data")
         BackupStatusCard(model)
         SectionHeader("Mode pemilik")

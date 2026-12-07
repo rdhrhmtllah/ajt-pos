@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -207,7 +209,7 @@ internal fun ReceiptHistorySheet(model: StoreViewModel, receipt: SaleReceipt, cl
     val sameDay = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate() == java.time.LocalDate.now(storeZone)
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface) {
-        ReceiptPanel(receipt, close, onVoid = if (sale.voidedAt == null && sameDay) ({ model.clearError(); voiding = true }) else null)
+        ReceiptPanel(model, receipt, close, onVoid = if (sale.voidedAt == null && sameDay) ({ model.clearError(); voiding = true }) else null)
     }
     if (voiding) {
         var reason by rememberSaveable { mutableStateOf("") }
@@ -223,27 +225,42 @@ internal fun ReceiptHistorySheet(model: StoreViewModel, receipt: SaleReceipt, cl
 }
 
 @Composable
-internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit, onVoid: (() -> Unit)? = null) {
+internal fun PaymentReceiptScreen(model: StoreViewModel, receipt: SaleReceipt) {
+    FullScreenFrame("Pembayaran berhasil", model::closeReceipt, bottomBar = {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Button(onClick = model::closeReceipt, modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = Space.tap)) { Text("Selesai") }
+        }
+    }) {
+        CenteredContent(640.dp) { ReceiptPanel(model, receipt) }
+    }
+}
+
+@Composable
+private fun ReceiptPanel(model: StoreViewModel, receipt: SaleReceipt, finish: (() -> Unit)? = null, onVoid: (() -> Unit)? = null) {
     val sale = receipt.sale
     var expanded by rememberSaveable(sale.id) { mutableStateOf(!receipt.justPaid) }
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(start = Space.lg, end = Space.lg, bottom = Space.lg),
+        Modifier.fillMaxWidth().then(if (receipt.justPaid) Modifier.fillMaxHeight() else Modifier.heightIn(max = 680.dp))
+            .padding(horizontal = Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        Column(
+        LazyColumn(Modifier.weight(1f, fill = receipt.justPaid),
+            contentPadding = PaddingValues(top = Space.md, bottom = Space.lg),
+            verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        item { Column(
             Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             horizontalAlignment = if (receipt.justPaid) Alignment.CenterHorizontally else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             if (receipt.justPaid) PaymentSuccessMark()
-            Text(if (sale.voidedAt != null) "Nota dibatalkan" else if (receipt.justPaid) "Pembayaran berhasil" else "Rincian penjualan",
+            if (!receipt.justPaid) Text(if (sale.voidedAt != null) "Nota dibatalkan" else "Rincian penjualan",
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Nota ${receipt.number}", style = MaterialTheme.typography.titleSmall)
             Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} WIB · ${sale.paymentMethod}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Petugas ${sale.operatorName} · ${receipt.lines.size} jenis barang",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        } }
             if (sale.voidedAt == null) item {
                 Surface(color = Ajt.colors.success.container, shape = MaterialTheme.shapes.large) {
                     Column(Modifier.fillMaxWidth().padding(Space.md)) {
@@ -260,6 +277,7 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit, onVoid: (() 
             if (sale.voidedAt != null) item {
                 InlineBanner("Nota dibatalkan ${dateFormat.format(Instant.ofEpochMilli(sale.voidedAt))} oleh ${sale.voidedBy.orEmpty()}: ${sale.voidReason.orEmpty()}")
             }
+            item { ReceiptPrintSection(model, PrintRequest.sale(receipt), copyOnly = !receipt.justPaid) }
             if (receipt.justPaid) item {
                 OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (expanded) "Sembunyikan rincian barang" else "Rincian barang")
@@ -273,8 +291,8 @@ internal fun ReceiptPanel(receipt: SaleReceipt, finish: () -> Unit, onVoid: (() 
                 }
             }
         }
-        Button(onClick = finish, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(if (receipt.justPaid) "Transaksi baru" else "Tutup rincian")
+        if (finish != null) Button(onClick = finish, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("Tutup rincian")
         }
         if (onVoid != null) TextButton(onClick = onVoid, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text("Batalkan nota (butuh PIN pemilik)", color = MaterialTheme.colorScheme.error)

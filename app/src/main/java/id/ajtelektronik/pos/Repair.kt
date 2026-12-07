@@ -102,6 +102,15 @@ val migration5To6 = object : Migration(5, 6) {
     }
 }
 
+val migration6To7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS ReceiptSettings (
+            id INTEGER NOT NULL PRIMARY KEY, printerAddress TEXT, printerName TEXT, paperColumns INTEGER NOT NULL,
+            autoPrint INTEGER NOT NULL, cutPaper INTEGER NOT NULL, storeName TEXT NOT NULL, address TEXT NOT NULL,
+            phone TEXT NOT NULL, footer TEXT NOT NULL)""")
+    }
+}
+
 /** Kategori dan satuan yang sudah dipakai barang selalu tercatat di master (migrasi, pulihkan cadangan lama). */
 fun backfillMasters(db: SupportSQLiteDatabase) {
     db.execSQL("INSERT OR IGNORE INTO Category(name) SELECT DISTINCT TRIM(category) FROM Product WHERE TRIM(category) != ''")

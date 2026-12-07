@@ -277,6 +277,18 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
                 Text("Teknisi: ${t.technician.ifBlank { "Belum ditentukan" }}", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            InfoBlock("Struk servis") {
+                OutlinedButton(onClick = { model.showServiceReceipt(t, pickup = false) },
+                    enabled = !model.busy, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) {
+                    Text("Struk penerimaan")
+                }
+                if (t.pickedAt != null && t.price != null && t.cash != null) {
+                    OutlinedButton(onClick = { model.showServiceReceipt(t, pickup = true) },
+                        enabled = !model.busy, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) {
+                        Text("Struk pengambilan")
+                    }
+                }
+            }
             if (t.estimate != null || t.approved != null || t.price != null || t.cash != null) InfoBlock("Biaya") {
                 t.estimate?.let { AmountRow("Estimasi", moneyLabel(it)) }
                 t.approved?.let { AmountRow("Disetujui pelanggan", moneyLabel(it)) }

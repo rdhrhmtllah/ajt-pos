@@ -98,12 +98,13 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
         panel = destination
     }
 
-    fun finishReceipt() {
-        model.closeReceipt()
-        panel = null
-        search = ""
-        category = null
-        scope.launch { gridState.scrollToItem(0) }
+    androidx.compose.runtime.LaunchedEffect(receipt) {
+        if (receipt != null) {
+            panel = null
+            search = ""
+            category = null
+            gridState.scrollToItem(0)
+        }
     }
 
     fun add(item: StockItem) {
@@ -226,7 +227,7 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
         }
     }
 
-    if (panel != null || receipt != null) {
+    if (panel != null && receipt == null) {
         val sheetState = rememberModalBottomSheetState(
             skipPartiallyExpanded = true,
             confirmValueChange = { !model.busy },
@@ -234,18 +235,14 @@ internal fun CashierScreen(model: StoreViewModel, openInventory: () -> Unit) {
         ModalBottomSheet(
             onDismissRequest = {
                 if (!model.busy) {
-                    if (receipt != null) finishReceipt()
-                    else {
-                        panel = null
-                        model.clearError()
-                    }
+                    panel = null
+                    model.clearError()
                 }
             },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             when {
-                receipt != null -> ReceiptPanel(receipt, finish = ::finishReceipt)
                 panel == CashierPanel.CART -> CartPanel(
                     cart, currentItems, subtotal, model::setLine, ::remove, onPay = { showPanel(CashierPanel.PAYMENT) },
                     onQuantity = { quantityFor = it },

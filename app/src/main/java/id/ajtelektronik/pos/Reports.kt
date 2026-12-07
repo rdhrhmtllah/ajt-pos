@@ -181,13 +181,12 @@ private fun SalesList(model: StoreViewModel) {
     // Hari paling lama yang tampil mungkin terpotong; nomor nota memakai jumlah nota hari itu yang lebih tua.
     val oldest = shown.last()
     val offset by produceState(0, oldest.id) {
-        val day = Instant.ofEpochMilli(oldest.createdAt).atZone(storeZone).toLocalDate()
-        value = model.countSales(startOf(day), oldest.createdAt)
+        value = model.saleSequence(oldest) - 1
     }
     val oldestDay = Instant.ofEpochMilli(oldest.createdAt).atZone(storeZone).toLocalDate()
     val numbers = remember(shown, offset) {
         grouped.flatMap { (date, list) ->
-            list.sortedBy { it.createdAt }.mapIndexed { i, s -> s.id to i + 1 + (if (date == oldestDay) offset else 0) }
+            list.asReversed().mapIndexed { i, s -> s.id to i + 1 + (if (date == oldestDay) offset else 0) }
         }.toMap()
     }
     LazyColumn(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {

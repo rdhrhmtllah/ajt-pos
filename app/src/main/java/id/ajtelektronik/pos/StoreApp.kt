@@ -103,6 +103,7 @@ fun StoreApp(model: StoreViewModel) {
     val operator = model.operatorName
     var page by rememberSaveable { mutableStateOf(Page.CASHIER) }
     var importing by rememberSaveable { mutableStateOf(false) }
+    var printerSettings by rememberSaveable { mutableStateOf(false) }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     fun navigate(destination: Page) {
         model.clearError()
@@ -191,7 +192,10 @@ fun StoreApp(model: StoreViewModel) {
                                 Page.REPAIRS -> RepairScreen(model)
                                 Page.STOCK -> CenteredContent(840.dp) { Inventory(model, openImport = { importing = true }) }
                                 Page.REPORTS -> CenteredContent(840.dp) { ReportsScreen(model, { navigate(Page.REPAIRS) }, { navigate(Page.STOCK) }) }
-                                Page.SETTINGS -> CenteredContent(640.dp) { SettingsScreen(model) }
+                                Page.SETTINGS -> CenteredContent(640.dp) { SettingsScreen(model) {
+                                    model.clearError()
+                                    printerSettings = true
+                                } }
                             }
                         }
                     }
@@ -201,6 +205,13 @@ fun StoreApp(model: StoreViewModel) {
         CompositionLocalProvider(LocalOverlayHost provides overlay) {
             if (importing && operator != null) ImportFlow(model) { importing = false }
             overlay.content?.invoke()
+            if (printerSettings && operator != null) PrinterSettingsScreen(model) {
+                printerSettings = false
+                model.clearError()
+            }
+            model.receipt?.takeIf { it.justPaid }?.let { PaymentReceiptScreen(model, it) }
+            model.completedService?.let { ServiceReceiptScreen(model, it, model::closeServiceReceipt, success = true) }
+            model.serviceReceipt?.let { ServiceReceiptScreen(model, it, model::closeServiceReceipt) }
         }
     }
     model.receipt?.takeUnless { it.justPaid }?.let { receipt ->

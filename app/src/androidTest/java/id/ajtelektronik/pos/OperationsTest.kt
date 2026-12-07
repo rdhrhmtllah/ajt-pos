@@ -260,6 +260,9 @@ class OperationsTest {
 
     @Test fun backupRestoreAcceptsRecoveryCodeInsteadOfPinWithSameFailureCounting() = runBlocking {
         val code = store.regenerateRecovery(pin)
+        val settings = ReceiptSettings(printerAddress = "00:11:22:33:44:55", printerName = "Printer uji", paperColumns = 48,
+            autoPrint = true, cutPaper = true, storeName = "Toko uji", address = "Alamat uji", phone = "123", footer = "Catatan uji")
+        db.dao().saveReceiptSettings(settings)
         val bytes = ByteArrayOutputStream()
         OperationalBackup(db, store).export(bytes, "Sandi contoh panjang")
         val copy = Room.inMemoryDatabaseBuilder(context, StoreDatabase::class.java).build()
@@ -267,13 +270,30 @@ class OperationsTest {
             val archive = OperationalBackup(copy)
             rejected { archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", "AAAA-BBBB-CCCC") }
             assertNull(copy.dao().operator())
+            assertNull(copy.dao().receiptSettings())
             assertEquals(1, copy.dao().attempts()!!.failures)
             archive.restore(bytes.toByteArray().inputStream(), "Sandi contoh panjang", code.lowercase())
             val restored = StoreRepository(copy)
             assertEquals("Pemilik uji", restored.authenticate(pin).name)
             assertNotNull(copy.dao().operator()!!.recoveryHash)
             assertEquals(product.id, copy.dao().item(product.id)!!.id)
+            assertEquals(settings, copy.dao().receiptSettings())
         } finally { copy.close() }
+    }
+
+    @Test fun originalPrintClaimSurvivesAnotherPrinterSession() = runBlocking {
+        val saved = store.checkout(listOf(CartLine(product, 100)), 0, "", 100, "", "uji-cetak", staff)
+        val request = PrintRequest.sale(SaleReceipt(saved.first, saved.second, "2026-12-07 #001"))
+        var calls = 0
+        val printer = object : ReceiptPrinter {
+            override fun availability() = PrinterAvailability()
+            override suspend fun send(address: String?, data: ByteArray, onConnected: () -> Unit) { calls++ }
+        }
+        assertEquals(PrintPhase.SENT, ReceiptPrinting(db.dao(), printer).print(request, staff, null) {}.phase)
+        assertEquals(PrintPhase.SENT, ReceiptPrinting(db.dao(), printer).print(request, staff, null) {}.phase)
+        val copy = request.asCopy()
+        assertEquals(PrintPhase.SENT, ReceiptPrinting(db.dao(), printer).print(copy, staff, null) {}.phase)
+        assertEquals(2, calls)
     }
 
     private val csvHeader = "nama;kategori;satuan;harga jual;modal;stok awal;stok minimum;barcode\n"
@@ -369,7 +389,8 @@ class OperationsTest {
                 for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
                 old.version = 1
             }
-            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file).addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6).build()
+            val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file)
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7).build()
             try {
                 assertEquals(250L, migrated.dao().item("p")!!.available)
                 assertEquals(listOf("uji"), migrated.dao().categories().first())

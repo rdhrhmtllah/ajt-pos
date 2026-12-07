@@ -7,10 +7,12 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Entity
@@ -211,6 +213,8 @@ interface StoreDao {
     fun salesPage(limit: Int): Flow<List<Sale>>
     @Query("SELECT COUNT(*) FROM Sale WHERE createdAt >= :from AND createdAt < :to")
     suspend fun countSales(from: Long, to: Long): Int
+    @Query("SELECT COUNT(*) FROM Sale WHERE createdAt >= :from AND (createdAt < :time OR (createdAt = :time AND id < :id))")
+    suspend fun countSalesBefore(from: Long, time: Long, id: String): Int
     @Query("SELECT * FROM AuditEvent ORDER BY createdAt DESC, id DESC LIMIT :limit")
     fun auditPage(limit: Int): Flow<List<AuditEvent>>
 
@@ -253,13 +257,27 @@ interface StoreDao {
     @Insert suspend fun insertSale(sale: Sale)
     @Insert suspend fun insertLines(lines: List<SaleLine>)
     @Insert suspend fun insertAudit(event: AuditEvent)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun claimPrint(event: AuditEvent): Long
+    @Query("SELECT * FROM AuditEvent WHERE id = :id")
+    suspend fun printAudit(id: String): AuditEvent?
+    @Update suspend fun updatePrintAudit(event: AuditEvent)
+    @Query("DELETE FROM AuditEvent WHERE id = :id")
+    suspend fun releasePrintClaim(id: String)
+    @Query("SELECT operatorName FROM AuditEvent WHERE referenceId = :id AND description LIKE :pattern ORDER BY createdAt, id LIMIT 1")
+    suspend fun serviceReceiptStaff(id: String, pattern: String): String?
+
+    @Query("SELECT * FROM ReceiptSettings WHERE id = 1")
+    fun observeReceiptSettings(): Flow<ReceiptSettings?>
+    @Query("SELECT * FROM ReceiptSettings WHERE id = 1")
+    suspend fun receiptSettings(): ReceiptSettings?
+    @Upsert suspend fun saveReceiptSettings(settings: ReceiptSettings)
 }
 
 @Database(
     entities = [Operator::class, Product::class, StockMovement::class, StockReceipt::class,
         Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class,
-        Category::class, UnitDef::class],
-    version = 6,
+        Category::class, UnitDef::class, ReceiptSettings::class],
+    version = 7,
 )
 abstract class StoreDatabase : RoomDatabase() {
     abstract fun repairs(): RepairDao

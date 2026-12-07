@@ -20,8 +20,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-data class SaleReceipt(val sale: Sale, val lines: List<SaleLine>, val justPaid: Boolean = false)
+data class SaleReceipt(val sale: Sale, val lines: List<SaleLine>, val number: String, val justPaid: Boolean = false)
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<StoreViewModel>()
@@ -48,16 +50,95 @@ class MainActivity : ComponentActivity() {
 }
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
-    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, "ajt-pos.db").addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6).build()
+    private val testEnvironment = environmentForTest
+    private val database = Room.databaseBuilder(application, StoreDatabase::class.java, testEnvironment?.name ?: "ajt-pos.db")
+        .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7).build()
     private val store = StoreRepository(database, android.provider.Settings.Global.getInt(application.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
     val staffNames = store.staffNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })
     val repairs = RepairRepository(database, store)
+    private val printer = testEnvironment?.printer ?: BluetoothReceiptPrinter(application)
+    private val printing = ReceiptPrinting(database.dao(), printer)
+    private val printQueue = Mutex()
+    internal val printStates = androidx.compose.runtime.mutableStateMapOf<String, PrintState>()
+    internal val receiptSettings = database.dao().observeReceiptSettings().map { it ?: ReceiptSettings() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ReceiptSettings())
+    internal var completedService by mutableStateOf<PrintRequest?>(null)
+        private set
+    internal var serviceReceipt by mutableStateOf<PrintRequest?>(null)
+        private set
+
+    internal fun closeServiceReceipt() {
+        completedService = null
+        serviceReceipt = null
+    }
+    internal fun showServiceReceipt(ticket: Ticket, pickup: Boolean) = runAction {
+        serviceReceipt = servicePrintRequest(ticket, pickup)
+    }
+    internal fun printerAvailability() = printer.availability()
+
+    internal fun saveReceiptSettings(settings: ReceiptSettings, done: () -> Unit) = runAction {
+        database.dao().saveReceiptSettings(settings.copy(storeName = settings.storeName.trim().ifBlank { DEFAULT_RECEIPT_NAME },
+            address = settings.address.trim(), phone = settings.phone.trim(), footer = settings.footer.trim()))
+        done()
+    }
+
+    internal suspend fun previousPrint(key: String) {
+        if (key in printStates) return
+        val previous = printing.previous(key)
+        if (previous != null && key !in printStates) printStates[key] = previous
+    }
+
+    internal fun printReceipt(request: PrintRequest, testSettings: ReceiptSettings? = null) {
+        val operator = operatorName?.let(::Staff) ?: return
+        if (printStates[request.key]?.inProgress == true) return
+        printStates[request.key] = PrintState(phase = PrintPhase.CONNECTING)
+        viewModelScope.launch {
+            try {
+                val result = printQueue.withLock {
+                    printing.print(request, operator, testSettings) {
+                        viewModelScope.launch { printStates[request.key] = PrintState(phase = PrintPhase.SENDING) }
+                    }
+                }
+                printStates[request.key] = result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.e("AJT POS", "Pencetakan gagal", failure)
+                printStates[request.key] = runCatching { printing.previous(request.key) }.getOrNull()
+                    ?: PrintState(problem = PrinterProblem.AUDIT)
+            } finally {
+                if (printStates.size > 48) {
+                    printStates.keys.filter { it != request.key && printStates[it]?.inProgress == false }
+                        .take(printStates.size - 48).forEach(printStates::remove)
+                }
+            }
+        }
+    }
+
+    private fun autoPrint(request: PrintRequest) {
+        viewModelScope.launch {
+            if (database.dao().receiptSettings()?.autoPrint == true) printReceipt(request)
+        }
+    }
+
+    private suspend fun servicePrintRequest(ticket: Ticket, pickup: Boolean): PrintRequest {
+        val pattern = if (pickup) "${ticket.id} · Sudah diambil · tunai %" else "${ticket.id} · Menerima %"
+        val staff = database.dao().serviceReceiptStaff(ticket.id, pattern) ?: ticket.technician.ifBlank { "-" }
+        return PrintRequest.service(ticket, pickup, staff)
+    }
 
     fun repairAction(ticket: Ticket, action: RepairAction, pin: String, done: () -> Unit) = runAction {
         require(operatorName != null) { "Masuk terlebih dahulu." }
         repairs.apply(ticket, action, pin, staff())
         notice = if (action is RepairAction.Collect) "Pengambilan tercatat" else "Tiket diperbarui"
+        if (action is RepairAction.Collect) {
+            database.repairs().ticket(ticket.id)?.let { saved ->
+                val request = servicePrintRequest(saved, pickup = true)
+                completedService = request
+                autoPrint(request)
+            }
+        }
         done()
     }
 
@@ -169,7 +250,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun salesPage(limit: Int) = store.salesPage(limit)
     fun auditPage(limit: Int) = store.auditPage(limit)
-    suspend fun countSales(from: Long, to: Long) = store.countSales(from, to)
+    suspend fun saleSequence(sale: Sale): Int {
+        val day = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate()
+        return database.dao().countSalesBefore(day.atStartOfDay(storeZone).toInstant().toEpochMilli(), sale.createdAt, sale.id) + 1
+    }
     val inventoryReady = store.inventory.map { true }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val salesReady = store.salesPage(1).map { true }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val operatorCount = store.operatorCount.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -199,7 +283,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         val paid = database.dao().sale(saleRequest)
         if (paid != null) {
             cart = emptyList()
-            receipt = SaleReceipt(paid, store.saleLines(paid.id), justPaid = true)
+            openReceipt(paid, justPaid = true)
             return
         }
         val rows = saved.optJSONArray("rows") ?: org.json.JSONArray()
@@ -230,6 +314,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             cart = emptyList()
             operatorName = null
             receipt = null
+            closeServiceReceipt()
             idleWatch?.cancel()
             clearError()
         }
@@ -274,7 +359,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         done()
     }
 
-    private val drafts = application.getSharedPreferences("draf-operasional", android.content.Context.MODE_PRIVATE)
+    private val drafts = application.getSharedPreferences(testEnvironment?.name ?: "draf-operasional", android.content.Context.MODE_PRIVATE)
     var lastBackupAt by mutableStateOf(drafts.getLong("cadangan-terakhir", 0L))
         private set
     val counts = androidx.compose.runtime.mutableStateMapOf<String, CountedStock>()
@@ -418,13 +503,16 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         require(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { editor.commit() }) { "Keranjang belum tersimpan. Coba lagi." }
         val saved = store.checkout(cart, rupiah(discount.ifBlank { "0" }), reason, rupiah(cash), pin, saleRequest, staff())
         cart = emptyList()
-        receipt = SaleReceipt(saved.first, saved.second, justPaid = true)
+        openReceipt(saved.first, saved.second, justPaid = true)
+        receipt?.let { autoPrint(PrintRequest.sale(it)) }
     }
 
-    fun showReceipt(sale: Sale) = runAction { openReceipt(sale) }
+    fun showReceipt(sale: Sale) = runAction { openReceipt(database.dao().sale(sale.id) ?: sale) }
 
-    private suspend fun openReceipt(sale: Sale) {
-        receipt = SaleReceipt(sale, store.saleLines(sale.id))
+    private suspend fun openReceipt(sale: Sale, lines: List<SaleLine>? = null, justPaid: Boolean = false) {
+        val day = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate()
+        val number = "$day #${saleSequence(sale).toString().padStart(3, '0')}"
+        receipt = SaleReceipt(sale, lines ?: store.saleLines(sale.id), number, justPaid)
     }
 
     private fun runAction(action: suspend () -> Unit) {
@@ -453,7 +541,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         database.close()
     }
 
-    private companion object {
-        const val idleLimitMs = 180_000L
+    internal companion object {
+        private const val idleLimitMs = 180_000L
+        @Volatile internal var environmentForTest: ReceiptTestEnvironment? = null
     }
 }
+
+internal data class ReceiptTestEnvironment(val name: String, val printer: ReceiptPrinter)

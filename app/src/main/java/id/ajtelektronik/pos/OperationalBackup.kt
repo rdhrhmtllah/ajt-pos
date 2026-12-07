@@ -15,7 +15,7 @@ import javax.crypto.spec.SecretKeySpec
 internal class OperationalBackup(private val db: StoreDatabase, private val store: StoreRepository = StoreRepository(db)) {
     private class BackupPinMismatch : RuntimeException()
     private val tables = listOf("Operator", "Product", "StockReceipt", "Sale", "SaleLine",
-        "StockMovement", "AuditEvent", "Ticket", "RepairPart", "Category", "UnitDef")
+        "StockMovement", "AuditEvent", "Ticket", "RepairPart", "Category", "UnitDef", "ReceiptSettings")
     /** Tabel master yang baru ada sejak skema 6; cadangan lama tidak memuatnya dan diisi ulang dari data barang. */
     private val masterTables = setOf("Category", "UnitDef")
     private val magic = "AJTPOS02".toByteArray(Charsets.US_ASCII)
@@ -40,8 +40,8 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         output.write(salt)
         output.write(prefix)
         DataOutputStream(BufferedOutputStream(BackupFrames.encrypt(output, secret, prefix))).use { out ->
-            out.writeInt(6)
-            out.writeUTF("0.6.3")
+            out.writeInt(7)
+            out.writeUTF("0.7.0")
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
                 for (table in tables) sql.query("SELECT * FROM `$table`").use { rows ->
@@ -90,10 +90,13 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                 var schema = 4
                 if (framed) {
                     schema = data.readInt()
-                    require(schema in 3..6) { "Versi skema cadangan belum didukung." }
+                    require(schema in 3..7) { "Versi skema cadangan belum didukung." }
                     data.readUTF()
                 }
-                importTables(data, ownerPin, if (schema >= 6) tables else tables.filter { it !in masterTables })
+                val incoming = tables.filter {
+                    (it !in masterTables || schema >= 6) && (it != "ReceiptSettings" || schema >= 7)
+                }
+                importTables(data, ownerPin, incoming)
             }
         } catch (denied: BackupPinMismatch) {
             store.recordFailedPin()
