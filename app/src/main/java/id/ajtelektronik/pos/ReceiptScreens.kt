@@ -176,8 +176,9 @@ internal fun ReceiptPrintSection(model: StoreViewModel, original: PrintRequest, 
     var copyKey by rememberSaveable(original.originalKey) { mutableStateOf<String?>(null) }
     val originalState = model.printStates[original.key]
     val isCopy = copyOnly || originalState?.phase == PrintPhase.SENT || originalState?.problem == PrinterProblem.UNKNOWN
-    val currentKey = copyKey ?: original.key
-    val state = if (copyOnly && copyKey == null) null else model.printStates[currentKey]
+    val shownCopy = copyKey
+    val stateKey = shownCopy ?: original.key.takeUnless { copyOnly }
+    val state = stateKey?.let(model.printStates::get)
     LaunchedEffect(original.key, copyKey) {
         if (!copyOnly) model.previousPrint(original.key)
         copyKey?.let { model.previousPrint(it) }
@@ -191,10 +192,10 @@ internal fun ReceiptPrintSection(model: StoreViewModel, original: PrintRequest, 
         PrinterHelp(state?.problem)
         OutlinedButton(
             onClick = {
-                val priorCopy = copyKey
+                if (copyKey != shownCopy || stateKey?.let(model.printStates::get) != state) return@OutlinedButton
                 val request = when {
-                    priorCopy != null && state?.problem != null && state.problem != PrinterProblem.UNKNOWN ->
-                        original.copy(copy = true, key = priorCopy)
+                    shownCopy != null && state?.problem != null && state.problem != PrinterProblem.UNKNOWN ->
+                        original.copy(copy = true, key = shownCopy)
                     isCopy -> original.asCopy().also { copyKey = it.key }
                     else -> original
                 }

@@ -85,12 +85,23 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     internal suspend fun previousPrint(key: String) {
         if (key in printStates) return
-        val previous = printing.previous(key)
+        val previous = try {
+            printing.previous(key)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            android.util.Log.e("AJT POS", "Catatan cetak tidak dapat dibaca", failure)
+            PrintState(problem = PrinterProblem.AUDIT)
+        }
         if (previous != null && key !in printStates) printStates[key] = previous
     }
 
     internal fun printReceipt(request: PrintRequest, testSettings: ReceiptSettings? = null) {
         val operator = operatorName?.let(::Staff) ?: return
+        printReceipt(request, operator, testSettings)
+    }
+
+    private fun printReceipt(request: PrintRequest, operator: Staff, testSettings: ReceiptSettings? = null) {
         if (printStates[request.key]?.inProgress == true) return
         printStates[request.key] = PrintState(phase = PrintPhase.CONNECTING)
         viewModelScope.launch {
@@ -117,8 +128,15 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun autoPrint(request: PrintRequest) {
+        val operator = operatorName?.let(::Staff) ?: return
         viewModelScope.launch {
-            if (database.dao().receiptSettings()?.autoPrint == true) printReceipt(request)
+            try {
+                if (database.dao().receiptSettings()?.autoPrint == true) printReceipt(request, operator)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.e("AJT POS", "Setelan cetak tidak dapat dibaca", failure)
+            }
         }
     }
 
@@ -504,7 +522,6 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         val saved = store.checkout(cart, rupiah(discount.ifBlank { "0" }), reason, rupiah(cash), pin, saleRequest, staff())
         cart = emptyList()
         openReceipt(saved.first, saved.second, justPaid = true)
-        receipt?.let { autoPrint(PrintRequest.sale(it)) }
     }
 
     fun showReceipt(sale: Sale) = runAction { openReceipt(database.dao().sale(sale.id) ?: sale) }
@@ -512,7 +529,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun openReceipt(sale: Sale, lines: List<SaleLine>? = null, justPaid: Boolean = false) {
         val day = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate()
         val number = "$day #${saleSequence(sale).toString().padStart(3, '0')}"
-        receipt = SaleReceipt(sale, lines ?: store.saleLines(sale.id), number, justPaid)
+        val opened = SaleReceipt(sale, lines ?: store.saleLines(sale.id), number, justPaid)
+        receipt = opened
+        if (justPaid && sale.voidedAt == null) autoPrint(PrintRequest.sale(opened))
     }
 
     private fun runAction(action: suspend () -> Unit) {
