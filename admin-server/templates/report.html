@@ -1,0 +1,10 @@
+{% extends "layout.html" %}{% block content %}{% set d = data %}<h1>Laporan {{ d.month_label }}</h1>
+<div class="filter" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><a class="btn" href="/laporan?bulan={{ d.prev }}">← Bulan sebelumnya</a><a class="btn" href="/laporan?bulan={{ d.next }}">Bulan berikutnya →</a>
+<a class="btn pri" href="/laporan.csv?bulan={{ d.month }}">Unduh CSV</a></div>
+<div class="grid" style="margin-bottom:12px"><div class="card"><div class="lbl">Penjualan</div><div class="big">{{ d.sum.sales|rp }}</div><div class="kv"><span>Transaksi</span><b>{{ d.sum.count }}</b></div></div>
+<div class="card"><div class="lbl">Laba kotor</div><div class="big">{{ d.sum.profit|rp }}</div><div class="kv"><span>Modal terjual</span><b>{{ d.sum.cost|rp }}</b></div></div>
+<div class="card"><div class="lbl">Servis diambil</div><div class="big">{{ d.sum.service|rp }}</div><div class="kv"><span>Diskon</span><b>{{ d.sum.discount|rp }}</b></div></div></div>
+<div class="table"><table><thead><tr><th>Tanggal</th><th class="n">Trx</th><th class="n">Penjualan</th><th class="n hide-sm">Diskon</th><th class="n hide-sm">Modal</th><th class="n">Laba</th><th class="n">Servis</th></tr></thead><tbody>
+{% for r in d.days %}<tr{% if not r.count %} class="muted"{% endif %}><td><a href="/transaksi?dari={{ r.day }}&amp;sampai={{ r.day }}">{{ r.day|date_label }}</a></td><td class="n">{{ r.count }}</td><td class="n">{{ r.sales|rp }}</td><td class="n hide-sm">{{ r.discount|rp }}</td><td class="n hide-sm">{{ r.cost|rp }}</td><td class="n">{{ r.profit|rp }}</td><td class="n">{{ r.service|rp }}</td></tr>{% endfor %}
+</tbody><tfoot><tr><td>Jumlah</td><td class="n">{{ d.sum.count }}</td><td class="n">{{ d.sum.sales|rp }}</td><td class="n hide-sm">{{ d.sum.discount|rp }}</td><td class="n hide-sm">{{ d.sum.cost|rp }}</td><td class="n">{{ d.sum.profit|rp }}</td><td class="n">{{ d.sum.service|rp }}</td></tr></tfoot></table></div>
+<p class="small muted">Penjualan yang dibatalkan tidak dihitung. Laba kotor = penjualan − modal rata-rata barang terjual, sama dengan laporan di aplikasi. Jam mengikuti WIB.</p>{% endblock %}

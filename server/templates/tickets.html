@@ -1,8 +1,0 @@
-{{define "content"}}{{$d := .Data}}<h1>Servis</h1>
-<div class="pills"><a href="/servis" {{if not $d.Stage}}class="on"{{end}}>Semua</a>{{range $d.Stages}}<a href="/servis?tahap={{.Key}}" {{if eq .Key $d.Stage}}class="on"{{end}}>{{.Label}} ({{.N}})</a>{{end}}</div>
-<form class="filter" method="get"><input type="hidden" name="tahap" value="{{$d.Stage}}"><label class="f">Cari<input type="search" name="q" value="{{$d.Q}}" placeholder="Pelanggan, nomor HP, atau perangkat"></label><button class="btn">Cari</button></form>
-<div class="table"><table><thead><tr><th>Masuk</th><th>Pelanggan</th><th>Perangkat</th><th>Tahap</th><th class="n">Harga</th></tr></thead><tbody>
-{{range $d.Tickets}}<tr><td><a href="/servis/{{.ID}}">{{dt .CreatedAt}}</a></td><td>{{.Customer}}<div class="small muted">{{.Phone}}</div></td><td>{{.Device}}</td>
-<td>{{if .Cancelled}}<span class="chip bad">Batal</span>{{else}}<span class="chip {{if eq .Stage "COLLECTED"}}ok{{else if eq .Stage "READY"}}info{{else if eq .Stage "WAITING"}}warn{{end}}">{{stageLabel .Stage}}</span>{{end}}</td>
-<td class="n">{{if .Price.Valid}}{{rp .Price.Int64}}{{else if .Estimate.Valid}}<span class="muted">±{{rp .Estimate.Int64}}</span>{{else}}—{{end}}</td></tr>
-{{else}}<tr><td colspan="5" class="muted">Tidak ada tiket.</td></tr>{{end}}</tbody></table></div>{{end}}

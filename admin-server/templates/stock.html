@@ -1,0 +1,10 @@
+{% extends "layout.html" %}{% block content %}{% set d = data %}<h1>Stok</h1>
+<form class="filter" method="get"><label class="f">Cari<input type="search" name="q" value="{{ d.q }}" placeholder="Nama atau barcode"></label>
+<label class="f">Kategori<select name="kategori"><option value="">Semua</option>{% for c in d.categories %}<option{% if c == d.category %} selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+<label class="f" style="flex-direction:row;align-items:center;gap:6px;min-height:44px"><input type="checkbox" name="menipis" value="1"{% if d.low_only %} checked{% endif %}> Menipis saja</label>
+<button class="btn">Tampilkan</button></form>
+<p class="small muted">{{ d.items|length }} barang · {{ d.low_count }} menipis/habis · nilai stok tersedia (modal) {{ d.value|rp }}</p>
+<div class="table"><table><thead><tr><th>Barang</th><th class="hide-sm">Kategori</th><th class="n">Tersedia</th><th class="n hide-sm">Ditahan servis</th><th class="n">Harga</th><th class="n hide-sm">Modal</th></tr></thead><tbody>
+{% for s in d.items %}<tr><td><a href="/stok/{{ s.id }}">{{ s.name }}</a>{% if s.low %} <span class="chip {% if s.available <= 0 %}bad{% else %}warn{% endif %}">{% if s.available <= 0 %}Habis{% else %}Menipis{% endif %}</span>{% endif %}</td>
+<td class="hide-sm">{{ s.category }}</td><td class="n">{{ s.available|qty }} {{ s.unit|unit }}</td><td class="n hide-sm">{% if s.reserved %}{{ s.reserved|qty }}{% else %}—{% endif %}</td><td class="n">{{ s.price|rp }}</td><td class="n hide-sm">{{ s.average_cost|rp }}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">Tidak ada barang.</td></tr>{% endfor %}</tbody></table></div>{% endblock %}

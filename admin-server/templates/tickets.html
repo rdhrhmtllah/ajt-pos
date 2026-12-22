@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block content %}{% set d = data %}<h1>Servis</h1>
+<div class="pills"><a href="/servis"{% if not d.stage %} class="on"{% endif %}>Semua</a>{% for s in d.stages %}<a href="/servis?tahap={{ s.key }}"{% if s.key == d.stage %} class="on"{% endif %}>{{ s.label }} ({{ s.n }})</a>{% endfor %}</div>
+<form class="filter" method="get"><input type="hidden" name="tahap" value="{{ d.stage }}"><label class="f">Cari<input type="search" name="q" value="{{ d.q }}" placeholder="Pelanggan, nomor HP, atau perangkat"></label><button class="btn">Cari</button></form>
+<div class="table"><table><thead><tr><th>Masuk</th><th>Pelanggan</th><th>Perangkat</th><th>Tahap</th><th class="n">Harga</th></tr></thead><tbody>
+{% for t in d.tickets %}<tr><td><a href="/servis/{{ t.id }}">{{ t.created_at|dt }}</a></td><td>{{ t.customer }}<div class="small muted">{{ t.phone }}</div></td><td>{{ t.device }}</td>
+<td>{% if t.cancelled %}<span class="chip bad">Batal</span>{% else %}<span class="chip {% if t.stage == "COLLECTED" %}ok{% elif t.stage == "READY" %}info{% elif t.stage == "WAITING" %}warn{% endif %}">{{ t.stage|stage_label }}</span>{% endif %}</td>
+<td class="n">{% if t.price is not none %}{{ t.price|rp }}{% elif t.estimate is not none %}<span class="muted">±{{ t.estimate|rp }}</span>{% else %}—{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">Tidak ada tiket.</td></tr>{% endfor %}</tbody></table></div>{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% block content %}<form class="login" method="post" action="/masuk">
+<h1>{{ store }} · Admin</h1><p class="muted small">Masuk untuk melihat data toko.</p>
+{% if data.error %}<p class="note bad">{{ data.error }}</p>{% endif %}
+<input type="hidden" name="ke" value="{{ data.next }}">
+<label for="nama">Nama pengguna</label><input id="nama" name="nama" value="{{ data.name or '' }}" autocomplete="username" autocapitalize="none" required autofocus>
+<label for="sandi">Sandi</label><input id="sandi" name="sandi" type="password" autocomplete="current-password" required>
+<button class="btn pri">Masuk</button></form>{% endblock %}

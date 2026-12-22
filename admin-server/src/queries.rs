@@ -1,0 +1,474 @@
+//! Query halaman admin. Rumus sama dengan aplikasi Android:
+//! stok = jumlah mutasi; ditahan = suku cadang tiket yang belum diambil; laba = total − Σ round(jumlah/100 × modal).
+
+use crate::fmt::{self, DAY_MS};
+use serde::Serialize;
+use tokio_postgres::{Error, GenericClient, Row};
+
+/// Modal per baris, dibulatkan HALF_UP (sama dengan lineTotal di aplikasi).
+const LINE_COST: &str = r#"(("l"."quantity" * "l"."averageCost" + 50) / 100)"#;
+
+#[derive(Serialize, Default, Clone)]
+pub struct Totals {
+    pub sales: i64,
+    pub count: i64,
+    pub discount: i64,
+    pub cost: i64,
+    pub service: i64,
+    pub profit: i64,
+}
+
+pub async fn totals(db: &impl GenericClient, from: i64, to: i64) -> Result<Totals, Error> {
+    let sql = format!(
+        r#"SELECT
+          (SELECT COALESCE(SUM(total),0)::bigint FROM "Sale" WHERE "voidedAt" IS NULL AND "createdAt" >= $1 AND "createdAt" < $2),
+          (SELECT COUNT(*) FROM "Sale" WHERE "voidedAt" IS NULL AND "createdAt" >= $1 AND "createdAt" < $2),
+          (SELECT COALESCE(SUM(discount),0)::bigint FROM "Sale" WHERE "voidedAt" IS NULL AND "createdAt" >= $1 AND "createdAt" < $2),
+          (SELECT COALESCE(SUM({LINE_COST}),0)::bigint FROM "SaleLine" l JOIN "Sale" s ON s.id = l."saleId"
+             WHERE s."voidedAt" IS NULL AND s."createdAt" >= $1 AND s."createdAt" < $2),
+          (SELECT COALESCE(SUM(price),0)::bigint FROM "Ticket" WHERE stage = 'COLLECTED' AND cancelled = 0
+             AND "pickedAt" >= $1 AND "pickedAt" < $2)"#
+    );
+    let r = db.query_one(&sql, &[&from, &to]).await?;
+    let mut t = Totals { sales: r.get(0), count: r.get(1), discount: r.get(2), cost: r.get(3), service: r.get(4), profit: 0 };
+    t.profit = t.sales - t.cost;
+    Ok(t)
+}
+
+#[derive(Serialize)]
+pub struct DayRow {
+    pub day: String,
+    #[serde(flatten)]
+    pub t: Totals,
+}
+
+/// Ringkasan per hari WIB dalam rentang [from_day, to_day), hari kosong tetap muncul. Satu query.
+pub async fn daily(db: &impl GenericClient, from_day: i64, to_day: i64) -> Result<Vec<DayRow>, Error> {
+    let (from, to) = (fmt::day_start_ms(from_day), fmt::day_start_ms(to_day));
+    let off = 7 * 3_600_000i64;
+    let sql = format!(
+        r#"WITH s AS (
+             SELECT floor((s."createdAt" + $3) / {DAY_MS}.0)::bigint AS d, s.total, s.discount,
+               (SELECT COALESCE(SUM({LINE_COST}),0) FROM "SaleLine" l WHERE l."saleId" = s.id) AS cost
+             FROM "Sale" s WHERE s."voidedAt" IS NULL AND s."createdAt" >= $1 AND s."createdAt" < $2),
+           v AS (SELECT floor(("pickedAt" + $3) / {DAY_MS}.0)::bigint AS d, price FROM "Ticket"
+             WHERE stage = 'COLLECTED' AND cancelled = 0 AND "pickedAt" >= $1 AND "pickedAt" < $2)
+           SELECT d, SUM(total)::bigint, COUNT(*), SUM(discount)::bigint, SUM(cost)::bigint, 0::bigint FROM s GROUP BY d
+           UNION ALL SELECT d, 0, 0, 0, 0, COALESCE(SUM(price),0)::bigint FROM v GROUP BY d"#
+    );
+    let rows = db.query(&sql, &[&from, &to, &off]).await?;
+    let mut out: Vec<DayRow> = (from_day..to_day).map(|d| DayRow { day: fmt::iso_day(d), t: Totals::default() }).collect();
+    for r in rows {
+        let d: i64 = r.get(0);
+        if let Some(row) = out.get_mut((d - from_day) as usize) {
+            row.t.sales += r.get::<_, i64>(1);
+            row.t.count += r.get::<_, i64>(2);
+            row.t.discount += r.get::<_, i64>(3);
+            row.t.cost += r.get::<_, i64>(4);
+            row.t.service += r.get::<_, i64>(5);
+        }
+    }
+    for r in &mut out {
+        r.t.profit = r.t.sales - r.t.cost;
+    }
+    Ok(out)
+}
+
+#[derive(Serialize)]
+pub struct StockRow {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub unit: String,
+    pub barcode: String,
+    pub price: i64,
+    pub average_cost: i64,
+    pub minimum: i64,
+    pub stock: i64,
+    pub reserved: i64,
+    pub decimal: bool,
+    pub available: i64,
+    pub low: bool,
+}
+
+const INVENTORY: &str = r#"SELECT p.id, p.name, p.category, p.unit, COALESCE(p.barcode,''), p.price, p."averageCost", p.minimum,
+    COALESCE((SELECT SUM(m."quantityDelta") FROM "StockMovement" m WHERE m."productId" = p.id), 0)::bigint,
+    COALESCE((SELECT SUM(COALESCE(r.consumed, r.quantity)) FROM "RepairPart" r JOIN "Ticket" t ON t.id = r."ticketId"
+        WHERE r."productId" = p.id AND t.stage <> 'COLLECTED'), 0)::bigint,
+    CASE p.unit WHEN 'PCS' THEN false WHEN 'METER' THEN true
+        ELSE COALESCE((SELECT u."allowsDecimal" <> 0 FROM "UnitDef" u WHERE u.code = p.unit), false) END
+    FROM "Product" p"#;
+
+fn stock_row(r: &Row) -> StockRow {
+    let (stock, reserved, minimum): (i64, i64, i64) = (r.get(8), r.get(9), r.get::<_, Option<i64>>(7).unwrap_or(0));
+    let available = stock - reserved;
+    StockRow {
+        id: r.get(0),
+        name: r.get(1),
+        category: r.get::<_, Option<String>>(2).unwrap_or_default(),
+        unit: r.get::<_, Option<String>>(3).unwrap_or_default(),
+        barcode: r.get(4),
+        price: r.get::<_, Option<i64>>(5).unwrap_or(0),
+        average_cost: r.get::<_, Option<i64>>(6).unwrap_or(0),
+        minimum,
+        stock,
+        reserved,
+        decimal: r.get(10),
+        available,
+        low: available <= 0 || (minimum > 0 && available <= minimum),
+    }
+}
+
+pub async fn inventory(db: &impl GenericClient, q: &str, category: &str, low_only: bool) -> Result<Vec<StockRow>, Error> {
+    let sql = format!(
+        r#"{INVENTORY} WHERE ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.barcode = $1) AND ($2 = '' OR p.category = $2)
+           ORDER BY lower(p.name), p.id"#
+    );
+    Ok(db.query(&sql, &[&q, &category]).await?.iter().map(stock_row).filter(|s| !low_only || s.low).collect())
+}
+
+pub async fn product(db: &impl GenericClient, id: &str) -> Result<Option<StockRow>, Error> {
+    Ok(db.query_opt(&format!("{INVENTORY} WHERE p.id = $1"), &[&id]).await?.as_ref().map(stock_row))
+}
+
+#[derive(Serialize)]
+pub struct Movement {
+    pub created_at: i64,
+    pub delta: i64,
+    pub kind: String,
+    pub reference: String,
+    pub operator: String,
+}
+
+pub async fn movements(db: &impl GenericClient, product: &str, limit: i64) -> Result<Vec<Movement>, Error> {
+    let rows = db
+        .query(
+            r#"SELECT m."createdAt", m."quantityDelta", m.kind, m."referenceId", COALESCE(o.name, m."operatorId")
+               FROM "StockMovement" m LEFT JOIN "Operator" o ON o.id = m."operatorId"
+               WHERE m."productId" = $1 ORDER BY m."createdAt" DESC, m.id DESC LIMIT $2"#,
+            &[&product, &limit],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| Movement {
+            created_at: r.get::<_, Option<i64>>(0).unwrap_or(0),
+            delta: r.get::<_, Option<i64>>(1).unwrap_or(0),
+            kind: r.get::<_, Option<String>>(2).unwrap_or_default(),
+            reference: r.get::<_, Option<String>>(3).unwrap_or_default(),
+            operator: r.get::<_, Option<String>>(4).unwrap_or_default(),
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+pub struct Receipt {
+    pub created_at: i64,
+    pub quantity: i64,
+    pub amount_paid: i64,
+    pub supplier: String,
+    pub operator: String,
+    pub reversal: String,
+}
+
+pub async fn receipts(db: &impl GenericClient, product: &str, limit: i64) -> Result<Vec<Receipt>, Error> {
+    let rows = db
+        .query(
+            r#"SELECT r."createdAt", r.quantity, r."amountPaid", COALESCE(r.supplier,''), COALESCE(o.name, r."operatorId"),
+               COALESCE(r."reversalReason",'') FROM "StockReceipt" r LEFT JOIN "Operator" o ON o.id = r."operatorId"
+               WHERE r."productId" = $1 ORDER BY r."createdAt" DESC LIMIT $2"#,
+            &[&product, &limit],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| Receipt {
+            created_at: r.get::<_, Option<i64>>(0).unwrap_or(0),
+            quantity: r.get::<_, Option<i64>>(1).unwrap_or(0),
+            amount_paid: r.get::<_, Option<i64>>(2).unwrap_or(0),
+            supplier: r.get(3),
+            operator: r.get::<_, Option<String>>(4).unwrap_or_default(),
+            reversal: r.get(5),
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+pub struct SaleRow {
+    pub id: String,
+    pub operator: String,
+    pub payment_method: String,
+    pub discount_reason: String,
+    pub void_reason: String,
+    pub voided_by: String,
+    pub created_at: i64,
+    pub subtotal: i64,
+    pub discount: i64,
+    pub total: i64,
+    pub cash: i64,
+    pub cost: i64,
+    pub voided_at: Option<i64>,
+    pub items: i64,
+    pub profit: i64,
+    pub change: i64,
+}
+
+fn sale_sql() -> String {
+    format!(
+        r#"SELECT s.id, COALESCE(s."operatorName",''), COALESCE(s."paymentMethod",''), COALESCE(s."discountReason",''),
+           COALESCE(s."voidReason",''), COALESCE(s."voidedBy",''), COALESCE(s."createdAt",0), COALESCE(s.subtotal,0),
+           COALESCE(s.discount,0), COALESCE(s.total,0), COALESCE(s."cashReceived",0),
+           COALESCE((SELECT SUM({LINE_COST}) FROM "SaleLine" l WHERE l."saleId" = s.id), 0)::bigint, s."voidedAt",
+           (SELECT COUNT(*) FROM "SaleLine" l WHERE l."saleId" = s.id) FROM "Sale" s"#
+    )
+}
+
+fn sale_row(r: &Row) -> SaleRow {
+    let (total, cash, cost): (i64, i64, i64) = (r.get(9), r.get(10), r.get(11));
+    SaleRow {
+        id: r.get(0),
+        operator: r.get(1),
+        payment_method: r.get(2),
+        discount_reason: r.get(3),
+        void_reason: r.get(4),
+        voided_by: r.get(5),
+        created_at: r.get(6),
+        subtotal: r.get(7),
+        discount: r.get(8),
+        total,
+        cash,
+        cost,
+        voided_at: r.get(12),
+        items: r.get(13),
+        profit: total - cost,
+        change: cash - total,
+    }
+}
+
+pub async fn sales(db: &impl GenericClient, from: i64, to: i64, operator: &str, limit: i64) -> Result<Vec<SaleRow>, Error> {
+    let sql = format!(
+        r#"{} WHERE s."createdAt" >= $1 AND s."createdAt" < $2 AND ($3 = '' OR s."operatorName" = $3)
+           ORDER BY s."createdAt" DESC, s.id DESC LIMIT $4"#,
+        sale_sql()
+    );
+    Ok(db.query(&sql, &[&from, &to, &operator, &limit]).await?.iter().map(sale_row).collect())
+}
+
+pub async fn sale(db: &impl GenericClient, id: &str) -> Result<Option<SaleRow>, Error> {
+    Ok(db.query_opt(&format!("{} WHERE s.id = $1", sale_sql()), &[&id]).await?.as_ref().map(sale_row))
+}
+
+#[derive(Serialize)]
+pub struct LineRow {
+    pub product_id: String,
+    pub name: String,
+    pub unit: String,
+    pub quantity: i64,
+    pub price: i64,
+    pub average_cost: i64,
+    pub total: i64,
+    pub cost: i64,
+}
+
+pub async fn sale_lines(db: &impl GenericClient, sale: &str) -> Result<Vec<LineRow>, Error> {
+    let sql = format!(
+        r#"SELECT l."productId", l."productName", COALESCE(l.unit,''), COALESCE(l.quantity,0), COALESCE(l.price,0),
+           COALESCE(l."averageCost",0), COALESCE(l.total,0), COALESCE({LINE_COST},0)
+           FROM "SaleLine" l WHERE l."saleId" = $1 ORDER BY lower(l."productName")"#
+    );
+    Ok(db
+        .query(&sql, &[&sale])
+        .await?
+        .iter()
+        .map(|r| LineRow {
+            product_id: r.get::<_, Option<String>>(0).unwrap_or_default(),
+            name: r.get::<_, Option<String>>(1).unwrap_or_default(),
+            unit: r.get(2),
+            quantity: r.get(3),
+            price: r.get(4),
+            average_cost: r.get(5),
+            total: r.get(6),
+            cost: r.get(7),
+        })
+        .collect())
+}
+
+pub async fn operators(db: &impl GenericClient) -> Result<Vec<String>, Error> {
+    Ok(db
+        .query(r#"SELECT DISTINCT "operatorName" FROM "Sale" WHERE "operatorName" IS NOT NULL ORDER BY 1"#, &[])
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
+}
+
+pub async fn categories(db: &impl GenericClient) -> Result<Vec<String>, Error> {
+    Ok(db.query(r#"SELECT name FROM "Category" ORDER BY lower(name)"#, &[]).await?.iter().map(|r| r.get(0)).collect())
+}
+
+#[derive(Serialize)]
+pub struct TicketRow {
+    pub id: String,
+    pub customer: String,
+    pub phone: String,
+    pub address: String,
+    pub device: String,
+    pub complaint: String,
+    pub stage: String,
+    pub technician: String,
+    pub payment_method: String,
+    pub created_at: i64,
+    pub estimate: Option<i64>,
+    pub approved: Option<i64>,
+    pub price: Option<i64>,
+    pub cash: Option<i64>,
+    pub picked_at: Option<i64>,
+    pub stage_changed_at: Option<i64>,
+    pub cancelled: bool,
+}
+
+const TICKET: &str = r#"SELECT id, COALESCE(customer,''), COALESCE(phone,''), COALESCE(address,''), COALESCE(device,''),
+    COALESCE(complaint,''), COALESCE(stage,''), COALESCE(technician,''), COALESCE("paymentMethod",''), COALESCE("createdAt",0),
+    estimate, approved, price, cash, "pickedAt", "stageChangedAt", COALESCE(cancelled,0) <> 0 FROM "Ticket""#;
+
+fn ticket_row(r: &Row) -> TicketRow {
+    TicketRow {
+        id: r.get(0),
+        customer: r.get(1),
+        phone: r.get(2),
+        address: r.get(3),
+        device: r.get(4),
+        complaint: r.get(5),
+        stage: r.get(6),
+        technician: r.get(7),
+        payment_method: r.get(8),
+        created_at: r.get(9),
+        estimate: r.get(10),
+        approved: r.get(11),
+        price: r.get(12),
+        cash: r.get(13),
+        picked_at: r.get(14),
+        stage_changed_at: r.get(15),
+        cancelled: r.get(16),
+    }
+}
+
+pub async fn tickets(db: &impl GenericClient, stage: &str, q: &str, limit: i64) -> Result<Vec<TicketRow>, Error> {
+    let sql = format!(
+        r#"{TICKET} WHERE ($1 = '' OR stage = $1) AND ($2 = '' OR customer ILIKE '%' || $2 || '%' OR phone ILIKE '%' || $2 || '%'
+           OR device ILIKE '%' || $2 || '%') ORDER BY "createdAt" DESC LIMIT $3"#
+    );
+    Ok(db.query(&sql, &[&stage, &q, &limit]).await?.iter().map(ticket_row).collect())
+}
+
+pub async fn ticket(db: &impl GenericClient, id: &str) -> Result<Option<TicketRow>, Error> {
+    Ok(db.query_opt(&format!("{TICKET} WHERE id = $1"), &[&id]).await?.as_ref().map(ticket_row))
+}
+
+#[derive(Serialize)]
+pub struct PartRow {
+    pub product_id: String,
+    pub name: String,
+    pub unit: String,
+    pub quantity: i64,
+    pub consumed: Option<i64>,
+    pub unit_cost: Option<i64>,
+}
+
+pub async fn ticket_parts(db: &impl GenericClient, ticket: &str) -> Result<Vec<PartRow>, Error> {
+    Ok(db
+        .query(
+            r#"SELECT r."productId", COALESCE(p.name, r."productId"), COALESCE(p.unit,''), COALESCE(r.quantity,0), r.consumed, r."unitCost"
+               FROM "RepairPart" r LEFT JOIN "Product" p ON p.id = r."productId" WHERE r."ticketId" = $1 ORDER BY 2"#,
+            &[&ticket],
+        )
+        .await?
+        .iter()
+        .map(|r| PartRow { product_id: r.get(0), name: r.get(1), unit: r.get(2), quantity: r.get(3), consumed: r.get(4), unit_cost: r.get(5) })
+        .collect())
+}
+
+#[derive(Serialize)]
+pub struct StageCount {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub n: i64,
+}
+
+pub async fn stage_counts(db: &impl GenericClient) -> Result<Vec<StageCount>, Error> {
+    let rows = db.query(r#"SELECT stage, COUNT(*) FROM "Ticket" WHERE COALESCE(cancelled,0) = 0 GROUP BY stage"#, &[]).await?;
+    Ok(fmt::STAGES
+        .iter()
+        .map(|(k, l)| StageCount {
+            key: k,
+            label: l,
+            n: rows.iter().find(|r| r.get::<_, Option<String>>(0).as_deref() == Some(*k)).map(|r| r.get(1)).unwrap_or(0),
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+pub struct AuditRow {
+    pub created_at: i64,
+    pub operator: String,
+    pub description: String,
+    pub reference: String,
+}
+
+pub async fn audits(db: &impl GenericClient, q: &str, offset: i64, limit: i64) -> Result<Vec<AuditRow>, Error> {
+    Ok(db
+        .query(
+            r#"SELECT COALESCE("createdAt",0), COALESCE("operatorName",''), COALESCE(description,''), COALESCE("referenceId",'')
+               FROM "AuditEvent" WHERE ($1 = '' OR description ILIKE '%' || $1 || '%' OR "operatorName" ILIKE '%' || $1 || '%')
+               ORDER BY "createdAt" DESC, id DESC LIMIT $2 OFFSET $3"#,
+            &[&q, &limit, &offset],
+        )
+        .await?
+        .iter()
+        .map(|r| AuditRow { created_at: r.get(0), operator: r.get(1), description: r.get(2), reference: r.get(3) })
+        .collect())
+}
+
+#[derive(Serialize)]
+pub struct DeviceRow {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub last_sync_at: Option<i64>,
+    pub last_seq: Option<i64>,
+    pub revoked_at: Option<i64>,
+}
+
+pub async fn devices(db: &impl GenericClient) -> Result<Vec<DeviceRow>, Error> {
+    Ok(db
+        .query("SELECT id, name, created_at, last_sync_at, last_seq, revoked_at FROM devices ORDER BY revoked_at IS NOT NULL, created_at DESC", &[])
+        .await?
+        .iter()
+        .map(|r| DeviceRow {
+            id: r.get(0),
+            name: r.get(1),
+            created_at: r.get(2),
+            last_sync_at: r.get(3),
+            last_seq: r.get(4),
+            revoked_at: r.get(5),
+        })
+        .collect())
+}
+
+pub async fn last_sync(db: &impl GenericClient) -> Option<i64> {
+    db.query_one("SELECT MAX(last_sync_at) FROM devices WHERE revoked_at IS NULL", &[]).await.ok().and_then(|r| r.get(0))
+}
+
+pub async fn store_name(db: &impl GenericClient) -> String {
+    db.query_opt(r#"SELECT "storeName" FROM "ReceiptSettings" WHERE id = 1"#, &[])
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.get::<_, Option<String>>(0))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "AJT POS".into())
+}
+
+pub async fn users(db: &impl GenericClient) -> Result<Vec<String>, Error> {
+    Ok(db.query("SELECT username FROM users ORDER BY lower(username)", &[]).await?.iter().map(|r| r.get(0)).collect())
+}

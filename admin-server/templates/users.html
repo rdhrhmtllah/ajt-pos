@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block content %}{% set d = data %}<h1>Pengguna</h1>
+<div class="grid"><div class="card"><div class="lbl">Pengguna terdaftar</div>{% for u in d.users %}<div class="kv"><span>{{ u }}</span><b>{% if u == d.me %}Anda{% endif %}</b></div>{% endfor %}
+<p class="small muted">Semua pengguna bisa melihat semua data, termasuk modal dan laba.</p></div>
+<form class="card" method="post" action="/pengguna"><div class="lbl">Tambah pengguna atau ganti sandi</div><input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="f">Nama pengguna<input name="nama" value="{{ d.me }}" autocapitalize="none" required></label>
+<label class="f">Sandi baru (minimal 10 karakter)<input name="sandi" type="password" autocomplete="new-password" minlength="10" required></label>
+<label class="f">Ulangi sandi<input name="ulang" type="password" autocomplete="new-password" minlength="10" required></label>
+<p><button class="btn pri">Simpan</button></p></form></div>{% endblock %}

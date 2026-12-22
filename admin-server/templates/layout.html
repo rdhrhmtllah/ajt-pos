@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>{{ title }} · {{ store }} admin</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+{% if user %}<header class="top"><div class="bar"><a class="brand" href="/">{{ store }} · Admin</a>
+{% if last_sync %}<span class="sync{% if last_sync|stale %} stale{% endif %}">Sinkron terakhir {{ last_sync|ago }} ({{ last_sync|dt }})</span>{% else %}<span class="sync stale">Belum ada data masuk dari HP</span>{% endif %}
+<span class="spacer"></span><span class="small muted">{{ user }}</span>
+<form method="post" action="/keluar"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn link">Keluar</button></form></div>
+<nav class="tabs">
+{% for key, href, label in [("ringkasan","/","Ringkasan"),("transaksi","/transaksi","Transaksi"),("stok","/stok","Stok"),("servis","/servis","Servis"),("laporan","/laporan","Laporan"),("log","/log","Log"),("perangkat","/perangkat","Perangkat"),("pengguna","/pengguna","Pengguna")] %}<a href="{{ href }}"{% if nav == key %} class="on"{% endif %}>{{ label }}</a>{% endfor %}
+</nav></header>{% endif %}
+<main>
+{% if flash %}<p class="note ok">{{ flash }}</p>{% endif %}{% if error %}<p class="note bad">{{ error }}</p>{% endif %}
+{% block content %}{% endblock %}
+</main></body></html>
+{% macro sales_table(rows) %}<div class="table"><table><thead><tr><th>Waktu</th><th>Petugas</th><th class="n hide-sm">Barang</th><th class="n">Total</th><th class="n hide-sm">Laba</th><th></th></tr></thead><tbody>
+{% for s in rows %}<tr class="{% if s.voided_at %}void{% endif %}"><td><a href="/transaksi/{{ s.id }}">{{ s.created_at|dt }}</a></td><td>{{ s.operator }}</td><td class="n hide-sm">{{ s.items }}</td><td class="n amt">{{ s.total|rp }}</td><td class="n amt hide-sm">{{ s.profit|rp }}</td><td>{% if s.voided_at %}<span class="chip bad">Batal</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">Belum ada transaksi.</td></tr>{% endfor %}</tbody></table></div>{% endmacro %}

@@ -1,0 +1,15 @@
+[Unit]
+Description=AJT POS server pusat (Rust + Postgres): sinkron HP + web admin
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/ajt-pos-admin/db.env
+ExecStart=%h/services/ajt-pos-admin/bin/ajt-admin serve 127.0.0.1:18797
+Restart=on-failure
+RestartSec=3
+MemoryMax=128M
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

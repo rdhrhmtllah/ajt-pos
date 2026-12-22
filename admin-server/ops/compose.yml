@@ -1,0 +1,42 @@
+# Database AJT POS (server pusat). Hanya terbuka di 127.0.0.1; diakses oleh backend saja.
+name: ajt-pos
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: ajt-pos-db
+    restart: unless-stopped
+    env_file: ${HOME}/.config/ajt-pos-admin/db.env
+    ports:
+      - "127.0.0.1:55440:5432"
+    volumes:
+      - ajt_pos_pgdata:/var/lib/postgresql/data
+    shm_size: 64m
+    mem_limit: 320m
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=20
+      - -c
+      - wal_buffers=4MB
+      - -c
+      - max_wal_size=256MB
+      - -c
+      - min_wal_size=64MB
+      - -c
+      - timezone=Asia/Jakarta
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ajt -d ajt_pos"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+volumes:
+  ajt_pos_pgdata:
+    name: ajt_pos_pgdata

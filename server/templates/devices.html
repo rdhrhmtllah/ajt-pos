@@ -1,9 +1,0 @@
-{{define "content"}}{{$d := .Data}}<h1>Perangkat</h1>
-{{if $d.Code}}<div class="card" style="margin-bottom:12px"><div class="lbl">Kode pairing (berlaku sampai {{$d.Expires}} WIB, sekali pakai)</div><div class="code">{{$d.Code}}</div>
-<p class="small">Di HP kasir: buka AJT POS → Setelan → <b>Server pusat</b> (mode pemilik), isi alamat server <b>{{$d.Server}}</b>, lalu masukkan kode ini dan tekan <b>Hubungkan</b>.</p></div>{{end}}
-<form method="post" action="/perangkat/kode" style="margin-bottom:12px"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn pri">Buat kode pairing HP baru</button></form>
-<div class="table"><table><thead><tr><th>Nama</th><th>Didaftarkan</th><th>Sinkron terakhir</th><th></th></tr></thead><tbody>
-{{range $d.Devices}}<tr><td>{{.Name}}{{if .RevokedAt.Valid}} <span class="chip">dicabut</span>{{end}}</td><td>{{dt .CreatedAt}}</td><td>{{if .LastSyncAt.Valid}}{{dt .LastSyncAt.Int64}} <span class="small muted">({{ago .LastSyncAt.Int64}})</span>{{else}}<span class="muted">belum</span>{{end}}</td>
-<td>{{if not .RevokedAt.Valid}}<form method="post" action="/perangkat/{{.ID}}/cabut"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn bad">Cabut akses</button></form>{{end}}</td></tr>
-{{else}}<tr><td colspan="4" class="muted">Belum ada perangkat.</td></tr>{{end}}</tbody></table></div>
-<p class="small muted">Mencabut akses menghentikan kiriman dari HP itu. Data yang sudah masuk tetap tersimpan.</p>{{end}}

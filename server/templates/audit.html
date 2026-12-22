@@ -1,6 +1,0 @@
-{{define "content"}}{{$d := .Data}}<h1>Log aktivitas</h1>
-<form class="filter" method="get"><label class="f">Cari<input type="search" name="q" value="{{$d.Q}}" placeholder="Petugas atau kegiatan"></label><button class="btn">Cari</button></form>
-<div class="table"><table><thead><tr><th>Waktu</th><th>Petugas</th><th>Kegiatan</th></tr></thead><tbody>
-{{range $d.Events}}<tr><td style="white-space:nowrap">{{dt .CreatedAt}}</td><td>{{.Operator}}</td><td>{{.Description}}</td></tr>{{else}}<tr><td colspan="3" class="muted">Belum ada aktivitas.</td></tr>{{end}}
-</tbody></table></div>
-<div class="pager">{{if gt $d.Page 1}}<a class="btn" href="/log?hal={{add $d.Page -1}}&q={{$d.Q}}">← Lebih baru</a>{{else}}<span></span>{{end}}{{if $d.More}}<a class="btn" href="/log?hal={{add $d.Page 1}}&q={{$d.Q}}">Lebih lama →</a>{{end}}</div>{{end}}

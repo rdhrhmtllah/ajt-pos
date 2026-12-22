@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block content %}{% set d = data %}<h1>Log aktivitas</h1>
+<form class="filter" method="get"><label class="f">Cari<input type="search" name="q" value="{{ d.q }}" placeholder="Petugas atau kegiatan"></label><button class="btn">Cari</button></form>
+<div class="table"><table><thead><tr><th>Waktu</th><th>Petugas</th><th>Kegiatan</th></tr></thead><tbody>
+{% for e in d.events %}<tr><td style="white-space:nowrap">{{ e.created_at|dt }}</td><td>{{ e.operator }}</td><td>{{ e.description }}</td></tr>{% else %}<tr><td colspan="3" class="muted">Belum ada aktivitas.</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="pager">{% if d.page > 1 %}<a class="btn" href="/log?hal={{ d.page - 1 }}&amp;q={{ d.q|urlencode }}">← Lebih baru</a>{% else %}<span></span>{% endif %}{% if d.more %}<a class="btn" href="/log?hal={{ d.page + 1 }}&amp;q={{ d.q|urlencode }}">Lebih lama →</a>{% endif %}</div>{% endblock %}

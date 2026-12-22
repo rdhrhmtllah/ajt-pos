@@ -1,0 +1,9 @@
+{% extends "layout.html" %}{% block content %}{% set d = data %}<h1>Perangkat</h1>
+{% if d.code %}<div class="card" style="margin-bottom:12px"><div class="lbl">Kode pairing (berlaku sampai {{ d.expires }} WIB, sekali pakai)</div><div class="code">{{ d.code }}</div>
+<p class="small">Di HP kasir: buka AJT POS → Setelan → <b>Server pusat</b> (mode pemilik), isi alamat server <b>{{ d.server }}</b>, lalu masukkan kode ini dan tekan <b>Hubungkan</b>.</p></div>{% endif %}
+<form method="post" action="/perangkat/kode" style="margin-bottom:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn pri">Buat kode pairing HP baru</button></form>
+<div class="table"><table><thead><tr><th>Nama</th><th>Didaftarkan</th><th>Sinkron terakhir</th><th></th></tr></thead><tbody>
+{% for v in d.devices %}<tr><td>{{ v.name }}{% if v.revoked_at %} <span class="chip">dicabut</span>{% endif %}</td><td>{{ v.created_at|dt }}</td><td>{% if v.last_sync_at %}{{ v.last_sync_at|dt }} <span class="small muted">({{ v.last_sync_at|ago }})</span>{% else %}<span class="muted">belum</span>{% endif %}</td>
+<td>{% if not v.revoked_at %}<form method="post" action="/perangkat/{{ v.id }}/cabut"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn bad">Cabut akses</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">Belum ada perangkat.</td></tr>{% endfor %}</tbody></table></div>
+<p class="small muted">Mencabut akses menghentikan kiriman dari HP itu. Data yang sudah masuk tetap tersimpan.</p>{% endblock %}
