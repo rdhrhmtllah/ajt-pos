@@ -23,6 +23,7 @@ import java.time.Instant
 internal fun SettingsScreen(model: StoreViewModel, openPrinter: () -> Unit) {
     val context = LocalContext.current
     val version = remember_version(context)
+    val build = remember_build(context)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         OutlinedButton(onClick = openPrinter, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) {
             Text("Printer struk")
@@ -46,6 +47,7 @@ internal fun SettingsScreen(model: StoreViewModel, openPrinter: () -> Unit) {
         OutlinedPanel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 AmountRow("Aplikasi", "AJT POS $version")
+                AmountRow("Build", build)
                 AmountRow("Pembayaran", "Tunai")
                 Text("Data tersimpan hanya di perangkat ini. Buat cadangan berkala dan simpan sandinya di tempat aman.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -56,6 +58,16 @@ internal fun SettingsScreen(model: StoreViewModel, openPrinter: () -> Unit) {
 
 private fun remember_version(context: android.content.Context): String =
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+
+private fun remember_build(context: android.content.Context): String {
+    val code = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+    }.getOrNull()
+    val debug = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    val kind = if (debug) "Debug" else "Rilis"
+    return if (code == null) kind else "$code · $kind"
+}
 
 @Composable
 private fun BackupStatusCard(model: StoreViewModel) {
