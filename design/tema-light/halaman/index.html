@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AJT POS · Pilih tema light</title>
+<style>
+:root{color-scheme:light;--ink:#151B2E;--mut:#505871;--line:#D5D9E8;--pri:#4035B3}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#F6F7FB}
+main{max-width:1180px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}p.lead{margin:0 0 20px;color:var(--mut);max-width:70ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+label.card{display:flex;flex-direction:column;background:#fff;border:2px solid var(--line);border-radius:16px;padding:14px;cursor:pointer}
+label.card:has(input:checked){border-color:var(--pri);box-shadow:0 0 0 3px #E8E5FF}
+.card img{width:100%;border-radius:10px;background:#d8dbe3}
+.head{display:flex;align-items:center;gap:8px;margin:12px 0 4px}.head h2{font-size:17px;margin:0}
+.char{color:var(--mut);margin:0 0 10px}
+.sw{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;font-size:11px;color:var(--mut)}
+.sw div{display:flex;flex-direction:column;gap:3px}.sw i{height:28px;border-radius:6px;border:1px solid rgba(0,0,0,.12)}
+.sw code{font-size:11px}
+fieldset{border:0;margin:24px 0 0;padding:0}legend{font-weight:600;margin-bottom:8px}
+.modes{display:flex;flex-wrap:wrap;gap:8px}.modes label{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}
+.modes label:has(input:checked){border-color:var(--pri);background:#EFEDFF}
+.note{color:var(--mut);font-size:14px;margin-top:6px}
+textarea{width:100%;min-height:70px;margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+button{margin-top:16px;background:var(--pri);color:#fff;border:0;border-radius:24px;padding:12px 28px;font:600 16px system-ui;cursor:pointer}
+#st{margin-left:12px;color:var(--mut)}
+</style></head><body><main>
+<h1>AJT POS: pilih tema light</h1>
+<p class="lead">Ketiga opsi memakai design system AJT POS yang sudah ada: bentuk sudut, tipografi, skala spasi, dan warna status (hijau/kuning/merah) tidak berubah. Yang berbeda hanya warna latar, permukaan, aksen utama, dan teks. Semua lolos kontras WCAG AA (teks utama ≥ 15:1, tombol bayar ≥ 8,8:1). Gambarnya mockup layar Kasir, belum screenshot dari HP.</p>
+<form id="f"><div class="grid">
+<label class="card"><img src="opsi-A.png" alt="Mockup layar kasir opsi A"><div class="head"><input type="radio" name="tema" value="A · Indigo Toko" checked><h2>A · Indigo Toko</h2></div>
+<p class="char">Tema light bawaan design system. Latar abu kebiruan, kartu putih, aksen indigo. Paling rapi dan netral; tidak perlu mengubah warna, hanya diberi pilihan agar bisa dipaksa terang.</p>
+<div class="sw"><div><i style="background:#F6F7FB"></i>latar<code>#F6F7FB</code></div><div><i style="background:#FFFFFF"></i>kartu<code>#FFFFFF</code></div><div><i style="background:#4035B3"></i>utama<code>#4035B3</code></div><div><i style="background:#151B2E"></i>teks<code>#151B2E</code></div><div><i style="background:#E8E5FF"></i>aksen<code>#E8E5FF</code></div></div></label>
+<label class="card"><img src="opsi-B.png" alt="Mockup layar kasir opsi B"><div class="head"><input type="radio" name="tema" value="B · Kertas Struk"><h2>B · Kertas Struk</h2></div>
+<p class="char">Latar krem hangat seperti kertas struk, abu-abu netral kecokelatan, indigo sedikit lebih pekat. Lebih lembut di mata untuk dipakai seharian di toko.</p>
+<div class="sw"><div><i style="background:#F7F5F0"></i>latar<code>#F7F5F0</code></div><div><i style="background:#FFFFFF"></i>kartu<code>#FFFFFF</code></div><div><i style="background:#3A2FA8"></i>utama<code>#3A2FA8</code></div><div><i style="background:#1C1A17"></i>teks<code>#1C1A17</code></div><div><i style="background:#ECE9FB"></i>aksen<code>#ECE9FB</code></div></div></label>
+<label class="card"><img src="opsi-C.png" alt="Mockup layar kasir opsi C"><div class="head"><input type="radio" name="tema" value="C · Terang Kontras"><h2>C · Terang Kontras</h2></div>
+<p class="char">Latar putih penuh, garis tepi lebih tegas, indigo paling gelap, teks hampir hitam. Paling mudah dibaca di bawah lampu terang atau sinar matahari dekat pintu toko.</p>
+<div class="sw"><div><i style="background:#FFFFFF"></i>latar<code>#FFFFFF</code></div><div><i style="background:#F3F4F9"></i>navigasi<code>#F3F4F9</code></div><div><i style="background:#2E2690"></i>utama<code>#2E2690</code></div><div><i style="background:#0B1020"></i>teks<code>#0B1020</code></div><div><i style="background:#E3E0FF"></i>aksen<code>#E3E0FF</code></div></div></label>
+</div>
+<fieldset><legend>Pilihan di Setelan → Tampilan</legend><div class="modes">
+<label><input type="radio" name="awal" value="Terang sebagai bawaan" checked> Terang sebagai bawaan</label>
+<label><input type="radio" name="awal" value="Ikuti sistem sebagai bawaan"> Ikuti sistem sebagai bawaan</label></div>
+<p class="note">Di Setelan akan ada tiga pilihan: Ikuti sistem, Terang, Gelap. Ini menentukan mana yang aktif saat aplikasi pertama dibuka setelah update. Tema gelap tidak diubah.</p></fieldset>
+<fieldset><legend>Catatan (opsional)</legend><textarea name="catatan" placeholder="Misalnya: opsi B tapi tombolnya lebih terang"></textarea></fieldset>
+<button type="submit">Kirim pilihan</button><span id="st"></span></form>
+<script>
+const f=document.getElementById('f'),st=document.getElementById('st');
+f.addEventListener('submit',e=>{e.preventDefault();const d=new FormData(f);
+ const answer={tema:d.get('tema'),bawaan:d.get('awal')};if(d.get('catatan').trim())answer.catatan=d.get('catatan').trim();
+ if(window.parent===window){st.textContent='Buka halaman ini di Turnline untuk mengirim pilihan.';return}
+ window.parent.postMessage({turnline:'answer',answer},'*');st.textContent='Pilihan diisi ke kotak catatan Turnline; tekan kirim di sana.'});
+addEventListener('message',e=>{if(e.data&&e.data.turnline==='sent')st.textContent='Terkirim.'});
+</script></main></body></html>
