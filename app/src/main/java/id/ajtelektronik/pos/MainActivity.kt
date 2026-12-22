@@ -220,10 +220,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val appearance = application.getSharedPreferences(testEnvironment?.let { "${it.name}-tampilan" } ?: "tampilan", android.content.Context.MODE_PRIVATE)
-    var themeMode by mutableStateOf(ThemeMode.fromKey(appearance.getString("mode", null)))
+    internal var themeMode by mutableStateOf(ThemeMode.fromKey(appearance.getString("mode", null)))
         private set
 
-    fun updateThemeMode(mode: ThemeMode) {
+    internal fun updateThemeMode(mode: ThemeMode) {
         themeMode = mode
         appearance.edit().putString("mode", mode.key).apply()
     }
