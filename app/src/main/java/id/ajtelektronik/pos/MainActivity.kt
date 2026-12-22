@@ -68,7 +68,15 @@ class MainActivity : ComponentActivity() {
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val testEnvironment = environmentForTest
     private val database = Room.databaseBuilder(application, StoreDatabase::class.java, testEnvironment?.name ?: "ajt-pos.db")
-        .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7).build()
+        .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7)
+        .apply {
+            // Trigger antrean sinkron dipasang ulang setiap database dibuka selama HP terhubung ke server pusat.
+            if (testEnvironment == null) addCallback(object : androidx.room.RoomDatabase.Callback() {
+                override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) = ServerSync.onDatabaseOpen(application, db)
+            })
+        }
+        .build()
+    internal val serverSync: ServerSync? = if (testEnvironment == null) ServerSync(application, database, viewModelScope).also { it.start() } else null
     private val store = StoreRepository(database, android.provider.Settings.Global.getInt(application.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
     val staffNames = store.staffNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })

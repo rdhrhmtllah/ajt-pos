@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>{{.Title}} · {{.Store}} admin</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+{{if .User}}<header class="top"><div class="bar"><a class="brand" href="/">{{.Store}} · Admin</a>
+{{if .LastSync.Valid}}<span class="sync{{if stale .LastSync.Int64}} stale{{end}}">Sinkron terakhir {{ago .LastSync.Int64}} ({{dt .LastSync.Int64}})</span>{{else}}<span class="sync stale">Belum ada data masuk dari HP</span>{{end}}
+<span class="spacer"></span><span class="small muted">{{.User}}</span>
+<form method="post" action="/keluar"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn link">Keluar</button></form></div>
+<nav class="tabs">
+<a href="/" {{if eq .Nav "ringkasan"}}class="on"{{end}}>Ringkasan</a><a href="/transaksi" {{if eq .Nav "transaksi"}}class="on"{{end}}>Transaksi</a>
+<a href="/stok" {{if eq .Nav "stok"}}class="on"{{end}}>Stok</a><a href="/servis" {{if eq .Nav "servis"}}class="on"{{end}}>Servis</a>
+<a href="/laporan" {{if eq .Nav "laporan"}}class="on"{{end}}>Laporan</a><a href="/log" {{if eq .Nav "log"}}class="on"{{end}}>Log</a>
+<a href="/perangkat" {{if eq .Nav "perangkat"}}class="on"{{end}}>Perangkat</a><a href="/pengguna" {{if eq .Nav "pengguna"}}class="on"{{end}}>Pengguna</a>
+</nav></header>{{end}}
+<main>
+{{if .Flash}}<p class="note ok">{{.Flash}}</p>{{end}}{{if .Error}}<p class="note bad">{{.Error}}</p>{{end}}
+{{template "content" .}}
+</main></body></html>
+{{define "salesTable"}}<div class="table"><table><thead><tr><th>Waktu</th><th>Petugas</th><th class="n hide-sm">Barang</th><th class="n">Total</th><th class="n hide-sm">Laba</th><th></th></tr></thead><tbody>
+{{range .}}<tr class="{{if .VoidedAt.Valid}}void{{end}}"><td><a href="/transaksi/{{.ID}}">{{dt .CreatedAt}}</a></td><td>{{.Operator}}</td><td class="n hide-sm">{{.Items}}</td><td class="n amt">{{rp .Total}}</td><td class="n amt hide-sm">{{rp .Profit}}</td><td>{{if .VoidedAt.Valid}}<span class="chip bad">Batal</span>{{end}}</td></tr>
+{{else}}<tr><td colspan="6" class="muted">Belum ada transaksi.</td></tr>{{end}}</tbody></table></div>{{end}}

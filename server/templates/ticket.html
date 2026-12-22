@@ -1,0 +1,14 @@
+{{define "content"}}{{$t := .Data.T}}<p class="small"><a href="/servis">← Servis</a></p>
+<h1>{{$t.Device}} <span class="muted small">· {{$t.Customer}}</span></h1>
+<div class="grid"><div class="card"><div class="lbl">Pelanggan</div><div class="kv"><span>Nama</span><b>{{$t.Customer}}</b></div><div class="kv"><span>Nomor HP</span><b>{{$t.Phone}}</b></div>
+<div class="kv"><span>Alamat</span><b>{{or $t.Address "—"}}</b></div></div>
+<div class="card"><div class="lbl">Servis</div><div class="kv"><span>Tahap</span><b>{{if $t.Cancelled}}Batal{{else}}{{stageLabel $t.Stage}}{{end}}</b></div><div class="kv"><span>Teknisi</span><b>{{or $t.Technician "—"}}</b></div>
+<div class="kv"><span>Masuk</span><b>{{dt $t.CreatedAt}}</b></div>{{if $t.StageChangedAt.Valid}}<div class="kv"><span>Tahap berubah</span><b>{{dt $t.StageChangedAt.Int64}}</b></div>{{end}}
+{{if $t.PickedAt.Valid}}<div class="kv"><span>Diambil</span><b>{{dt $t.PickedAt.Int64}}</b></div>{{end}}</div>
+<div class="card"><div class="lbl">Biaya</div><div class="kv"><span>Perkiraan</span><b>{{if $t.Estimate.Valid}}{{rp $t.Estimate.Int64}}{{else}}—{{end}}</b></div>
+<div class="kv"><span>Disetujui</span><b>{{if $t.Approved.Valid}}{{rp $t.Approved.Int64}}{{else}}—{{end}}</b></div><div class="kv"><span>Harga akhir</span><b>{{if $t.Price.Valid}}{{rp $t.Price.Int64}}{{else}}—{{end}}</b></div>
+<div class="kv"><span>Dibayar</span><b>{{if $t.Cash.Valid}}{{rp $t.Cash.Int64}}{{with $t.PaymentMethod}} ({{.}}){{end}}{{else}}—{{end}}</b></div></div></div>
+<h2>Keluhan</h2><div class="card">{{$t.Complaint}}</div>
+<h2>Suku cadang</h2><div class="table"><table><thead><tr><th>Barang</th><th class="n">Dicatat</th><th class="n">Terpakai</th><th class="n">Modal/satuan</th></tr></thead><tbody>
+{{range .Data.Parts}}<tr><td><a href="/stok/{{.ProductID}}">{{.Name}}</a></td><td class="n">{{qty .Quantity}} {{.Unit}}</td><td class="n">{{if .Consumed.Valid}}{{qty .Consumed.Int64}}{{else}}—{{end}}</td><td class="n">{{if .UnitCost.Valid}}{{rp .UnitCost.Int64}}{{else}}—{{end}}</td></tr>
+{{else}}<tr><td colspan="4" class="muted">Belum ada suku cadang.</td></tr>{{end}}</tbody></table></div>{{end}}

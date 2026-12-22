@@ -1,0 +1,7 @@
+{{define "content"}}<form class="login" method="post" action="/masuk">
+<h1>{{.Store}} · Admin</h1><p class="muted small">Masuk untuk melihat data toko.</p>
+{{with .Data.Error}}<p class="note bad">{{.}}</p>{{end}}
+<input type="hidden" name="ke" value="{{.Data.Next}}">
+<label for="nama">Nama pengguna</label><input id="nama" name="nama" value="{{.Data.Name}}" autocomplete="username" autocapitalize="none" required autofocus>
+<label for="sandi">Sandi</label><input id="sandi" name="sandi" type="password" autocomplete="current-password" required>
+<button class="btn pri">Masuk</button></form>{{end}}

@@ -34,6 +34,10 @@ internal fun SettingsScreen(model: StoreViewModel, openPrinter: () -> Unit) {
         }
         SectionHeader("Cadangan data")
         BackupStatusCard(model)
+        model.serverSync?.let { sync ->
+            SectionHeader("Server pusat")
+            ServerSyncCard(sync, model.ownerMode)
+        }
         SectionHeader("Mode pemilik")
         OutlinedPanel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {

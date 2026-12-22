@@ -1,0 +1,10 @@
+{{define "content"}}{{$d := .Data}}<h1>Laporan {{$d.MonthLabel}}</h1>
+<div class="filter" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><a class="btn" href="/laporan?bulan={{$d.Prev}}">← Bulan sebelumnya</a><a class="btn" href="/laporan?bulan={{$d.Next}}">Bulan berikutnya →</a>
+<a class="btn pri" href="/laporan.csv?bulan={{$d.Month}}">Unduh CSV</a></div>
+<div class="grid" style="margin-bottom:12px"><div class="card"><div class="lbl">Penjualan</div><div class="big">{{rp $d.Sum.Sales}}</div><div class="kv"><span>Transaksi</span><b>{{$d.Sum.Count}}</b></div></div>
+<div class="card"><div class="lbl">Laba kotor</div><div class="big">{{rp $d.Sum.Profit}}</div><div class="kv"><span>Modal terjual</span><b>{{rp $d.Sum.Cost}}</b></div></div>
+<div class="card"><div class="lbl">Servis diambil</div><div class="big">{{rp $d.Sum.Service}}</div><div class="kv"><span>Diskon</span><b>{{rp $d.Sum.Discount}}</b></div></div></div>
+<div class="table"><table><thead><tr><th>Tanggal</th><th class="n">Trx</th><th class="n">Penjualan</th><th class="n hide-sm">Diskon</th><th class="n hide-sm">Modal</th><th class="n">Laba</th><th class="n">Servis</th></tr></thead><tbody>
+{{range $d.Days}}<tr{{if not .Count}} class="muted"{{end}}><td><a href="/transaksi?dari={{.Day}}&sampai={{.Day}}">{{dateLabel .Day}}</a></td><td class="n">{{.Count}}</td><td class="n">{{rp .Sales}}</td><td class="n hide-sm">{{rp .Discount}}</td><td class="n hide-sm">{{rp .Cost}}</td><td class="n">{{rp .Profit}}</td><td class="n">{{rp .Service}}</td></tr>{{end}}
+</tbody><tfoot><tr><td>Jumlah</td><td class="n">{{$d.Sum.Count}}</td><td class="n">{{rp $d.Sum.Sales}}</td><td class="n hide-sm">{{rp $d.Sum.Discount}}</td><td class="n hide-sm">{{rp $d.Sum.Cost}}</td><td class="n">{{rp $d.Sum.Profit}}</td><td class="n">{{rp $d.Sum.Service}}</td></tr></tfoot></table></div>
+<p class="small muted">Penjualan yang dibatalkan tidak dihitung. Laba kotor = penjualan − modal rata-rata barang terjual, sama dengan laporan di aplikasi. Jam mengikuti WIB.</p>{{end}}
