@@ -2,6 +2,7 @@ package id.ajtelektronik.pos
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -11,6 +12,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -19,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import java.time.Instant
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(model: StoreViewModel, openPrinter: () -> Unit) {
     val context = LocalContext.current
@@ -41,7 +45,18 @@ internal fun SettingsScreen(model: StoreViewModel, openPrinter: () -> Unit) {
         }
         SectionHeader("Tampilan")
         OutlinedPanel(Modifier.fillMaxWidth()) {
-            Text("Tema terang atau gelap mengikuti pengaturan sistem perangkat.", Modifier.padding(Space.lg), style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Text("Tema", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(selected = model.themeMode == mode, onClick = { model.updateThemeMode(mode) },
+                            label = { Text(mode.label, maxLines = 1) })
+                    }
+                }
+                Text(if (model.themeMode == ThemeMode.SYSTEM) "Terang atau gelap mengikuti pengaturan sistem perangkat."
+                    else "Tema ${model.themeMode.label.lowercase()} dipakai walaupun sistem perangkat memakai tema lain.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         SectionHeader("Tentang")
         OutlinedPanel(Modifier.fillMaxWidth()) {

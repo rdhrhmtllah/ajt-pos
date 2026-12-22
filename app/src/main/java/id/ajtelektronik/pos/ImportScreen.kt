@@ -499,7 +499,7 @@ private fun ExistingRowCard(row: ImportRow, old: Product, mode: ExistingMode) {
 @Composable
 private fun ErrorRowCard(error: ImportError) {
     val scheme = MaterialTheme.colorScheme
-    val soft = if (androidx.compose.foundation.isSystemInDarkTheme()) 0.3f else 0.55f
+    val soft = if (LocalDarkTheme.current) 0.3f else 0.55f
     RowCard(container = scheme.errorContainer.copy(alpha = soft), border = scheme.error.copy(alpha = 0.3f)) {
         Row(Modifier.padding(Space.md), horizontalArrangement = Arrangement.spacedBy(Space.md), verticalAlignment = Alignment.Top) {
             Surface(color = scheme.error, contentColor = scheme.onError, shape = MaterialTheme.shapes.extraSmall) {

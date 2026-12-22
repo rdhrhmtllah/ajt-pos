@@ -4,9 +4,11 @@ import android.app.Application
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,10 +34,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            AjtTheme {
+            val dark = model.themeMode.isDark()
+            // Ikon status bar dan navigasi mengikuti tema aplikasi, bukan tema sistem.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(lightNavScrim, darkNavScrim) { dark },
+                )
+                onDispose {}
+            }
+            AjtTheme(dark = dark) {
                 StoreApp(model)
             }
         }
+    }
+
+    private companion object {
+        val lightNavScrim = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        val darkNavScrim = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
     }
 
     override fun onResume() {
@@ -201,6 +217,15 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             notice = "Cadangan tersimpan"
         }
         done()
+    }
+
+    private val appearance = application.getSharedPreferences(testEnvironment?.let { "${it.name}-tampilan" } ?: "tampilan", android.content.Context.MODE_PRIVATE)
+    var themeMode by mutableStateOf(ThemeMode.fromKey(appearance.getString("mode", null)))
+        private set
+
+    fun updateThemeMode(mode: ThemeMode) {
+        themeMode = mode
+        appearance.edit().putString("mode", mode.key).apply()
     }
 
     var ownerMode by mutableStateOf(false)

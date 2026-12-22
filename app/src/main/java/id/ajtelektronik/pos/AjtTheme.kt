@@ -83,6 +83,28 @@ private val darkAjt = AjtColors(
 
 internal val LocalAjtColors = staticCompositionLocalOf { lightAjt }
 
+/** True bila tema gelap sedang aktif (mengikuti pilihan di Setelan, bukan hanya sistem). */
+internal val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/** Pilihan tampilan di Setelan. Bawaan aplikasi: Terang. */
+internal enum class ThemeMode(val key: String, val label: String) {
+    SYSTEM("sistem", "Ikuti sistem"),
+    LIGHT("terang", "Terang"),
+    DARK("gelap", "Gelap");
+
+    companion object {
+        val DEFAULT = LIGHT
+        fun fromKey(key: String?): ThemeMode = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+@Composable
+internal fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
 internal object Ajt {
     val colors: AjtColors
         @Composable @ReadOnlyComposable get() = LocalAjtColors.current
@@ -157,7 +179,7 @@ private fun typography(): Typography {
 
 @Composable
 internal fun AjtTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalAjtColors provides if (dark) darkAjt else lightAjt) {
+    CompositionLocalProvider(LocalAjtColors provides if (dark) darkAjt else lightAjt, LocalDarkTheme provides dark) {
         MaterialTheme(
             colorScheme = if (dark) darkScheme else lightScheme,
             shapes = shapes,
