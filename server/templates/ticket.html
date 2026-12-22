@@ -10,5 +10,5 @@
 <div class="kv"><span>Dibayar</span><b>{{if $t.Cash.Valid}}{{rp $t.Cash.Int64}}{{with $t.PaymentMethod}} ({{.}}){{end}}{{else}}—{{end}}</b></div></div></div>
 <h2>Keluhan</h2><div class="card">{{$t.Complaint}}</div>
 <h2>Suku cadang</h2><div class="table"><table><thead><tr><th>Barang</th><th class="n">Dicatat</th><th class="n">Terpakai</th><th class="n">Modal/satuan</th></tr></thead><tbody>
-{{range .Data.Parts}}<tr><td><a href="/stok/{{.ProductID}}">{{.Name}}</a></td><td class="n">{{qty .Quantity}} {{.Unit}}</td><td class="n">{{if .Consumed.Valid}}{{qty .Consumed.Int64}}{{else}}—{{end}}</td><td class="n">{{if .UnitCost.Valid}}{{rp .UnitCost.Int64}}{{else}}—{{end}}</td></tr>
+{{range .Data.Parts}}<tr><td><a href="/stok/{{.ProductID}}">{{.Name}}</a></td><td class="n">{{qty .Quantity}} {{unit .Unit}}</td><td class="n">{{if .Consumed.Valid}}{{qty .Consumed.Int64}}{{else}}—{{end}}</td><td class="n">{{if .UnitCost.Valid}}{{rp .UnitCost.Int64}}{{else}}—{{end}}</td></tr>
 {{else}}<tr><td colspan="4" class="muted">Belum ada suku cadang.</td></tr>{{end}}</tbody></table></div>{{end}}

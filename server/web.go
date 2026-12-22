@@ -73,6 +73,17 @@ func qty(units int64) string {
 	return out
 }
 
+// Sama dengan UnitOfSale di aplikasi: PCS → pcs, METER → m, satuan lain apa adanya.
+func unitLabel(code string) string {
+	switch code {
+	case "PCS":
+		return "pcs"
+	case "METER":
+		return "m"
+	}
+	return code
+}
+
 func dt(ms int64) string {
 	t := time.UnixMilli(ms).In(wib)
 	return fmt.Sprintf("%d %s %d %02d.%02d", t.Day(), bulan[t.Month()-1], t.Year(), t.Hour(), t.Minute())
@@ -101,7 +112,7 @@ func ago(ms int64) string {
 }
 
 var funcs = template.FuncMap{
-	"rp": rp, "qty": qty, "dt": dt, "ago": ago, "dateLabel": dateLabel, "stageLabel": stageLabel,
+	"rp": rp, "qty": qty, "unit": unitLabel, "dt": dt, "ago": ago, "dateLabel": dateLabel, "stageLabel": stageLabel,
 	"kindLabel": func(k string) string {
 		switch k {
 		case "MASUK":
@@ -305,7 +316,7 @@ func (a *app) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 	for _, p := range []struct {
 		l    string
 		f, t time.Time
-	}{{"Hari ini", today, today.AddDate(0, 0, 1)}, {"Minggu ini", monday, today.AddDate(0, 0, 1)}, {"Bulan ini", month, today.AddDate(0, 0, 1)}} {
+	}{{"hari ini", today, today.AddDate(0, 0, 1)}, {"minggu ini", monday, today.AddDate(0, 0, 1)}, {"bulan ini", month, today.AddDate(0, 0, 1)}} {
 		t, err := totals(a.db, p.f, p.t)
 		if err != nil {
 			a.fail(w, err)

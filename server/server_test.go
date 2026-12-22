@@ -235,7 +235,7 @@ func TestPagesNeedLoginAndRender(t *testing.T) {
 		"/transaksi":        "Rp15.000",
 		"/transaksi/s1":     "Pelanggan tetap",
 		"/stok":             "Kabel NYM 2x1,5",
-		"/stok/p1":          "181 METER",
+		"/stok/p1":          "181 m",
 		"/servis":           "Budi",
 		"/servis/t1":        "Mati total &lt;b&gt;",
 		"/laporan":          "Rp175.000",

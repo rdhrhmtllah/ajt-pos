@@ -1,7 +1,7 @@
 {{define "content"}}{{$p := .Data.P}}<p class="small"><a href="/stok">← Stok</a></p><h1>{{$p.Name}}</h1>
-<div class="grid"><div class="card"><div class="lbl">Tersedia</div><div class="big">{{qty $p.Available}} {{$p.Unit}}</div>
+<div class="grid"><div class="card"><div class="lbl">Tersedia</div><div class="big">{{qty $p.Available}} {{unit $p.Unit}}</div>
 <div class="kv"><span>Stok fisik</span><b>{{qty $p.Stock}}</b></div><div class="kv"><span>Ditahan servis</span><b>{{qty $p.Reserved}}</b></div><div class="kv"><span>Minimum</span><b>{{qty $p.Minimum}}</b></div></div>
-<div class="card"><div class="kv"><span>Kategori</span><b>{{$p.Category}}</b></div><div class="kv"><span>Harga jual</span><b>{{rp $p.Price}} / {{$p.Unit}}</b></div>
+<div class="card"><div class="kv"><span>Kategori</span><b>{{$p.Category}}</b></div><div class="kv"><span>Harga jual</span><b>{{rp $p.Price}} / {{unit $p.Unit}}</b></div>
 <div class="kv"><span>Modal rata-rata</span><b>{{rp $p.AverageCost}}</b></div><div class="kv"><span>Barcode</span><b>{{or $p.Barcode "—"}}</b></div></div></div>
 <h2>Mutasi stok (100 terakhir)</h2><div class="table"><table><thead><tr><th>Waktu</th><th>Jenis</th><th class="n">Perubahan</th><th class="hide-sm">Petugas</th><th class="hide-sm">Referensi</th></tr></thead><tbody>
 {{range .Data.Moves}}<tr><td>{{dt .CreatedAt}}</td><td>{{kindLabel .Kind}}</td><td class="n">{{if gt .Delta 0}}+{{end}}{{qty .Delta}}</td><td class="hide-sm">{{.Operator}}</td>

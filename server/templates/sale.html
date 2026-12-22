@@ -7,5 +7,5 @@
 {{if $s.VoidedAt.Valid}}<div class="kv"><span>Dibatalkan</span><b>{{dt $s.VoidedAt.Int64}}</b></div><div class="kv"><span>Oleh</span><b>{{$s.VoidedBy}}</b></div><div class="kv"><span>Alasan</span><b>{{$s.VoidReason}}</b></div>{{end}}
 <div class="kv"><span>ID</span><b class="small muted">{{$s.ID}}</b></div></div></div>
 <h2>Barang</h2><div class="table"><table><thead><tr><th>Barang</th><th class="n">Jumlah</th><th class="n">Harga</th><th class="n">Total</th><th class="n hide-sm">Modal</th></tr></thead><tbody>
-{{range .Data.Lines}}<tr><td><a href="/stok/{{.ProductID}}">{{.Name}}</a></td><td class="n">{{qty .Quantity}} {{.Unit}}</td><td class="n">{{rp .Price}}</td><td class="n">{{rp .Total}}</td><td class="n hide-sm">{{rp .Cost}}</td></tr>{{end}}
+{{range .Data.Lines}}<tr><td><a href="/stok/{{.ProductID}}">{{.Name}}</a></td><td class="n">{{qty .Quantity}} {{unit .Unit}}</td><td class="n">{{rp .Price}}</td><td class="n">{{rp .Total}}</td><td class="n hide-sm">{{rp .Cost}}</td></tr>{{end}}
 </tbody></table></div>{{end}}
