@@ -48,7 +48,7 @@
         <span><b>{t.customer}</b> · {t.device}</span>
         <small>{a ? a.why : label(t.stage) + (t.price ? ` · ${rp(t.price)}` : '')}</small>
       </div>
-      {#if a}<a class="act" href="#tiket-{t.id}" title={t.phone}>{a.verb}</a>{/if}
+      {#if a}<a class="act" href="#servis/{t.id}" title={t.phone}>{a.verb}</a>{/if}
     </li>
   {:else}
     <li class="empty">Tidak ada tiket di tahap ini.</li>

@@ -140,3 +140,61 @@ export function movements(p) {
   }
   return out
 }
+
+// Rincian tiket servis (contoh)
+const complaints = ['Tidak berputar, bau hangus', 'Tidak panas', 'Dengung keras, suara hilang', 'Pisau macet', 'Nasi tidak matang', 'Air tidak keluar panas',
+  'Bluetooth putus-putus', 'Gambar hilang, suara ada', 'Tidak dingin', 'Pengering tidak berputar', 'Pompa tidak menyedot', 'Suara pecah di volume tinggi',
+  'Tidak menghangatkan', 'Kaset tidak berputar', 'Mati total, lampu siaga berkedip']
+const partsFor = { 1: ['Kapasitor kipas 1,5 µF', 1, 6500], 5: ['Thermostat rice cooker', 1, 14000], 8: ['Flyback TV', 1, 68000], 9: ['Kapasitor kipas 1,5 µF', 2, 6500], 15: ['Flyback TV', 1, 68000] }
+export const technicians = ['Andi', 'Bayu']
+const order = ['RECEIVED', 'WORKING', 'WAITING', 'READY']
+for (const t of tickets) {
+  t.complaint = complaints[t.id - 1]
+  t.tech = t.stage === 'RECEIVED' ? '' : technicians[t.id % 2]
+  t.estimate = t.price ? Math.round(t.price * 0.9 / 5000) * 5000 : t.stage === 'RECEIVED' ? null : 50000 + (t.id % 4) * 25000
+  t.parts = partsFor[t.id] ? [{ name: partsFor[t.id][0], q: partsFor[t.id][1], cost: partsFor[t.id][2] }] : []
+  const steps = order.slice(0, order.indexOf(t.stage) + 1)
+  t.history = steps.map((k, i) => ({ k, day: t.age + (steps.length - 1 - i) * (1 + (t.id % 2)) }))
+  t.inDays = t.history[0].day
+}
+export const collected = { count: 23, income: 3_415_000, month: 'Desember' }
+
+// Pelanggan servis (penjualan kasir tidak mencatat pembeli)
+const c = (name, phone, address, visits) => ({ name, phone, address, visits })
+export const customers = [
+  c('Pak Hendra', '0812-7201-xxxx', 'Jl. Yos Sudarso 41', [{ d: '13 Des 2026', device: 'TV LED 32" Polytron', price: 175000, st: 'READY' }, { d: '2 Agu 2026', device: 'Dispenser', price: 85000, st: 'COLLECTED' }, { d: '19 Mar 2026', device: 'Kipas angin', price: 45000, st: 'COLLECTED' }]),
+  c('Bu Sari', '0813-6020-xxxx', 'Kel. Pasar Satelit', [{ d: '17 Des 2026', device: 'Mesin cuci 2 tabung', price: null, st: 'WORKING' }, { d: '9 Okt 2026', device: 'Rice cooker', price: 60000, st: 'COLLECTED' }]),
+  c('Andi', '0821-7398-xxxx', 'Perumnas Taba', [{ d: '19 Des 2026', device: 'Speaker aktif 12"', price: 220000, st: 'WAITING' }]),
+  c('Bu Lina', '0812-7311-xxxx', 'Jl. Garuda 8', [{ d: '22 Des 2026', device: 'Kipas angin berdiri', price: null, st: 'RECEIVED' }, { d: '28 Nov 2026', device: 'Setrika', price: 40000, st: 'COLLECTED' }, { d: '14 Jun 2026', device: 'Blender', price: 55000, st: 'COLLECTED' }, { d: '2 Feb 2026', device: 'Magic com', price: 70000, st: 'COLLECTED' }]),
+  c('Toni', '0812-7590-xxxx', 'Kel. Air Kuti', [{ d: '18 Des 2026', device: 'Radio tape', price: 120000, st: 'READY' }]),
+  c('Bu Eka', '0852-6733-xxxx', 'Jl. Kenanga 12', [{ d: '21 Des 2026', device: 'Magic com', price: 95000, st: 'READY' }, { d: '5 Sep 2026', device: 'Kipas angin', price: 35000, st: 'COLLECTED' }]),
+  c('Pak Rudi', '0813-6650-xxxx', 'Simpang Periuk', [{ d: '21 Des 2026', device: 'Amplifier mobil', price: null, st: 'RECEIVED' }, { d: '30 Jul 2026', device: 'Tape mobil', price: 150000, st: 'COLLECTED' }]),
+  c('Rahma', '0821-7366-xxxx', 'Kel. Majapahit', [{ d: '18 Des 2026', device: 'Kulkas 1 pintu', price: null, st: 'WORKING' }]),
+  c('Pak Joni', '0812-7155-xxxx', 'Jl. Bukit Sulap', [{ d: '19 Des 2026', device: 'TV tabung 21"', price: null, st: 'WORKING' }, { d: '11 Mei 2026', device: 'TV tabung 21"', price: 90000, st: 'COLLECTED' }]),
+  c('Deni', '0812-7840-xxxx', 'Perum Citra', [{ d: '21 Des 2026', device: 'Pompa air 125 W', price: 185000, st: 'WAITING' }]),
+  c('Bu Wati', '0852-6801-xxxx', 'Jl. Pelita 3', [{ d: '20 Des 2026', device: 'Blender 2 tabung', price: null, st: 'RECEIVED' }, { d: '3 Nov 2026', device: 'Mixer', price: 65000, st: 'COLLECTED' }, { d: '22 Agu 2026', device: 'Setrika', price: 40000, st: 'COLLECTED' }]),
+  c('Pak Darmawan', '0813-6711-xxxx', 'Kel. Tanjung Indah', [{ d: '1 Des 2026', device: 'Kipas angin dinding', price: 50000, st: 'COLLECTED' }, { d: '12 Sep 2026', device: 'TV LED 24"', price: 260000, st: 'COLLECTED' }, { d: '4 Apr 2026', device: 'Speaker', price: 75000, st: 'COLLECTED' }, { d: '20 Jan 2026', device: 'Pompa air', price: 120000, st: 'COLLECTED' }, { d: '9 Nov 2025', device: 'Dispenser', price: 80000, st: 'COLLECTED' }]),
+  c('Fajar', '0822-8112-xxxx', 'Jl. Sudirman 102', [{ d: '20 Des 2026', device: 'Speaker bluetooth', price: null, st: 'WORKING' }]),
+  c('Arif', '0812-7004-xxxx', 'Kel. Ulak Lebar', [{ d: '21 Des 2026', device: 'Rice cooker 1,8 L', price: null, st: 'WORKING' }, { d: '16 Okt 2026', device: 'Setrika', price: 35000, st: 'COLLECTED' }]),
+]
+
+// Laporan per kategori (porsi penjualan, margin)
+export const categoryShare = [['Elektronik rumah', 0.26, 0.19], ['Kabel', 0.24, 0.26], ['Lampu', 0.18, 0.24], ['Saklar & stop kontak', 0.12, 0.29], ['Panel listrik', 0.09, 0.21], ['Aksesoris', 0.08, 0.36], ['Suku cadang servis', 0.03, 0.44]]
+export const prevMonth = { label: 'November', sales: 98_400_000, profit: 22_100_000, count: 921, service: 4_050_000 }
+
+// Pengaturan
+export const devices = [
+  { name: 'Moto G45', note: 'HP kasir toko', paired: '20 Des 2026, 09.12', last: 'baru saja', active: true },
+  { name: 'Samsung A15', note: 'HP kasir lama', paired: '2 Sep 2026, 10.40', last: '19 Des 2026, 20.55', active: false, revoked: '20 Des 2026, 09.15' },
+]
+export const users = [
+  { name: 'pemilik', last: 'hari ini, 13.02', created: '22 Des 2026' },
+  { name: 'admin', last: 'hari ini, 14.11', created: '22 Des 2026', dev: true },
+]
+export const auditLog = [
+  ['14.11', 'Rina', 'Mencatat penjualan Rp48.000', 'jual'], ['13.58', 'Dedi', 'Menandai TV LED 32" (Pak Hendra) siap diambil', 'servis'],
+  ['13.40', 'Rina', 'Mencatat barang masuk: MCB 10A 10 pcs dari CV Sinar Terang', 'stok'], ['13.22', 'Dedi', 'Mengubah harga Lampu LED 18W: Rp50.000 → Rp52.000', 'stok'],
+  ['12.47', 'Rina', 'Memberi diskon Rp6.000 (pelanggan tetap)', 'jual'], ['12.05', 'Dedi', 'Menerima servis: Kipas angin berdiri dari Bu Lina', 'servis'],
+  ['11.30', 'Rina', 'Membatalkan penjualan Rp45.000: salah input jumlah', 'batal'], ['10.15', 'Dedi', 'Koreksi stok Isolasi listrik: −1 (rusak)', 'stok'],
+  ['09.02', 'Rina', 'Masuk sebagai petugas', 'akun'], ['08.55', 'Dedi', 'Masuk sebagai petugas', 'akun'],
+]

@@ -9,6 +9,10 @@
   import Restock from './Restock.svelte'
   import Transaksi from './Transaksi.svelte'
   import Stok from './Stok.svelte'
+  import Servis from './Servis.svelte'
+  import Pelanggan from './Pelanggan.svelte'
+  import Laporan from './Laporan.svelte'
+  import Pengaturan from './Pengaturan.svelte'
   import { todaySales, pastDays, makeSale, rp, hhmm, OPEN, CLOSE, START } from './data.js'
 
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -20,6 +24,7 @@
   let period = $state('hari')
   let dark = $state(false)
   let running = $state(true)
+  let more = $state(false)
   const routeOf = () => (location.hash.slice(1) || 'ringkasan').split('/')[0]
   let route = $state(routeOf())
   $effect(() => { const f = () => { route = routeOf(); scrollTo(0, 0) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) })
@@ -120,7 +125,18 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg><span>{label}</span>
       </a>
     {/each}
+    <button class="more-btn" class:on={['pelanggan', 'laporan', 'pengaturan'].includes(route)} onclick={() => (more = !more)} aria-expanded={more}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm6 0a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm6 0a2 2 0 1 0 2 2 2 2 0 0 0-2-2z" /></svg><span>Lainnya</span>
+    </button>
   </nav>
+  {#if more}
+    <div class="more-scrim" onclick={() => (more = false)} role="presentation"></div>
+    <div class="more-menu" transition:fly={{ y: 16, duration: 180 }}>
+      {#each nav.slice(4) as [label, d]}
+        <a href="#{label.toLowerCase()}" class:on={route === label.toLowerCase()} onclick={() => (more = false)}><svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>{label}</a>
+      {/each}
+    </div>
+  {/if}
 
   <div class="page">
     <header class="top">
@@ -183,6 +199,14 @@
       <div class="sub"><Transaksi {sales} /></div>
     {:else if route === 'stok'}
       <div class="sub"><Stok /></div>
+    {:else if route === 'servis'}
+      <div class="sub"><Servis /></div>
+    {:else if route === 'pelanggan'}
+      <div class="sub"><Pelanggan /></div>
+    {:else if route === 'laporan'}
+      <div class="sub"><Laporan {today} /></div>
+    {:else if route === 'pengaturan'}
+      <div class="sub"><Pengaturan /></div>
     {:else}
       <div class="sub soon"><h1>{nav.find(([l]) => l.toLowerCase() === route)?.[0] ?? 'Halaman'}</h1><p>Halaman ini dirancang di tahap berikutnya.</p><a href="#ringkasan">Kembali ke Ringkasan</a></div>
     {/if}
