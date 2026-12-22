@@ -102,7 +102,7 @@ async fn security_headers(mut res: Response) -> Response {
         HeaderValue::from_static("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
     );
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
-    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
     h.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
     res
 }
@@ -118,6 +118,10 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 
 fn same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return true };
+    if origin == "null" {
+        // Sebagian browser mengirim Origin: null (mis. karena kebijakan referrer); percayai Sec-Fetch-Site dari browser.
+        return headers.get("sec-fetch-site").map(|v| v == "same-origin").unwrap_or(false);
+    }
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
     origin.split_once("://").map(|(_, h)| h == host).unwrap_or(false)
 }
