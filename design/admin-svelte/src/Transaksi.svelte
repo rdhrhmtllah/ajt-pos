@@ -135,7 +135,7 @@
       <h3 class="section-title">Barang ({sel.lines.length})</h3>
       <ul class="lines">
         {#each sel.lines as l}
-          <li><span class="tx"><a class="strong" href={l.product_id ? `#stok/${encodeURIComponent(l.product_id)}` : undefined}>{l.name}</a><small>{qtyUnit(l.quantity, l.unit)} × {rp(l.price)} · modal {rp(l.cost)}</small></span><span class="r"><b>{rp(l.total)}</b><small class="tone-success">laba {rp(l.total - l.cost)}</small></span></li>
+          <li><a class="tx line-link" href={l.product_id ? `#stok/${encodeURIComponent(l.product_id)}` : undefined}><span class="strong">{l.name}</span><small>{qtyUnit(l.quantity, l.unit)} × {rp(l.price)} · modal {rp(l.cost)}</small></a><span class="r"><b>{rp(l.total)}</b><small class="tone-success">laba {rp(l.total - l.cost)}</small></span></li>
         {/each}
       </ul>
     {/if}
@@ -163,14 +163,14 @@
   .bar-row small { display: block; margin-top: 4px; font-size: 12px }
   .best li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: var(--s2) 0; border-top: 1px solid var(--outline-variant) }
   .best li:first-child { border-top: 0 } .best li.none { display: block }
-  .best a.tx { color: var(--on-surface) } .best a.tx:hover { color: var(--primary) }
+  .best a.tx { color: var(--on-surface); display: flex; flex-direction: column; justify-content: center; min-height: 44px; margin: -6px 0 } .best a.tx:hover { color: var(--primary) }
   .rank { width: 24px; height: 24px; border-radius: 50%; background: var(--sc); display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--on-surface-variant) }
   .tx { display: flex; flex-direction: column; min-width: 0 } .tx small, .lines small { font-size: 12px; line-height: 16px; color: var(--on-surface-variant) }
   .best b { font-weight: 600 }
   .void { text-decoration: line-through; color: var(--on-surface-variant) }
   .void-note { display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s3); border-radius: var(--r-m); background: var(--danger-c); color: var(--on-danger-c); margin-bottom: var(--s4); font-size: 14px }
   .lines li { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--outline-variant) }
-  .lines a { color: var(--on-surface) } .lines a[href]:hover { color: var(--primary) }
+  .lines a { color: var(--on-surface) } .lines .line-link { min-height: 44px; justify-content: center; margin: -6px 0; flex: 1 } .lines a[href]:hover { color: var(--primary) }
   .lines .r { display: flex; flex-direction: column; text-align: right } .lines b { font-weight: 600 }
   .strong { font-weight: 500 }
   @media (max-width: 1199px) { .layout { grid-template-columns: minmax(0, 1fr) } aside { position: static; grid-template-columns: 1fr 1fr } }

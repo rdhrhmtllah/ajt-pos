@@ -173,7 +173,7 @@ async fn api_pair(State(app): S, body: Bytes) -> R {
             eprintln!("perangkat baru {id} ({:?})", b.name);
             Ok(Json(json!({"deviceId": id, "token": token})).into_response())
         }
-        Err(auth::PairError::BadCode) => Ok(jerr(StatusCode::FORBIDDEN, "kode pairing salah atau sudah kedaluwarsa")),
+        Err(auth::PairError::BadCode) => Ok(jerr(StatusCode::FORBIDDEN, "Kode pairing salah atau sudah kedaluwarsa. Buat kode baru di web admin.")),
         Err(auth::PairError::Locked) => Ok(jerr(StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak percobaan. Tunggu beberapa menit.")),
         Err(auth::PairError::Db(e)) => {
             eprintln!("pair: {e}");

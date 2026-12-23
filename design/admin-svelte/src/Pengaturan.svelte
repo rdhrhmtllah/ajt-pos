@@ -115,15 +115,15 @@
     <section class="card card-pad pair" aria-labelledby="h-pair">
       <div class="card-head"><h2 id="h-pair">Hubungkan HP kasir</h2></div>
       <ol class="steps">
-        <li>Di HP kasir, buka Setelan, lalu Server pusat.</li>
+        <li>Di HP kasir, buka tab Setelan, tekan Buka mode pemilik, lalu cari bagian Server pusat.</li>
         <li>Isi alamat server: <button class="addr" onclick={copyServer} title="Salin alamat">{dev.server}<Icon name={copied ? 'check' : 'copy'} size={16} /></button></li>
-        <li>Buat kode di bawah dan masukkan di HP. Kode berlaku 10 menit dan hanya bisa dipakai sekali.</li>
+        <li>Buat kode pairing di bawah, isi di kolom Kode pairing, lalu tekan Hubungkan. Kode berlaku 10 menit dan hanya bisa dipakai sekali.</li>
       </ol>
       {#if code}
         <div class="code" aria-live="polite"><b>{code.code}</b><span>berlaku {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} lagi</span></div>
         <button class="btn text" onclick={newCode} disabled={busy === 'kode'}>Buat kode baru</button>
       {:else}
-        <button class="btn filled" onclick={newCode} disabled={busy === 'kode'}>{busy === 'kode' ? 'Membuat…' : 'Buat kode pemasangan'}</button>
+        <button class="btn filled" onclick={newCode} disabled={busy === 'kode'}>{busy === 'kode' ? 'Membuat…' : 'Buat kode pairing'}</button>
       {/if}
       {#if codeError}<p class="msg err">{codeError}</p>{/if}
     </section>
@@ -208,7 +208,7 @@
   .tx { flex: 1; display: flex; flex-direction: column; min-width: 160px } .tx b { font-weight: 500 } .tx small { font-size: 12px; line-height: 16px; color: var(--on-surface-variant) }
   .confirm { display: flex; gap: var(--s1) }
   .steps { list-style: decimal; padding-left: 20px; margin-bottom: var(--s4); display: grid; gap: 8px; color: var(--on-surface-variant) }
-  .addr { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--outline-variant); background: var(--sc-low); border-radius: var(--r-xs); padding: 2px var(--s2); font: inherit; font-size: 13px; color: var(--on-surface); cursor: pointer; word-break: break-all; text-align: left }
+  .addr { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--outline-variant); background: var(--sc-low); border-radius: var(--r-xs); padding: 6px var(--s2); min-height: 36px; font: inherit; font-size: 13px; color: var(--on-surface); cursor: pointer; word-break: break-all; text-align: left }
   .code { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: var(--s4); border-radius: var(--r-m); background: var(--primary-container); color: var(--on-primary-container); margin-bottom: var(--s2) }
   .code b { font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: .08em }
   .code span { font-size: 13px; opacity: .85 }

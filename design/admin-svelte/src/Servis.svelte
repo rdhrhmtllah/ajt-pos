@@ -135,7 +135,7 @@
   .status { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4) }
   .call { margin-top: var(--s3); width: 100% }
   .parts li { display: flex; justify-content: space-between; align-items: center; padding: var(--s2) 0; border-bottom: 1px solid var(--outline-variant) }
-  .parts a { display: flex; flex-direction: column; color: var(--on-surface) } .parts a:hover { color: var(--primary) } .parts small { font-size: 12px } .parts b { font-weight: 600 }
+  .parts a { display: flex; flex-direction: column; justify-content: center; min-height: 44px; flex: 1; color: var(--on-surface) } .parts a:hover { color: var(--primary) } .parts small { font-size: 12px } .parts b { font-weight: 600 }
   .tl li { display: grid; grid-template-columns: 12px 1fr; gap: var(--s3); align-items: start; padding: 8px 0; position: relative }
   .tl li + li::before { content: ''; position: absolute; left: 5px; top: -14px; height: 22px; width: 2px; background: var(--outline-variant) }
   .tl .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--outline); background: var(--surface); margin-top: 4px }

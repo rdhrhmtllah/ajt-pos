@@ -6,7 +6,7 @@ const val IMPORT_MAX_BYTES = 2 * 1024 * 1024
 const val IMPORT_MAX_ROWS = 5_000
 
 /** Templat dengan titik koma (aman untuk Excel bahasa Indonesia) dan BOM agar UTF-8 terbaca. */
-const val TEMPLATE_CSV = "﻿nama;kategori;satuan;harga jual;modal;stok awal;stok minimum;barcode\r\n" +
+const val TEMPLATE_CSV = "\uFEFFnama;kategori;satuan;harga jual;modal;stok awal;stok minimum;barcode\r\n" +
     "Kabel NYM 2x1,5 mm;Kabel;m;8.000;5.500;100,5;20;\r\n" +
     "Lampu LED 12W;Lampu;pcs;32.000;24.000;24;5;8999001000012\r\n"
 
@@ -21,7 +21,7 @@ object CsvParser {
             .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
         val text = try { decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString() }
             catch (_: java.nio.charset.CharacterCodingException) { throw IllegalArgumentException("Berkas bukan CSV UTF-8. Di Excel pilih Simpan Sebagai, CSV UTF-8.") }
-        return text.removePrefix("﻿")
+        return text.removePrefix("\uFEFF")
     }
 
     /** Memilih pemisah dari baris judul: titik koma, koma, atau tab. */
