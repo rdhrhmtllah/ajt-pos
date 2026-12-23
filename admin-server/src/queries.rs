@@ -1,5 +1,6 @@
 //! Query halaman admin. Rumus sama dengan aplikasi Android:
 //! stok = jumlah mutasi; ditahan = suku cadang tiket yang belum diambil; laba = total − Σ round(jumlah/100 × modal).
+#![allow(dead_code)] // sebagian fungsi hanya dipakai uji atau CLI
 
 use crate::fmt::{self, DAY_MS};
 use serde::Serialize;
@@ -471,4 +472,207 @@ pub async fn store_name(db: &impl GenericClient) -> String {
 
 pub async fn users(db: &impl GenericClient) -> Result<Vec<String>, Error> {
     Ok(db.query("SELECT username FROM users ORDER BY lower(username)", &[]).await?.iter().map(|r| r.get(0)).collect())
+}
+
+// ---------- tambahan untuk API JSON web admin ----------
+
+/// Baris nota untuk sekumpulan penjualan, dikelompokkan per id penjualan.
+pub async fn lines_for(db: &impl GenericClient, ids: &[String]) -> Result<std::collections::HashMap<String, Vec<LineRow>>, Error> {
+    let mut out: std::collections::HashMap<String, Vec<LineRow>> = std::collections::HashMap::new();
+    if ids.is_empty() {
+        return Ok(out);
+    }
+    let sql = format!(
+        r#"SELECT l."saleId", l."productId", l."productName", COALESCE(l.unit,''), COALESCE(l.quantity,0), COALESCE(l.price,0),
+           COALESCE(l."averageCost",0), COALESCE(l.total,0), COALESCE({LINE_COST},0)
+           FROM "SaleLine" l WHERE l."saleId" = ANY($1) ORDER BY l.total DESC, lower(l."productName")"#
+    );
+    for r in db.query(&sql, &[&ids]).await? {
+        out.entry(r.get(0)).or_default().push(LineRow {
+            product_id: r.get::<_, Option<String>>(1).unwrap_or_default(),
+            name: r.get::<_, Option<String>>(2).unwrap_or_default(),
+            unit: r.get(3),
+            quantity: r.get(4),
+            price: r.get(5),
+            average_cost: r.get(6),
+            total: r.get(7),
+            cost: r.get(8),
+        });
+    }
+    Ok(out)
+}
+
+/// Tiket yang masih di toko (belum diambil, tidak dibatalkan), dengan nilai suku cadang yang ditahan.
+pub async fn open_tickets(db: &impl GenericClient) -> Result<Vec<TicketRow>, Error> {
+    let sql = format!(r#"{TICKET} WHERE stage <> 'COLLECTED' AND COALESCE(cancelled,0) = 0 ORDER BY COALESCE("stageChangedAt","createdAt")"#);
+    Ok(db.query(&sql, &[]).await?.iter().map(ticket_row).collect())
+}
+
+pub async fn all_tickets(db: &impl GenericClient, limit: i64) -> Result<Vec<TicketRow>, Error> {
+    let sql = format!(r#"{TICKET} WHERE COALESCE(cancelled,0) = 0 ORDER BY "createdAt" DESC LIMIT $1"#);
+    Ok(db.query(&sql, &[&limit]).await?.iter().map(ticket_row).collect())
+}
+
+/// Nilai modal suku cadang yang ditahan tiket yang belum diambil.
+pub async fn reserved_value(db: &impl GenericClient) -> Result<i64, Error> {
+    let r = db
+        .query_one(
+            r#"SELECT COALESCE(SUM((COALESCE(r.consumed, r.quantity) * COALESCE(r."unitCost", p."averageCost", 0) + 50) / 100), 0)::bigint
+               FROM "RepairPart" r JOIN "Ticket" t ON t.id = r."ticketId" LEFT JOIN "Product" p ON p.id = r."productId"
+               WHERE t.stage <> 'COLLECTED' AND COALESCE(t.cancelled,0) = 0"#,
+            &[],
+        )
+        .await?;
+    Ok(r.get(0))
+}
+
+/// Servis yang diambil dalam rentang waktu: jumlah dan pendapatan.
+pub async fn collected(db: &impl GenericClient, from: i64, to: i64) -> Result<(i64, i64), Error> {
+    let r = db
+        .query_one(
+            r#"SELECT COUNT(*), COALESCE(SUM(price),0)::bigint FROM "Ticket"
+               WHERE stage = 'COLLECTED' AND COALESCE(cancelled,0) = 0 AND "pickedAt" >= $1 AND "pickedAt" < $2"#,
+            &[&from, &to],
+        )
+        .await?;
+    Ok((r.get(0), r.get(1)))
+}
+
+/// Riwayat aktivitas untuk satu rujukan (tiket, penjualan, produk).
+pub async fn audits_for(db: &impl GenericClient, reference: &str) -> Result<Vec<AuditRow>, Error> {
+    Ok(db
+        .query(
+            r#"SELECT COALESCE("createdAt",0), COALESCE("operatorName",''), COALESCE(description,''), COALESCE("referenceId",'')
+               FROM "AuditEvent" WHERE "referenceId" = $1 ORDER BY "createdAt" DESC LIMIT 50"#,
+            &[&reference],
+        )
+        .await?
+        .iter()
+        .map(|r| AuditRow { created_at: r.get(0), operator: r.get(1), description: r.get(2), reference: r.get(3) })
+        .collect())
+}
+
+#[derive(Serialize)]
+pub struct Activity {
+    pub who: String,
+    pub text: String,
+    pub at: i64,
+}
+
+/// Aktivitas terakhir dari HP kasir: penjualan atau kejadian log, mana yang lebih baru.
+pub async fn last_activity(db: &impl GenericClient) -> Result<Option<Activity>, Error> {
+    let rows = db
+        .query(
+            r#"(SELECT COALESCE("operatorName",''), COALESCE(description,''), COALESCE("createdAt",0), NULL::bigint FROM "AuditEvent"
+                ORDER BY "createdAt" DESC NULLS LAST LIMIT 1)
+               UNION ALL
+               (SELECT COALESCE("operatorName",''), '', COALESCE("createdAt",0), COALESCE(total,0) FROM "Sale"
+                ORDER BY "createdAt" DESC NULLS LAST LIMIT 1)"#,
+            &[],
+        )
+        .await?;
+    Ok(rows.iter().max_by_key(|r| r.get::<_, i64>(2)).map(|r| {
+        let total: Option<i64> = r.get(3);
+        let text = match total {
+            Some(t) => format!("mencatat penjualan {}", fmt::rp(t)),
+            None => {
+                let d: String = r.get(1);
+                let mut c = d.chars();
+                c.next().map(|f| f.to_lowercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            }
+        };
+        Activity { who: r.get(0), text, at: r.get(2) }
+    }))
+}
+
+#[derive(Serialize)]
+pub struct Store {
+    pub name: String,
+    pub address: String,
+    pub phone: String,
+    pub footer: String,
+}
+
+pub async fn store(db: &impl GenericClient) -> Result<Store, Error> {
+    let r = db
+        .query_opt(
+            r#"SELECT COALESCE("storeName",''), COALESCE(address,''), COALESCE(phone,''), COALESCE(footer,'') FROM "ReceiptSettings" WHERE id = 1"#,
+            &[],
+        )
+        .await?;
+    Ok(match r {
+        Some(r) => {
+            let name: String = r.get(0);
+            Store { name: if name.is_empty() { "AJT POS".into() } else { name }, address: r.get(1), phone: r.get(2), footer: r.get(3) }
+        }
+        None => Store { name: "AJT POS".into(), address: String::new(), phone: String::new(), footer: String::new() },
+    })
+}
+
+#[derive(Serialize)]
+pub struct NamedSum {
+    pub name: String,
+    pub total: i64,
+    pub cost: i64,
+    pub count: i64,
+}
+
+/// Penjualan per kategori produk (jumlah baris nota, sebelum diskon nota).
+pub async fn by_category(db: &impl GenericClient, from: i64, to: i64) -> Result<Vec<NamedSum>, Error> {
+    let sql = format!(
+        r#"SELECT COALESCE(NULLIF(p.category,''), 'Tanpa kategori'), COALESCE(SUM(l.total),0)::bigint, COALESCE(SUM({LINE_COST}),0)::bigint,
+           COUNT(DISTINCT s.id) FROM "SaleLine" l JOIN "Sale" s ON s.id = l."saleId" LEFT JOIN "Product" p ON p.id = l."productId"
+           WHERE s."voidedAt" IS NULL AND s."createdAt" >= $1 AND s."createdAt" < $2 GROUP BY 1 ORDER BY 2 DESC"#
+    );
+    Ok(db
+        .query(&sql, &[&from, &to])
+        .await?
+        .iter()
+        .map(|r| NamedSum { name: r.get(0), total: r.get(1), cost: r.get(2), count: r.get(3) })
+        .collect())
+}
+
+/// Penjualan per cara bayar.
+pub async fn by_payment(db: &impl GenericClient, from: i64, to: i64) -> Result<Vec<NamedSum>, Error> {
+    Ok(db
+        .query(
+            r#"SELECT COALESCE(NULLIF("paymentMethod",''), 'Tunai'), COALESCE(SUM(total),0)::bigint, 0::bigint, COUNT(*) FROM "Sale"
+               WHERE "voidedAt" IS NULL AND "createdAt" >= $1 AND "createdAt" < $2 GROUP BY 1 ORDER BY 2 DESC"#,
+            &[&from, &to],
+        )
+        .await?
+        .iter()
+        .map(|r| NamedSum { name: r.get(0), total: r.get(1), cost: r.get(2), count: r.get(3) })
+        .collect())
+}
+
+/// Penjualan yang dibatalkan (menurut waktu penjualan): jumlah dan nilai.
+pub async fn voided(db: &impl GenericClient, from: i64, to: i64) -> Result<(i64, i64), Error> {
+    let r = db
+        .query_one(
+            r#"SELECT COUNT(*), COALESCE(SUM(total),0)::bigint FROM "Sale" WHERE "voidedAt" IS NOT NULL AND "createdAt" >= $1 AND "createdAt" < $2"#,
+            &[&from, &to],
+        )
+        .await?;
+    Ok((r.get(0), r.get(1)))
+}
+
+#[derive(Serialize)]
+pub struct UserRow {
+    pub name: String,
+    pub created_at: i64,
+    pub sessions: i64,
+}
+
+pub async fn user_rows(db: &impl GenericClient) -> Result<Vec<UserRow>, Error> {
+    Ok(db
+        .query(
+            "SELECT u.username, u.created_at, (SELECT COUNT(*) FROM sessions s WHERE s.username = u.username AND s.expires_at > $1)
+             FROM users u ORDER BY lower(u.username)",
+            &[&crate::auth::now_ms()],
+        )
+        .await?
+        .iter()
+        .map(|r| UserRow { name: r.get(0), created_at: r.get(1), sessions: r.get(2) })
+        .collect())
 }

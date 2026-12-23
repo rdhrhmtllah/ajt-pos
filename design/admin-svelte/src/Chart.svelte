@@ -1,5 +1,5 @@
 <script>
-  import { rp, rpShort } from './data.js'
+  import { rp, rpShort } from './fmt.js'
   let { points, current = -1, height = 220 } = $props()
   let active = $state(-1)
   const max = $derived(Math.max(1, ...points.map((p) => p.value)))
@@ -30,7 +30,7 @@
       {/each}
     </div>
   </div>
-  <div class="axis" style="--n:{points.length}">{#each points as p, i (p.label)}<span class:show={p.tick || i === current}>{p.tick || p.label}</span>{/each}</div>
+  <div class="axis" style="--n:{points.length}">{#each points as p, i (p.label)}<span class:show={p.tick}>{p.tick || p.label}</span>{/each}</div>
 </div>
 
 <style>

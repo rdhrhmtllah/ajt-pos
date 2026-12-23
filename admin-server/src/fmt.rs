@@ -1,4 +1,5 @@
 //! Format angka dan tanggal, sama dengan aplikasi: Rp12.500, jumlah 1,5 (disimpan ×100), jam WIB.
+#![allow(dead_code)] // sebagian fungsi hanya dipakai uji atau CLI
 
 pub const DAY_MS: i64 = 86_400_000;
 const WIB_MS: i64 = 7 * 3_600_000;

@@ -1,54 +1,74 @@
 <script>
+  import { untrack } from 'svelte'
   import Icon from './Icon.svelte'
   import Sheet from './Sheet.svelte'
-  import { tickets, STAGES, collected, rp } from './data.js'
-  let { id = '', q: query = {} } = $props()
+  import Status from './Status.svelte'
+  import { get } from './api.js'
+  import { rp, qtyUnit, when, dateFull, daysSince, stage, STAGES } from './fmt.js'
+  let { version, now, id = '', q: query = {} } = $props()
 
-  const open = STAGES.filter((s) => s.key !== 'COLLECTED')
-  const label = Object.fromEntries(STAGES.map((s) => [s.key, s.label]))
-  const tone = { RECEIVED: 'received', WORKING: 'info', WAITING: 'warning', READY: 'success' }
+  const open = STAGES.slice(0, 4)
   const ageTone = (a) => (a >= 7 ? 'danger' : a >= 3 ? 'warning' : '')
-  let stage = $state(open.some((s) => s.key === query.t) ? query.t : '')
+  let filter = $state(open.some((s) => s.key === query.t) ? query.t : '')
   let search = $state('')
-  let selId = $state(Number(id) || null)
-  const sel = $derived(tickets.find((t) => t.id === selId))
+  let data = $state(null)
+  let error = $state('')
+  async function load() {
+    try { data = await get('servis'); error = '' } catch (e) { if (!data) error = e.message }
+  }
+  $effect(() => { void version; untrack(load) })
 
+  const tickets = $derived((data?.tickets ?? []).map((t) => ({ ...t, age: daysSince(t.stage_changed_at ?? t.created_at, now) })))
   const list = $derived.by(() => {
     const n = search.trim().toLowerCase()
-    return tickets.filter((t) => (!n || `${t.customer} ${t.device} ${t.phone}`.toLowerCase().includes(n)))
+    return tickets.filter((t) => !n || `${t.customer} ${t.device} ${t.phone}`.toLowerCase().includes(n))
   })
-  const lanes = $derived(open.filter((s) => !stage || s.key === stage).map((s) => ({ ...s, items: list.filter((t) => t.stage === s.key).toSorted((a, b) => b.age - a.age) })))
-  const waitingValue = tickets.filter((t) => t.stage === 'WAITING').reduce((a, t) => a + t.price, 0)
-  const readyValue = tickets.filter((t) => t.stage === 'READY').reduce((a, t) => a + t.price, 0)
-  const reservedParts = tickets.reduce((a, t) => a + t.parts.reduce((b, p) => b + p.q * p.cost, 0), 0)
-  const late = tickets.filter((t) => t.age >= 7).length
+  const lanes = $derived(open.filter((s) => !filter || s.key === filter).map((s) => ({ ...s, items: list.filter((t) => t.stage === s.key).toSorted((a, b) => b.age - a.age) })))
+  const sumBy = (s) => tickets.filter((t) => t.stage === s).reduce((a, t) => a + (t.price ?? t.approved ?? t.estimate ?? 0), 0)
+  const late = $derived(tickets.filter((t) => t.age >= 7).length)
   const days = (d) => (d === 0 ? 'hari ini' : `${d} hari`)
+  const money = (t) => (t.price ? rp(t.price) : t.approved ? rp(t.approved) : t.estimate ? `perkiraan ${rp(t.estimate)}` : 'belum dicek')
+
+  let selId = $state(id || null)
+  let detail = $state(null)
+  let detailError = $state('')
+  $effect(() => {
+    const want = selId; void version
+    if (!want) { detail = null; return }
+    untrack(() => get(`servis/${encodeURIComponent(want)}`).then((d) => { if (selId === want) { detail = d; detailError = '' } }, (e) => (detailError = e.message)))
+  })
+  const choose = (t) => { selId = t.id; detail = null; history.replaceState(null, '', `#servis/${encodeURIComponent(t.id)}`) }
+  const close = () => { selId = null; history.replaceState(null, '', '#servis') }
+  const sel = $derived(detail?.ticket ?? tickets.find((t) => t.id === selId))
 </script>
 
+{#if !data}
+  <Status {error} onretry={load} />
+{:else}
 <section class="card summary" aria-label="Ringkasan servis">
-  <div><span>Di toko</span><b>{tickets.length} perangkat</b><small class:tone-danger={late}>{late ? `${late} lewat 7 hari` : 'semua di bawah 7 hari'}</small><small>suku cadang ditahan {rp(reservedParts)}</small></div>
-  <div><span>Siap diambil</span><b>{rp(readyValue)}</b><small>uang menunggu dijemput</small></div>
-  <div><span>Menunggu persetujuan</span><b>{rp(waitingValue)}</b><small>harga sudah disampaikan</small></div>
-  <div><span>Diambil bulan ini</span><b>{rp(collected.income)}</b><small>{collected.count} perangkat</small></div>
+  <div><span>Di toko</span><b>{tickets.length} perangkat</b><small class:tone-danger={late}>{late ? `${late} lewat 7 hari di tahapnya` : 'semua di bawah 7 hari'}</small><small>suku cadang ditahan {rp(data.reserved_value)}</small></div>
+  <div><span>Siap diambil</span><b>{rp(sumBy('READY'))}</b><small>uang menunggu dijemput</small></div>
+  <div><span>Menunggu persetujuan</span><b>{rp(sumBy('WAITING'))}</b><small>harga sudah disampaikan</small></div>
+  <div><span>Diambil bulan ini</span><b>{rp(data.collected_month.income)}</b><small>{data.collected_month.count} perangkat</small></div>
 </section>
 
 <div class="toolbar">
   <div class="chips" role="group" aria-label="Tahap">
-    <button class="chip" aria-pressed={stage === ''} onclick={() => (stage = '')}>{#if !stage}<Icon name="check" size={18} />{/if}Semua <span class="n">{tickets.length}</span></button>
-    {#each open as s}<button class="chip" aria-pressed={stage === s.key} onclick={() => (stage = stage === s.key ? '' : s.key)}>{#if stage === s.key}<Icon name="check" size={18} />{/if}{s.label} <span class="n">{tickets.filter((t) => t.stage === s.key).length}</span></button>{/each}
+    <button class="chip" aria-pressed={filter === ''} onclick={() => (filter = '')}>{#if !filter}<Icon name="check" size={18} />{/if}Semua{' '}<span class="n">{tickets.length}</span></button>
+    {#each open as s}<button class="chip" aria-pressed={filter === s.key} onclick={() => (filter = filter === s.key ? '' : s.key)}>{#if filter === s.key}<Icon name="check" size={18} />{/if}{s.label}{' '}<span class="n">{tickets.filter((t) => t.stage === s.key).length}</span></button>{/each}
   </div>
   <label class="field search"><Icon name="search" /><input type="search" placeholder="Cari pelanggan, perangkat, nomor HP" bind:value={search} /></label>
 </div>
 
-<div class="board" style="--n:{lanes.length}">
+<div class="board" class:one={lanes.length === 1} style="--n:{lanes.length}">
   {#each lanes as l (l.key)}
     <section class="lane" aria-labelledby="lane-{l.key}">
-      <header><span class="badge {tone[l.key]}">{l.label}</span><span class="muted t-body-s" id="lane-{l.key}">{l.items.length} perangkat</span></header>
+      <header><span class="badge {l.tone}">{l.label}</span><span class="muted t-body-s" id="lane-{l.key}">{l.items.length} perangkat</span></header>
       {#each l.items as t (t.id)}
-        <button class="ticket card" aria-current={selId === t.id} onclick={() => (selId = t.id)}>
-          <span class="row"><b>{t.device}</b>{#if t.age >= 3}<span class="badge {ageTone(t.age)}"><Icon name="clock" size={14} />{t.age} hari</span>{/if}</span>
-          <span class="muted t-body-s">{t.complaint}</span>
-          <span class="row foot"><span>{t.customer}</span><span class="muted">{t.price ? rp(t.price) : t.estimate ? `perkiraan ${rp(t.estimate)}` : 'belum dicek'}</span></span>
+        <button class="ticket card" aria-current={selId === t.id} onclick={() => choose(t)}>
+          <span class="row"><b>{t.device || 'Perangkat'}</b>{#if t.age >= 3}<span class="badge {ageTone(t.age)}"><Icon name="clock" size={14} />{t.age} hari</span>{/if}</span>
+          {#if t.complaint}<span class="muted t-body-s">{t.complaint}</span>{/if}
+          <span class="row foot"><span>{t.customer}</span><span class="muted">{money(t)}</span></span>
         </button>
       {:else}
         <p class="empty muted t-body-s">Tidak ada perangkat di tahap ini{search ? ' yang cocok' : ''}.</p>
@@ -56,27 +76,37 @@
     </section>
   {/each}
 </div>
+{/if}
 
-{#if sel}
-  <Sheet title={sel.device} subtitle="Nomor servis S-{String(sel.id).padStart(4, '0')} · masuk {days(sel.inDays)} lalu" onclose={() => (selId = null)}>
-    <div class="status"><span class="badge {tone[sel.stage]}">{label[sel.stage]}</span><span class="muted t-body-s">{days(sel.age)} di tahap ini</span></div>
-    <dl class="facts">
-      <div class="wide"><dt>Keluhan</dt><dd>{sel.complaint}</dd></div>
-      <div><dt>Pelanggan</dt><dd>{sel.customer}</dd></div>
-      <div><dt>Nomor HP</dt><dd>{sel.phone}</dd></div>
-      <div><dt>Teknisi</dt><dd>{sel.tech || 'belum ditentukan'}</dd></div>
-      <div><dt>{sel.price ? 'Harga disepakati' : 'Perkiraan biaya'}</dt><dd>{sel.price ? rp(sel.price) : sel.estimate ? rp(sel.estimate) : '—'}</dd></div>
-    </dl>
-    <a class="btn tonal call" href="tel:{sel.phone}"><Icon name="phone" />Telepon {sel.customer}</a>
-    {#if sel.parts.length}
-      <h3 class="section-title">Suku cadang ditahan</h3>
-      <ul class="parts">{#each sel.parts as p}<li><span>{p.name}<small class="muted">{p.q} pcs</small></span><b>{rp(p.q * p.cost)}</b></li>{/each}</ul>
+{#if selId && (sel || detailError)}
+  <Sheet title={sel?.device || 'Tiket servis'} subtitle={sel ? `Masuk ${dateFull(sel.created_at)}, ${days(daysSince(sel.created_at, now))}${daysSince(sel.created_at, now) ? ' lalu' : ''}` : ''} onclose={close}>
+    {#if !sel}<p class="muted">{detailError}</p>
+    {:else}
+      {@const st = stage(sel.stage)}
+      <div class="status"><span class="badge {st.tone}">{st.label}</span>{#if sel.stage !== 'COLLECTED'}<span class="muted t-body-s">{days(daysSince(sel.stage_changed_at ?? sel.created_at, now))} di tahap ini</span>{:else if sel.picked_at}<span class="muted t-body-s">diambil {when(sel.picked_at, now)}</span>{/if}</div>
+      <dl class="facts">
+        <div class="wide"><dt>Keluhan</dt><dd>{sel.complaint || '—'}</dd></div>
+        <div><dt>Pelanggan</dt><dd>{sel.customer || '—'}</dd></div>
+        <div><dt>Nomor HP</dt><dd>{sel.phone || '—'}</dd></div>
+        {#if sel.address}<div class="wide"><dt>Alamat</dt><dd>{sel.address}</dd></div>{/if}
+        <div><dt>Teknisi</dt><dd>{sel.technician || 'belum ditentukan'}</dd></div>
+        <div><dt>{sel.price ? 'Harga' : sel.approved ? 'Disetujui' : 'Perkiraan biaya'}</dt><dd>{sel.price ? rp(sel.price) : sel.approved ? rp(sel.approved) : sel.estimate ? rp(sel.estimate) : '—'}</dd></div>
+      </dl>
+      {#if sel.phone}<a class="btn tonal call" href="tel:{sel.phone.replace(/[^\d+]/g, '')}"><Icon name="phone" />Telepon {sel.customer}</a>{/if}
+      {#if detail?.parts.length}
+        <h3 class="section-title">Suku cadang {sel.stage === 'COLLECTED' ? 'dipakai' : 'ditahan'}</h3>
+        <ul class="parts">{#each detail.parts as p}<li><a href="#stok/{encodeURIComponent(p.product_id)}">{p.name}<small class="muted">{qtyUnit(p.consumed ?? p.quantity, p.unit)}</small></a>{#if p.unit_cost}<b>{rp(((p.consumed ?? p.quantity) * p.unit_cost) / 100)}</b>{/if}</li>{/each}</ul>
+      {/if}
+      <h3 class="section-title">Riwayat</h3>
+      {#if !detail}<p class="muted t-body-s">Memuat…</p>
+      {:else}
+        <ol class="tl">
+          {#each detail.history as h, i}<li class:now={i === 0}><span class="dot"></span><span class="tx"><span>{h.description}</span><small class="muted">{when(h.created_at, now)}{h.operator ? ` · ${h.operator}` : ''}</small></span></li>
+          {:else}<li><span class="dot"></span><span class="tx"><span>Diterima</span><small class="muted">{when(sel.created_at, now)}</small></span></li>{/each}
+        </ol>
+      {/if}
+      <p class="muted t-body-s note">Perubahan tahap dicatat di aplikasi kasir. Halaman ini hanya menampilkan.</p>
     {/if}
-    <h3 class="section-title">Riwayat</h3>
-    <ol class="tl">
-      {#each [...sel.history].reverse() as h, i}<li class:now={i === 0}><span class="dot"></span><span>{label[h.k]}</span><span class="muted t-body-s">{h.day === 0 ? 'hari ini' : `${h.day} hari lalu`}</span></li>{/each}
-    </ol>
-    <p class="muted t-body-s note">Perubahan tahap dicatat di aplikasi kasir. Halaman ini hanya menampilkan.</p>
   </Sheet>
 {/if}
 
@@ -91,6 +121,7 @@
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s4) }
   .search { flex: 0 1 360px }
   .board { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s3); align-items: start }
+  .board.one { grid-template-columns: minmax(0, 1fr) !important }
   .lane { background: var(--sc); border-radius: var(--r-l); padding: var(--s3); display: grid; gap: var(--s2); min-width: 0 }
   :global([data-theme="gelap"]) .lane { background: var(--sc-lowest) }
   .lane header { display: flex; align-items: center; justify-content: space-between; padding: var(--s1) var(--s1) var(--s2) }
@@ -104,11 +135,12 @@
   .status { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4) }
   .call { margin-top: var(--s3); width: 100% }
   .parts li { display: flex; justify-content: space-between; align-items: center; padding: var(--s2) 0; border-bottom: 1px solid var(--outline-variant) }
-  .parts span { display: flex; flex-direction: column } .parts small { font-size: 12px } .parts b { font-weight: 600 }
-  .tl li { display: grid; grid-template-columns: 12px 1fr auto; gap: var(--s3); align-items: center; padding: 8px 0; position: relative }
-  .tl li + li::before { content: ''; position: absolute; left: 5px; top: -10px; height: 20px; width: 2px; background: var(--outline-variant) }
-  .tl .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--outline); background: var(--surface) }
-  .tl .now .dot { background: var(--primary); border-color: var(--primary) } .tl .now span:nth-child(2) { font-weight: 600 }
+  .parts a { display: flex; flex-direction: column; color: var(--on-surface) } .parts a:hover { color: var(--primary) } .parts small { font-size: 12px } .parts b { font-weight: 600 }
+  .tl li { display: grid; grid-template-columns: 12px 1fr; gap: var(--s3); align-items: start; padding: 8px 0; position: relative }
+  .tl li + li::before { content: ''; position: absolute; left: 5px; top: -14px; height: 22px; width: 2px; background: var(--outline-variant) }
+  .tl .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--outline); background: var(--surface); margin-top: 4px }
+  .tl .now .dot { background: var(--primary); border-color: var(--primary) } .tl .now .tx > span { font-weight: 600 }
+  .tx { display: flex; flex-direction: column } .tx small { font-size: 12px; line-height: 16px }
   .note { margin-top: var(--s4) }
   @media (max-width: 1199px) {
     .board { grid-template-columns: repeat(2, minmax(0, 1fr)) }

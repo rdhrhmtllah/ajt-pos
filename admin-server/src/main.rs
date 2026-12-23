@@ -1,5 +1,7 @@
-//! ajt-admin: server pusat AJT POS (Rust + Postgres). Menerima sinkron dari HP kasir dan menyajikan web admin (hanya baca).
+//! ajt-admin: server pusat AJT POS (Rust + Postgres). Menerima sinkron dari HP kasir dan menyajikan web admin (hanya baca):
+//! aplikasi Svelte dari AJT_WEB_DIR dan API JSON /api/admin/*.
 
+mod api;
 mod auth;
 mod db;
 mod fmt;
@@ -14,6 +16,7 @@ fn usage() -> ! {
     eprintln!(
         "Pemakaian (DATABASE_URL wajib di lingkungan):
   ajt-admin serve [ALAMAT]        default 127.0.0.1:18797; dibuka ke tailnet lewat tailscale serve
+                                  AJT_WEB_DIR = folder hasil build web admin (bawaan: ../web dari bin/)
   ajt-admin user add NAMA         sandi dibaca dari stdin (minimal 10 karakter)
   ajt-admin user list
   ajt-admin pair-code             buat kode pairing HP (berlaku 10 menit)"
@@ -49,7 +52,12 @@ async fn main() {
         ["serve"] | ["serve", _] => {
             let addr = args.get(1).cloned().unwrap_or_else(|| "127.0.0.1:18797".into());
             drop(db);
-            let app = Arc::new(web::App { pool, env: web::templates() });
+            let web_dir = std::env::var_os("AJT_WEB_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| {
+                // Bawaan: folder web/ di samping folder bin/ (mis. ~/services/ajt-pos-admin/web).
+                std::env::current_exe().ok().and_then(|e| e.parent()?.parent().map(|d| d.join("web"))).unwrap_or_else(|| "web".into())
+            });
+            eprintln!("aplikasi web dari {}", web_dir.display());
+            let app = Arc::new(web::App { pool, web_dir });
             let listener = tokio::net::TcpListener::bind(&addr).await.unwrap_or_else(|e| {
                 eprintln!("tidak bisa mendengar di {addr}: {e}");
                 std::process::exit(1)

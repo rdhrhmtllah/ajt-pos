@@ -1,7 +1,7 @@
 """Uji server pusat AJT POS (Rust + Postgres) lewat HTTP sungguhan, memakai database uji terpisah `ajt_test`.
 
 Mencakup: pairing, sinkron (idempoten, ubah, hapus, batch rusak ditolak utuh, kolom rahasia dibuang),
-token dicabut, angka laporan, login + kunci, CSRF, semua halaman, dan simulasi HP (skema Room v7 + trigger
+token dicabut, angka laporan, login + kunci, CSRF, semua API web admin, dan simulasi HP (skema Room v7 + trigger
 yang sama dengan ServerSync.kt).
 
 Pemakaian: python3 -I tests/test_admin_server.py PATH_BINARY
@@ -127,53 +127,79 @@ def test_sync_and_pages(binary):
     assert st == 400 and psql("""SELECT COUNT(*) FROM "Category" WHERE name='Baru'""") == "0", st
     assert call("POST", "/api/v1/sync", {}, "palsu")[0] == 401
 
-    # login dan halaman
+    # login dan API admin
     assert subprocess.run([binary, "user", "add", "pemilik"], input=b"pendek\n", capture_output=True, env={**os.environ, "DATABASE_URL": TEST_URL}).returncode != 0
     cli(binary, "user", "add", "pemilik", stdin=b"sandi-uji-panjang\n")
     jar = http.cookiejar.CookieJar()
     op = urllib.request.build_opener(NoRedirect, urllib.request.HTTPCookieProcessor(jar))
+    assert call("GET", "/api/admin/stok", opener=op)[0] == 401
     st, _, h = call("GET", "/stok", opener=op)
-    assert st == 303 and h["Location"].startswith("/masuk"), st
-    assert call("POST", "/masuk", form={"nama": "pemilik", "sandi": "salah-sandinya"}, opener=op)[0] == 401
-    st, _, h = call("POST", "/masuk", form={"nama": "Pemilik", "sandi": "sandi-uji-panjang", "ke": "//jahat.example"}, opener=op)
-    assert st == 303 and h["Location"] == "/", (st, h["Location"])
+    assert st == 303 and h["Location"] == "/#stok", "alamat lama diarahkan ke aplikasi"
+    assert call("POST", "/api/admin/masuk", {"nama": "pemilik", "sandi": "salah-sandinya"}, opener=op)[0] == 401
+    assert call("POST", "/api/admin/masuk", form={"nama": "pemilik", "sandi": "sandi-uji-panjang"}, opener=op)[0] == 403, "hanya JSON"
+    assert call("POST", "/api/admin/masuk", {"nama": "pemilik", "sandi": "sandi-uji-panjang"}, opener=op,
+                headers={"Origin": "https://jahat.example"})[0] == 403, "origin lain"
+    st, body, _ = call("POST", "/api/admin/masuk", {"nama": "Pemilik", "sandi": "sandi-uji-panjang"}, opener=op)
+    assert st == 200, (st, body)
 
     def get(path):
-        st, body, _ = call("GET", path, opener=op)
+        st, body, _ = call("GET", "/api/admin/" + path, opener=op)
         assert st == 200, (path, st, body[:300])
-        return body
+        return json.loads(body) if not path.endswith(".csv") else body
 
+    sesi = get("sesi")
+    assert sesi["user"] == "pemilik" and sesi["store"]["name"] == "AJT Elektronik" and sesi["active_devices"] == 1, sesi
+    assert sesi["activity"]["who"] == "Rina", sesi["activity"]
     today = time.strftime("%Y-%m-%d", time.gmtime((time.time() * 1000 + WIB) / 1000))
-    checks = {
-        "/": "Rp66.000", "/transaksi": "Rp15.000", "/transaksi/s1": "Pelanggan tetap", "/stok": "Kabel NYM 2x1,5",
-        "/stok/p1": "181 m", "/servis": "Budi", "/servis/t1": "Mati total &lt;b&gt;", "/laporan": "Rp175.000",
-        "/log": "Membatalkan penjualan", "/perangkat": "Moto G45", "/pengguna": "pemilik",
-        "/laporan.csv": f"{today},1,66000,500,51000,15000,175000",
-    }
-    for path, want in checks.items():
-        body = get(path)
-        assert want in body, (path, want)
-    assert "<b>" not in get("/servis/t1").split("Keluhan")[1][:200], "isi dari HP harus di-escape"
-    assert call("GET", "/transaksi/tidak-ada", opener=op)[0] == 404
+    r = get("ringkasan?periode=hari")
+    assert r["totals"]["sales"] == 66000 and r["totals"]["profit"] == 15000 and r["totals"]["service"] == 175000, r["totals"]
+    assert sum(p["value"] for p in r["points"]) == 66000 and r["voided"][0]["id"] == "s2", r["voided"]
+    assert {s["id"] for s in r["recent"]} == {"s1", "s2"} and len(next(s for s in r["recent"] if s["id"] == "s1")["lines"]) == 2
+    assert get("ringkasan?periode=bulan")["totals"]["sales"] == 66000
+    t = get(f"transaksi?dari={today}&sampai={today}")
+    assert [s["id"] for s in t["sales"]] == ["s2", "s1"] and t["operators"] == ["Rina"], t
+    assert get("transaksi/s1")["sale"]["discount_reason"] == "Pelanggan tetap"
+    assert call("GET", "/api/admin/transaksi/tidak-ada", opener=op)[0] == 404
+    stok = {i["id"]: i for i in get("stok")["items"]}
+    assert stok["p1"]["stock"] == 18100 and stok["p1"]["available"] == 18100, stok["p1"]
+    d = get("stok/p1")
+    assert [m["balance"] for m in d["movements"]] == [18100, -300], d["movements"]  # terbaru dulu; di data uji penjualan lebih awal dari barang masuk
+    assert get("servis")["tickets"] == [], "tiket t1 sudah diambil"
+    assert get("servis/t1")["ticket"]["complaint"] == "Mati total <b>", "JSON apa adanya; Svelte meng-escape saat tampil"
+    c = get("pelanggan")["customers"]
+    assert c[0]["name"] == "Budi Santoso" and c[0]["spent"] == 175000, c
+    lap = get("laporan")
+    assert lap["sum"]["sales"] == 66000 and lap["collected"] == {"count": 1, "income": 175000} and lap["voided"]["count"] == 1, lap
+    assert {x["name"] for x in lap["categories"]} == {"Kabel", "Lampu"}
+    assert f"{today},1,66000,500,51000,15000,175000" in get("laporan.csv")
+    assert get("log")["events"][0]["description"] == "Membatalkan penjualan"
+    assert get("perangkat")["devices"][0]["name"] == "Moto G45"
+    assert [u["name"] for u in get("pengguna")["users"]] == ["pemilik"]
 
     # CSRF
-    assert call("POST", "/perangkat/kode", form={}, opener=op)[0] == 403
-    csrf = re.search(r'name="csrf" value="([^"]+)"', get("/perangkat"))[1]
-    st, _, h = call("POST", "/perangkat/kode", form={"csrf": csrf}, opener=op)
-    assert st == 303 and "kode=" in h["Location"], st
-    assert call("POST", "/perangkat/kode", form={"csrf": csrf}, opener=op, headers={"Origin": "https://jahat.example"})[0] == 403
+    assert call("POST", "/api/admin/perangkat/kode", {}, opener=op)[0] == 403
+    csrf = {"x-csrf": sesi["csrf"]}
+    st, body, _ = call("POST", "/api/admin/perangkat/kode", {}, opener=op, headers=csrf)
+    assert st == 200 and len(json.loads(body)["code"]) >= 6, body
+    assert call("POST", "/api/admin/perangkat/kode", {}, opener=op, headers={**csrf, "Origin": "https://jahat.example"})[0] == 403
+    st, body, _ = call("POST", "/api/admin/pengguna", {"nama": "kasir2", "sandi": "sandi-kasir-dua", "ulang": "beda"}, opener=op, headers=csrf)
+    assert st == 400, body
+    assert call("POST", "/api/admin/pengguna", {"nama": "kasir2", "sandi": "sandi-kasir-dua", "ulang": "sandi-kasir-dua"}, opener=op, headers=csrf)[0] == 200
 
     # cabut token
     dev = psql("SELECT id FROM devices LIMIT 1")
-    st, _, _ = call("POST", f"/perangkat/{dev}/cabut", form={"csrf": csrf}, opener=op)
-    assert st == 303
+    assert call("POST", f"/api/admin/perangkat/{dev}/cabut", {}, opener=op, headers=csrf)[0] == 200
     assert call("POST", "/api/v1/sync", {"seq": 1, "changes": []}, token)[0] == 401
+
+    # keluar
+    assert call("POST", "/api/admin/keluar", {}, opener=op, headers=csrf)[0] == 200
+    assert call("GET", "/api/admin/sesi", opener=op)[0] == 401
 
     # kunci login setelah 5 gagal
     for _ in range(5):
-        call("POST", "/masuk", form={"nama": "pemilik", "sandi": "salah"})
-    assert call("POST", "/masuk", form={"nama": "pemilik", "sandi": "sandi-uji-panjang"})[0] == 401
-    print("OK: sinkron, laporan, login, CSRF, halaman, cabut token, kunci login")
+        call("POST", "/api/admin/masuk", {"nama": "pemilik", "sandi": "salah"})
+    assert call("POST", "/api/admin/masuk", {"nama": "pemilik", "sandi": "sandi-uji-panjang"})[0] == 401
+    print("OK: sinkron, API admin, login, CSRF, cabut token, keluar, kunci login")
 
 
 def test_phone_simulation(binary):

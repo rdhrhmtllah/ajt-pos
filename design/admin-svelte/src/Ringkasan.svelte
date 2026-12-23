@@ -1,70 +1,83 @@
 <script>
+  import { untrack } from 'svelte'
   import { Tween } from 'svelte/motion'
-  import { fly } from 'svelte/transition'
   import { flip } from 'svelte/animate'
   import Icon from './Icon.svelte'
   import Chart from './Chart.svelte'
-  import { pastDays, tickets, catalog, pastSales, STAGES, rp, hhmm, OPEN, CLOSE } from './data.js'
-  let { sales, today, clock, fresh, running, ontoggle } = $props()
+  import Status from './Status.svelte'
+  import { get } from './api.js'
+  import { rp, pct, delta, hhmm, dateLong, dayName, dateShort, isoToMs, daysSince, stockStatus, suggestBuy, lineItems, qtyUnit, when, STAGES } from './fmt.js'
+  let { version, now } = $props()
 
   let period = $state('hari')
-  const sum = (days, base) => days.reduce((a, d) => ({ sales: a.sales + d.sales, profit: a.profit + d.profit, count: a.count + d.count, service: a.service + d.service }), { ...base })
-  const totals = $derived(period === 'hari' ? today : period === 'minggu' ? sum(pastDays.slice(-6), today) : sum(pastDays, today))
-  // Pembanding yang adil: hari ini vs Selasa lalu di jam yang sama; 7 hari vs 7 hari sebelumnya; bulan vs November (data contoh)
-  const base = $derived.by(() => {
-    if (period === 'hari') { const f = (clock - OPEN) / (CLOSE - OPEN), d = pastDays[14]; return { sales: d.sales * f, profit: d.profit * f, count: d.count * f, service: 225000, label: 'Selasa lalu pada jam yang sama' } }
-    if (period === 'minggu') return { ...sum(pastDays.slice(8, 15), { sales: 0, profit: 0, count: 0, service: 0 }), label: '7 hari sebelumnya' }
-    const s = sum(pastDays, today); return { sales: s.sales * .94, profit: s.profit * .97, count: s.count * .96, service: s.service * 1.1, label: '1–22 November' }
-  })
-  const delta = (a, b) => (b ? Math.round(((a - b) / b) * 100) : 0)
-  const margin = $derived(totals.sales ? (totals.profit / totals.sales) * 100 : 0)
-  const big = new Tween(0, { duration: 600 })
-  $effect(() => { big.target = totals.sales })
+  let data = $state(null)
+  let error = $state('')
+  let loadedFor = ''
+  async function load() {
+    const p = period
+    try {
+      const d = await get(`ringkasan?periode=${p}`)
+      if (p === period) { data = d; error = ''; loadedFor = p }
+    } catch (e) { if (loadedFor !== p) error = e.message }
+  }
+  $effect(() => { void version; void period; untrack(load) })
 
-  const stats = $derived([
-    { label: 'Penjualan', value: rp(big.current), d: delta(totals.sales, base.sales) },
-    { label: 'Laba kotor', value: rp(totals.profit), d: delta(totals.profit, base.profit), extra: `margin ${margin.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` },
-    { label: 'Transaksi', value: totals.count.toLocaleString('id-ID'), d: delta(totals.count, base.count), extra: `rata-rata ${rp(totals.sales / Math.max(1, totals.count))}` },
-    { label: 'Servis diambil', value: rp(totals.service), d: delta(totals.service, base.service) },
-  ])
+  const t = $derived(data?.totals)
+  const b = $derived(data?.base)
+  const big = new Tween(0, { duration: 600 })
+  $effect(() => { if (t) big.target = t.sales })
+  const stats = $derived(t ? [
+    { label: 'Penjualan', value: rp(big.current), d: delta(t.sales, b.sales) },
+    { label: 'Laba kotor', value: rp(t.profit), d: delta(t.profit, b.profit), extra: t.sales ? `margin ${pct(t.profit, t.sales)}` : '' },
+    { label: 'Transaksi', value: t.count.toLocaleString('id-ID'), d: delta(t.count, b.count), extra: t.count ? `rata-rata ${rp(t.sales / t.count)}` : '' },
+    { label: 'Servis diambil', value: rp(t.service), d: delta(t.service, b.service) },
+  ] : [])
 
   const points = $derived.by(() => {
-    if (period === 'hari') return Array.from({ length: 13 }, (_, k) => {
-      const h = k + 8, inH = sales.filter((s) => Math.floor(s.minute / 60) === h), p = (n) => String(n).padStart(2, '0')
-      return { future: h > Math.floor(clock / 60), label: p(h), tick: h % 3 === 2 ? `${p(h)}.00` : '', title: `${p(h)}.00–${p(h + 1)}.00`, value: inH.reduce((a, s) => a + s.total, 0), profit: inH.reduce((a, s) => a + s.profit, 0) }
+    if (!data) return []
+    if (data.granularity === 'jam') return data.points.map((p) => {
+      const h = String(p.key).padStart(2, '0'), n = String(p.key + 1).padStart(2, '0')
+      return { label: h, tick: p.key % 3 === 2 ? `${h}.00` : '', title: `${h}.00–${n}.00`, value: p.value, profit: p.profit, future: p.future }
     })
-    const d = (period === 'minggu' ? pastDays.slice(-6) : pastDays).map((x) => ({ label: x.label, title: `${x.label} Des`, tick: period === 'bulan' ? (x.day % 5 === 1 && x.day < 20 ? String(x.day) : '') : x.label, value: x.sales, profit: x.profit }))
-    return [...d, { label: 'Sel 22', title: 'Hari ini', tick: period === 'bulan' ? '22' : 'Hari ini', value: today.sales, profit: today.profit }]
+    const last = data.points.length - 1
+    return data.points.map((p, i) => {
+      const ms = isoToMs(p.key), day = +p.key.slice(8)
+      return { label: p.key, title: i === last ? 'Hari ini' : `${dayName(ms)} ${dateShort(ms)}`, value: p.value, profit: p.profit,
+        tick: data.period === 'minggu' ? (i === last ? 'Hari ini' : `${dayName(ms)} ${day}`) : (day % 5 === 1 && last - i > 2) || i === last ? String(day) : '' }
+    })
   })
-  const current = $derived(period === 'hari' ? Math.floor(clock / 60) - 8 : points.length - 1)
+  const current = $derived(data?.granularity === 'jam' ? points.findLastIndex((p) => !p.future) : points.length - 1)
 
-  // Antrean perhatian: diambil dari data yang ada, diurutkan menurut tingkat
-  const habis = catalog.filter((p) => p.avail - p.reserved <= 0)
-  const tipis = catalog.filter((p) => p.avail - p.reserved > 0 && p.avail - p.reserved <= p.min)
-  const belanja = [...habis, ...tipis].reduce((a, p) => a + Math.max(p.min * 2 - (p.avail - p.reserved), 0) * p.cost, 0)
-  const ready = tickets.filter((t) => t.stage === 'READY' && t.age >= 7)
-  const waiting = tickets.filter((t) => t.stage === 'WAITING' && t.age >= 3)
-  const slow = tickets.filter((t) => t.stage === 'WORKING' && t.age >= 5)
-  const voided = pastSales.filter((s) => s.voided && s.day <= 1)
-  const attention = [
-    habis.length && { tone: 'danger', icon: 'error', title: `${habis.length} barang habis`, sub: habis.map((p) => p.name).join(', '), href: '#stok?f=habis' },
-    ...ready.map((t) => ({ tone: 'danger', icon: 'clock', title: `${t.device} belum dijemput ${t.age} hari`, sub: `${t.customer} · ${t.phone}`, href: `#servis/${t.id}` })),
-    tipis.length && { tone: 'warning', icon: 'cart', title: `${tipis.length} barang menipis`, sub: `Perkiraan belanja ${rp(belanja)}`, href: '#stok?f=menipis' },
-    ...waiting.map((t) => ({ tone: 'warning', icon: 'clock', title: `${t.customer} belum menjawab harga ${t.age} hari`, sub: `${t.device} · ${rp(t.price)}`, href: `#servis/${t.id}` })),
-    ...slow.map((t) => ({ tone: 'info', icon: 'build', title: `${t.device} dikerjakan ${t.age} hari`, sub: `${t.customer} · teknisi ${t.tech}`, href: `#servis/${t.id}` })),
-    voided.length && { tone: 'neutral', icon: 'cancel', title: `${voided.length} penjualan dibatalkan kemarin`, sub: voided.map((s) => `${rp(s.total)} oleh ${s.voided.by}`).join(', '), href: '#transaksi?r=kemarin' },
-  ].filter(Boolean)
-
-  const lanes = STAGES.map((s) => {
-    const l = tickets.filter((t) => t.stage === s.key)
-    return { ...s, n: l.length, fresh: l.filter((t) => t.age < 3).length, aging: l.filter((t) => t.age >= 3 && t.age < 7).length, old: l.filter((t) => t.age >= 7).length }
+  const age = (tk) => daysSince(tk.stage_changed_at ?? tk.created_at, now)
+  const attention = $derived.by(() => {
+    if (!data) return []
+    const habis = data.low_stock.filter((p) => stockStatus(p) === 'habis')
+    const tipis = data.low_stock.filter((p) => stockStatus(p) === 'menipis')
+    const belanja = data.low_stock.reduce((a, p) => a + (suggestBuy(p) * p.average_cost) / 100, 0)
+    const tk = data.tickets.map((x) => ({ ...x, age: age(x) }))
+    const by = (s, min) => tk.filter((x) => x.stage === s && x.age >= min).sort((a, b) => b.age - a.age)
+    return [
+      habis.length && { tone: 'danger', icon: 'error', title: `${habis.length} barang habis`, sub: habis.map((p) => p.name).join(', '), href: '#stok?f=habis' },
+      ...by('READY', 7).map((x) => ({ tone: 'danger', icon: 'clock', title: `${x.device} belum dijemput ${x.age} hari`, sub: [x.customer, x.phone].filter(Boolean).join(' · '), href: `#servis/${x.id}` })),
+      tipis.length && { tone: 'warning', icon: 'cart', title: `${tipis.length} barang menipis`, sub: `Perkiraan belanja ${rp(belanja)}`, href: '#stok?f=menipis' },
+      ...by('WAITING', 3).map((x) => ({ tone: 'warning', icon: 'clock', title: `${x.customer} belum menjawab harga ${x.age} hari`, sub: `${x.device}${x.price ? ' · ' + rp(x.price) : ''}`, href: `#servis/${x.id}` })),
+      ...by('WORKING', 5).map((x) => ({ tone: 'info', icon: 'build', title: `${x.device} dikerjakan ${x.age} hari`, sub: `${x.customer}${x.technician ? ' · teknisi ' + x.technician : ''}`, href: `#servis/${x.id}` })),
+      data.voided.length && { tone: 'neutral', icon: 'cancel', title: `${data.voided.length} penjualan dibatalkan sejak kemarin`, sub: data.voided.slice(0, 3).map((v) => `${rp(v.total)} oleh ${v.by}`).join(', '), href: '#transaksi?r=kemarin' },
+    ].filter(Boolean)
   })
-  const maxLane = Math.max(...lanes.map((l) => l.n))
-  const itemsText = (s) => s.lines[0].name + (s.lines.length > 1 ? ` +${s.lines.length - 1} barang` : ` · ${s.lines[0].q} ${s.lines[0].unit}`)
+  const lanes = $derived.by(() => {
+    const tk = data?.tickets ?? []
+    return STAGES.slice(0, 4).map((s) => {
+      const l = tk.filter((x) => x.stage === s.key).map(age)
+      return { ...s, n: l.length, fresh: l.filter((a) => a < 3).length, aging: l.filter((a) => a >= 3 && a < 7).length, old: l.filter((a) => a >= 7).length }
+    })
+  })
+  const maxLane = $derived(Math.max(1, ...lanes.map((l) => l.n)))
+  const dLabel = (d) => (d === null ? 'baru' : `${Math.abs(d)}%`)
 </script>
 
 <div class="head">
-  <p class="muted">Selasa, 22 Desember 2026 · dibandingkan {base.label}</p>
+  <p class="muted">{dateLong(now)}{#if data}{' · dibandingkan '}{data.base_label}{/if}</p>
   <div class="seg" role="radiogroup" aria-label="Periode">
     {#each [['hari', 'Hari ini'], ['minggu', '7 hari'], ['bulan', 'Bulan ini']] as [k, l]}
       <button role="radio" aria-checked={period === k} onclick={() => (period = k)}>{#if period === k}<Icon name="check" size={18} />{/if}{l}</button>
@@ -72,12 +85,15 @@
   </div>
 </div>
 
-<section class="stats" aria-label="Angka utama">
+{#if !data}
+  <Status {error} onretry={load} />
+{:else}
+<section class="stats" aria-label="Angka utama" class:stale={loadedFor !== period}>
   {#each stats as s}
     <div class="stat card">
       <span class="lbl">{s.label}</span>
       <b class="val">{s.value}</b>
-      <span class="delta" class:down={s.d < 0}><Icon name={s.d < 0 ? 'down_trend' : 'up_trend'} size={16} />{Math.abs(s.d)}%</span>
+      {#if s.d !== 0}<span class="delta" class:down={s.d < 0} class:flat={s.d === 0}><Icon name={s.d < 0 ? 'down_trend' : 'up_trend'} size={16} />{dLabel(s.d)}</span>{:else}<span class="delta flat">sama</span>{/if}
       {#if s.extra}<span class="extra muted">{s.extra}</span>{/if}
     </div>
   {/each}
@@ -85,8 +101,12 @@
 
 <div class="grid-a">
   <section class="card card-pad chart-card" aria-labelledby="h-chart">
-    <div class="card-head"><h2 id="h-chart">{period === 'hari' ? 'Penjualan per jam' : 'Penjualan per hari'}</h2>{#if period === 'hari'}<span class="muted t-body-s">jam arsir belum berjalan</span>{/if}</div>
-    <Chart {points} {current} />
+    <div class="card-head"><h2 id="h-chart">{data.granularity === 'jam' ? 'Penjualan per jam' : 'Penjualan per hari'}</h2>{#if data.granularity === 'jam' && t.sales}<span class="muted t-body-s">jam arsir belum berjalan</span>{/if}</div>
+    {#if t.sales || points.some((p) => p.value)}
+      <Chart {points} {current} />
+    {:else}
+      <div class="empty"><Icon name="receipt" /><b>Belum ada penjualan {period === 'hari' ? 'hari ini' : 'di periode ini'}</b><span class="muted">Grafik terisi begitu HP kasir mengirim penjualan.</span></div>
+    {/if}
   </section>
 
   <section class="card attention" aria-labelledby="h-att">
@@ -99,7 +119,7 @@
           <Icon name="right" size={20} />
         </a></li>
       {:else}
-        <li class="ok"><Icon name="check" /> Tidak ada yang perlu ditindak.</li>
+        <li class="ok"><Icon name="check" />Tidak ada yang perlu ditindak.</li>
       {/each}
     </ul>
   </section>
@@ -107,28 +127,29 @@
 
 <div class="grid-b">
   <section class="card recent" aria-labelledby="h-recent">
-    <div class="card-head pad"><h2 id="h-recent">Penjualan terbaru</h2>
-      <button class="btn text" onclick={ontoggle}>{running ? 'Jeda contoh' : 'Lanjutkan contoh'}</button></div>
+    <div class="card-head pad"><h2 id="h-recent">Penjualan terbaru</h2></div>
     <ol>
-      {#each sales.slice(0, 6) as s (s.id)}
-        <li animate:flip={{ duration: 300 }} in:fly={{ y: -12, duration: 300 }} class:fresh={s.id === fresh}>
+      {#each data.recent as s (s.id)}
+        <li animate:flip={{ duration: 300 }}>
           <a href="#transaksi/{s.id}">
-            <time>{hhmm(s.minute)}</time>
-            <span class="tx"><span class="nm">{itemsText(s)}</span><small>{s.op} · {s.pay}{s.discount ? ` · diskon ${rp(s.discount)}` : ''}</small></span>
-            <span class="amt"><b>{rp(s.total)}</b><small>laba {rp(s.profit)}</small></span>
+            <time>{hhmm(s.created_at)}</time>
+            <span class="tx"><span class="nm" class:void={s.voided_at}>{lineItems(s)}</span><small>{when(s.created_at, now).split(',')[0]} · {s.operator} · {s.payment_method || 'Tunai'}{s.voided_at ? ' · dibatalkan' : s.discount ? ` · diskon ${rp(s.discount)}` : ''}</small></span>
+            <span class="amt"><b class:void={s.voided_at}>{rp(s.total)}</b><small>{s.voided_at ? '—' : `laba ${rp(s.profit)}`}</small></span>
           </a>
         </li>
+      {:else}
+        <li class="none muted">Belum ada penjualan yang terkirim dari HP kasir.</li>
       {/each}
     </ol>
-    <a class="all" href="#transaksi">Lihat semua transaksi hari ini ({sales.length})<Icon name="right" size={18} /></a>
+    <a class="all" href="#transaksi">Lihat semua transaksi<Icon name="right" size={18} /></a>
   </section>
 
   <section class="card card-pad lanes" aria-labelledby="h-lanes">
-    <div class="card-head"><h2 id="h-lanes">Servis di toko</h2><span class="muted t-body-s">{tickets.length} perangkat</span></div>
+    <div class="card-head"><h2 id="h-lanes">Servis di toko</h2><span class="muted t-body-s">{data.tickets.length} perangkat</span></div>
     {#each lanes as l}
       <a class="lane" href="#servis?t={l.key}">
         <span class="nm">{l.label}</span><b>{l.n}</b>
-        <span class="track" style="width:{(l.n / maxLane) * 100}%" aria-label="{l.fresh} baru, {l.aging} 3–6 hari, {l.old} 7 hari atau lebih">
+        <span class="track" style="width:{(l.n / maxLane) * 100}%" aria-label="{l.fresh} di bawah 3 hari, {l.aging} 3–6 hari, {l.old} 7 hari atau lebih">
           {#if l.fresh}<i class="f" style="flex:{l.fresh}"></i>{/if}{#if l.aging}<i class="a" style="flex:{l.aging}"></i>{/if}{#if l.old}<i class="o" style="flex:{l.old}"></i>{/if}
         </span>
       </a>
@@ -136,19 +157,22 @@
     <p class="key t-body-s muted"><i class="f"></i>di bawah 3 hari <i class="a"></i>3–6 hari <i class="o"></i>7 hari atau lebih</p>
   </section>
 </div>
+{/if}
 
 <style>
   .head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; margin-bottom: var(--s4) }
-  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); margin-bottom: var(--s4) }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); margin-bottom: var(--s4); transition: opacity var(--dur) var(--ease) }
+  .stats.stale { opacity: .55 }
   .stat { display: flex; flex-direction: column; gap: 2px; padding: var(--s4) var(--s5) }
   .lbl { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--on-surface-variant) }
   .val { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; margin: 2px 0 }
   .delta { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--success) }
-  .delta.down { color: var(--danger) } .delta .muted { font-weight: 400 }
+  .delta.down { color: var(--danger) } .delta.flat { color: var(--on-surface-variant) }
   .extra { font-size: 12px; line-height: 16px }
-  .grid-a { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--s4); margin-bottom: var(--s4) }
-  .grid-b { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--s4) }
+  .grid-a, .grid-b { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--s4); margin-bottom: var(--s4) }
   .pad { padding: var(--s4) var(--s5) 0; margin-bottom: var(--s2) }
+  .empty { min-height: 220px; display: grid; place-content: center; justify-items: center; gap: 6px; text-align: center; color: var(--on-surface-variant) }
+  .empty b { color: var(--on-surface); font-weight: 500 }
   .attention ul { padding: 0 var(--s2) var(--s2) }
   .attention a { display: flex; align-items: center; gap: var(--s3); padding: 10px var(--s3); border-radius: var(--r-m); color: var(--on-surface); transition: background var(--dur) var(--ease) }
   .attention a:hover { background: var(--sc-low) }
@@ -160,13 +184,14 @@
   .tx small, .amt small { font-size: 12px; line-height: 16px; color: var(--on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .ok { display: flex; align-items: center; gap: var(--s2); padding: var(--s4); color: var(--success) }
   .recent ol { padding: 0 var(--s2) }
-  .recent li a { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: 10px var(--s3); border-radius: var(--r-m); color: var(--on-surface); transition: background 1.2s var(--ease) }
-  .recent li a:hover { background: var(--sc-low); transition-duration: var(--dur) }
-  .recent li.fresh a { background: var(--primary-container); transition-duration: .15s }
+  .recent li a { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: 10px var(--s3); border-radius: var(--r-m); color: var(--on-surface); transition: background var(--dur) var(--ease) }
+  .recent li a:hover { background: var(--sc-low) }
   .recent li + li a { border-top: 1px solid var(--outline-variant); border-radius: 0 }
-  .recent li.fresh a, .recent li a:hover { border-radius: var(--r-m) }
+  .recent li a:hover { border-radius: var(--r-m) }
+  .none { padding: var(--s4) var(--s3) }
   time { font-size: 13px; color: var(--on-surface-variant) }
   .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .void { text-decoration: line-through; color: var(--on-surface-variant) }
   .amt { display: flex; flex-direction: column; text-align: right }
   .amt b { font-weight: 600 }
   .all { display: flex; align-items: center; gap: 4px; padding: var(--s3) var(--s5) var(--s4); font-weight: 500; border-top: 1px solid var(--outline-variant) }
@@ -187,7 +212,7 @@
     .head p { display: none } .head { margin-bottom: var(--s3) }
     .stats { gap: var(--s2); margin-bottom: var(--s3) }
     .stat { padding: var(--s3) var(--s4) } .val { font-size: 20px; line-height: 28px }
-    .delta .muted, .extra { display: none }
+    .extra { display: none }
     .grid-a, .grid-b { gap: var(--s3); margin-bottom: var(--s3) }
     .attention { order: -1 }
     .pad { padding: var(--s3) var(--s4) 0 }
