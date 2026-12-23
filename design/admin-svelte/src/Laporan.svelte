@@ -1,122 +1,118 @@
 <script>
+  import Icon from './Icon.svelte'
   import Chart from './Chart.svelte'
-  import { pastDays, categoryShare, prevMonth, rp } from './data.js'
+  import { pastDays, categoryShare, pastSales, collected, rp } from './data.js'
   let { today } = $props()
 
-  // Desember: 21 hari tercatat + hari ini (berjalan). November: dibuat dari pola yang sama.
-  const novDays = Array.from({ length: 30 }, (_, i) => {
-    const wd = (i + 7) % 7 // 1 Nov 2026 = Minggu
-    const base = wd === 0 ? 2.4e6 : wd === 6 ? 4.6e6 : 3.25e6
-    const sales = Math.round(base * (0.85 + ((i * 37) % 30) / 100) / 500) * 500
-    return { day: i + 1, label: `${i + 1}`, sales, profit: Math.round(sales * 0.225), count: Math.round(sales / 107000), discount: Math.round(sales * 0.004 / 500) * 500, service: (i % 3) * 75000 }
+  const days = $derived([...pastDays, { day: 22, label: 'Sel 22', sales: today.sales, profit: today.profit, count: today.count, discount: today.discount, service: today.service }])
+  const m = $derived(days.reduce((a, d) => ({ sales: a.sales + d.sales, profit: a.profit + d.profit, count: a.count + d.count, discount: a.discount + d.discount, service: a.service + d.service }), { sales: 0, profit: 0, count: 0, discount: 0, service: 0 }))
+  // November penuh 30 hari; bandingkan dengan 22 hari pertama November supaya adil
+  const p = { sales: 99_850_000, profit: 21_960_000, count: 588, service: 3_120_000 }
+  const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : 0)
+  const fmtPct = (n) => n.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%'
+  const rows = $derived([
+    { k: 'Penjualan', v: rp(m.sales), d: pct(m.sales, p.sales) },
+    { k: 'Laba kotor', v: rp(m.profit), d: pct(m.profit, p.profit), sub: `margin ${fmtPct((m.profit / m.sales) * 100)}` },
+    { k: 'Transaksi', v: m.count.toLocaleString('id-ID'), d: pct(m.count, p.count), sub: `rata-rata ${rp(m.sales / m.count)}` },
+    { k: 'Pendapatan servis', v: rp(collected.income), d: pct(collected.income, p.service), sub: `${collected.count} perangkat diambil` },
+    { k: 'Diskon diberikan', v: rp(m.discount), sub: `${fmtPct((m.discount / m.sales) * 100)} dari penjualan` },
+    { k: 'Penjualan dibatalkan', v: `${pastSales.filter((s) => s.voided).length} transaksi`, sub: rp(pastSales.filter((s) => s.voided).reduce((a, s) => a + s.total, 0)) },
+  ])
+  const points = $derived(days.map((d) => ({ label: d.label, title: d.day === 22 ? 'Hari ini' : `${d.label} Des`, tick: d.day % 7 === 1 || d.day === 22 ? String(d.day) : '', value: d.sales, profit: d.profit })))
+  const weekday = $derived.by(() => {
+    const names = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'], acc = names.map((n) => ({ n, s: 0, c: 0 }))
+    for (const d of days) { const w = (d.day + 1) % 7; acc[w].s += d.sales; acc[w].c++ }
+    return [...acc.slice(1), acc[0]].map((x) => ({ ...x, avg: x.c ? x.s / x.c : 0 }))
   })
-  let month = $state('des')
-  const days = $derived(month === 'des'
-    ? [...pastDays, { day: 22, label: 'Sel 22', sales: today.sales, profit: today.profit, count: today.count, discount: today.discount, service: today.service, running: true }]
-    : novDays)
-  const sum = $derived(days.reduce((a, d) => ({ sales: a.sales + d.sales, profit: a.profit + d.profit, count: a.count + d.count, service: a.service + d.service, discount: a.discount + d.discount }),
-    { sales: 0, profit: 0, count: 0, service: 0, discount: 0 }))
-  // Pembanding: November pada jumlah hari yang sama
-  const base = $derived(month === 'des'
-    ? novDays.slice(0, days.length).reduce((a, d) => ({ sales: a.sales + d.sales, profit: a.profit + d.profit, count: a.count + d.count, service: a.service + d.service }), { sales: 0, profit: 0, count: 0, service: 0 })
-    : { sales: 91.2e6, profit: 20.3e6, count: 860, service: 3.6e6 })
-  const delta = (a, b) => Math.round(((a - b) / b) * 100)
-  const projection = $derived(month === 'des' ? Math.round(sum.sales / (days.length - 0.5) * 31 / 100000) * 100000 : null)
-  const points = $derived(days.map((d) => ({ label: String(d.day), title: `${d.day} ${month === 'des' ? 'Des' : 'Nov'}`, tick: d.day % 5 === 1 && d.day < days.length - 2 ? String(d.day) : '', value: d.sales, profit: d.profit })))
-  const cats = $derived(categoryShare.map(([name, share, margin]) => ({ name, sales: sum.sales * share, profit: sum.sales * share * margin, margin })))
-  const staff = $derived([['Rina', 0.57], ['Dedi', 0.43]].map(([n, s]) => ({ n, sales: sum.sales * s, count: Math.round(sum.count * s) })))
-  const pct = (n) => (n * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%'
-  const title = $derived(month === 'des' ? 'Desember 2026' : 'November 2026')
+  const maxW = $derived(Math.max(...weekday.map((w) => w.avg)))
+  const cats = $derived(categoryShare.map(([name, share, margin]) => ({ name, sales: m.sales * share, share, margin, profit: m.sales * share * margin })))
+  const maxShare = Math.max(...categoryShare.map((c) => c[1]))
 
-  function csv() {
-    const head = 'tanggal,transaksi,penjualan,diskon,modal,laba_kotor,pendapatan_servis'
-    const y = month === 'des' ? '2026-12' : '2026-11'
-    const lines = days.map((d) => [`${y}-${String(d.day).padStart(2, '0')}`, d.count, d.sales, d.discount, d.sales - d.profit, d.profit, d.service].join(','))
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([head + '\n' + lines.join('\n') + '\n'], { type: 'text/csv' }))
-    a.download = `laporan-ajt-${y}.csv`
-    a.click()
+  let note = $state('')
+  function csv(kind) {
+    const lines = kind === 'harian'
+      ? ['tanggal,penjualan,laba_kotor,transaksi,diskon', ...days.map((d) => `2026-12-${String(d.day).padStart(2, '0')},${d.sales},${Math.round(d.profit)},${d.count},${d.discount}`)]
+      : ['kategori,penjualan,porsi,margin', ...cats.map((c) => `"${c.name}",${Math.round(c.sales)},${c.share},${c.margin}`)]
+    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: `ajt-${kind}-desember-2026.csv` })
+    a.click(); URL.revokeObjectURL(url)
+    note = `Berkas ${kind} diunduh (contoh)`; setTimeout(() => (note = ''), 3000)
   }
 </script>
 
-<div class="u-head">
-  <div class="mh">
-    <button class="nav" disabled={month === 'nov'} onclick={() => (month = 'nov')} aria-label="Bulan sebelumnya">‹</button>
-    <h1>{title}</h1>
-    <button class="nav" disabled={month === 'des'} onclick={() => (month = 'des')} aria-label="Bulan berikutnya">›</button>
+<div class="head">
+  <div><h2 class="t-title-l">Desember 2026</h2><p class="muted t-body-s">1–22 Desember, dibandingkan dengan 1–22 November</p></div>
+  <div class="actions">
+    <button class="btn outlined" onclick={() => csv('harian')}><Icon name="download" />CSV harian</button>
+    <button class="btn outlined" onclick={() => csv('kategori')}><Icon name="download" />CSV kategori</button>
   </div>
-  <button class="u-btn" onclick={csv}>Unduh CSV</button>
+</div>
+{#if note}<p class="toast" role="status">{note}</p>{/if}
+
+<section class="card kpis" aria-label="Angka bulan ini">
+  {#each rows as r}
+    <div><span class="k">{r.k}</span><b>{r.v}</b>
+      <span class="s">{#if r.d !== undefined}<span class="d" class:down={r.d < 0}><Icon name={r.d < 0 ? 'down_trend' : 'up_trend'} size={16} />{Math.abs(r.d)}%</span>{/if}{#if r.sub}<span class="muted">{r.sub}</span>{/if}</span></div>
+  {/each}
+</section>
+
+<div class="grid">
+  <section class="card card-pad wide" aria-labelledby="h-daily">
+    <div class="card-head"><h2 id="h-daily">Penjualan harian</h2></div>
+    <Chart {points} current={points.length - 1} height={200} />
+  </section>
+
+  <section class="card card-pad" aria-labelledby="h-week">
+    <div class="card-head"><h2 id="h-week">Rata-rata per hari</h2></div>
+    <ul class="week">
+      {#each weekday as w}<li><span>{w.n}</span><span class="meter"><i style="width:{(w.avg / maxW) * 100}%"></i></span><b>{rp(Math.round(w.avg / 1000) * 1000)}</b></li>{/each}
+    </ul>
+    <p class="muted t-body-s">Sabtu paling ramai; Minggu toko buka setengah hari.</p>
+  </section>
 </div>
 
-<div class="kpi">
-  {#each [['Penjualan', sum.sales, base.sales, true], ['Laba kotor', sum.profit, base.profit, true], ['Servis diambil', sum.service, base.service, true], ['Transaksi', sum.count, base.count, false]] as [l, v, b, money]}
-    {@const d = delta(v, b)}
-    <div class="u-panel">
-      <span class="l">{l}</span>
-      <b class="v">{money ? rp(v) : v.toLocaleString('id-ID')}</b>
-      <span class="d" class:down={d < 0}>{d < 0 ? '▼' : '▲'} {Math.abs(d)}% <span class="muted">dari {month === 'des' ? `1–${days.length} Nov` : 'Oktober'}</span></span>
-      {#if l === 'Laba kotor'}<span class="muted s">margin {pct(sum.profit / sum.sales)}</span>{/if}
-      {#if l === 'Penjualan' && projection}<span class="muted s">perkiraan akhir bulan {rp(projection)}</span>{/if}
+<section class="card dl cats" style="--cols: minmax(0, 1.4fr) minmax(0, 1.2fr) 130px 90px 130px" aria-labelledby="h-cat">
+  <div class="card-head pad"><h2 id="h-cat">Per kategori</h2></div>
+  <div class="dl-head"><span>Kategori</span><span>Porsi penjualan</span><span class="r">Penjualan</span><span class="r">Margin</span><span class="r">Laba kotor</span></div>
+  {#each cats as c}
+    <div class="dl-row">
+      <span class="m-main strong">{c.name}</span>
+      <span class="share"><span class="meter"><i style="width:{(c.share / maxShare) * 100}%"></i></span><span class="muted">{Math.round(c.share * 100)}%</span></span>
+      <span class="r m-num strong">{rp(c.sales)}</span>
+      <span class="r m-sub">{Math.round(c.margin * 100)}%<span class="m-only">{' margin · '}{Math.round(c.share * 100)}% porsi</span></span>
+      <span class="r m-num2">{rp(c.profit)}</span>
     </div>
   {/each}
-</div>
-
-<div class="u-panel chart"><h2>Penjualan per hari</h2><Chart {points} current={days.length - 1} unitLabel="per hari" /></div>
-
-<div class="two">
-  <div class="u-panel">
-    <h2>Per kategori</h2>
-    <table class="u-table">
-      <thead><tr><th>Kategori</th><th class="n">Penjualan</th><th class="n hide-sm">Laba</th><th class="n">Margin</th></tr></thead>
-      <tbody>{#each cats as c}<tr>
-        <td>{c.name}<span class="bar"><i style="width:{(c.sales / cats[0].sales) * 100}%"></i></span></td>
-        <td class="n">{rp(c.sales)}</td><td class="n hide-sm">{rp(c.profit)}</td><td class="n" class:hi={c.margin >= 0.3}>{pct(c.margin)}</td></tr>{/each}</tbody>
-    </table>
-  </div>
-  <div class="u-panel">
-    <h2>Per petugas</h2>
-    {#each staff as s}
-      <div class="st"><div class="row"><b>{s.n}</b><span>{rp(s.sales)}</span></div>
-        <span class="bar"><i style="width:{(s.sales / sum.sales) * 100}%"></i></span><small class="muted">{s.count} transaksi · {pct(s.sales / sum.sales)} dari penjualan</small></div>
-    {/each}
-    <p class="muted s">Diskon diberikan bulan ini {rp(sum.discount)}.</p>
-  </div>
-</div>
-
-<div class="u-panel flush days">
-  <table class="u-table">
-    <thead><tr><th>Tanggal</th><th class="n">Trx</th><th class="n">Penjualan</th><th class="n hide-sm">Diskon</th><th class="n hide-sm">Modal</th><th class="n">Laba</th><th class="n hide-sm">Servis</th></tr></thead>
-    <tbody>
-      {#each days.toReversed() as d}
-        <tr><td>{d.label}{#if d.running} <span class="u-chip info">berjalan</span>{/if}</td><td class="n">{d.count}</td><td class="n">{rp(d.sales)}</td><td class="n hide-sm">{rp(d.discount)}</td>
-          <td class="n hide-sm">{rp(d.sales - d.profit)}</td><td class="n">{rp(d.profit)}</td><td class="n hide-sm">{d.service ? rp(d.service) : '—'}</td></tr>
-      {/each}
-    </tbody>
-    <tfoot><tr><td>Jumlah</td><td class="n">{sum.count}</td><td class="n">{rp(sum.sales)}</td><td class="n hide-sm">{rp(sum.discount)}</td><td class="n hide-sm">{rp(sum.sales - sum.profit)}</td><td class="n">{rp(sum.profit)}</td><td class="n hide-sm">{rp(sum.service)}</td></tr></tfoot>
-  </table>
-</div>
-<p class="muted s foot">Penjualan yang dibatalkan tidak dihitung. Laba kotor = penjualan − modal rata-rata barang terjual, sama dengan laporan di aplikasi.</p>
+</section>
 
 <style>
-  .mh { display: flex; align-items: center; gap: 8px }
-  .nav { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--olv); background: var(--surf); font-size: 20px; cursor: pointer; color: var(--text) }
-  .nav:disabled { opacity: .35; cursor: default }
-  .kpi { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px }
-  .kpi .u-panel { display: flex; flex-direction: column; gap: 2px }
-  .l { font-size: 13px; color: var(--muted) }
-  .v { font-size: 24px; font-weight: 760; letter-spacing: -.02em }
-  .d { font-size: 12.5px; color: var(--ok); font-weight: 600 } .d.down { color: var(--bad) }
-  .s { font-size: 12.5px }
-  .chart { margin-bottom: 12px }
-  .two { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px }
-  .two .u-table td, .two .u-table th { padding-left: 0 }
-  .bar { display: block; height: 5px; border-radius: 3px; background: var(--sec); margin-top: 5px; overflow: hidden }
-  .bar i { display: block; height: 100%; background: var(--pri); border-radius: 3px }
-  .hi { color: var(--ok); font-weight: 650 }
-  .st { margin: 12px 0 }
-  .st .row { display: flex; justify-content: space-between; font-size: 14px }
-  .days tfoot td { font-weight: 700; border-top: 1px solid var(--olv) }
-  .foot { margin-top: 8px }
-  @media (max-width: 1000px) { .kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) } .two { grid-template-columns: minmax(0, 1fr) } }
-  @media (max-width: 700px) { .kpi { gap: 8px } .kpi .u-panel { padding: 14px } .v { font-size: clamp(17px, 5.2vw, 22px) } .d .muted { display: block } }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; margin-bottom: var(--s4) }
+  .actions { display: flex; gap: var(--s2); flex-wrap: wrap }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--on-surface); color: var(--surface); padding: var(--s3) var(--s4); border-radius: var(--r-xs); z-index: 50; font-size: 14px }
+  .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: var(--s4) }
+  .kpis > div { padding: var(--s4) var(--s5); display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+  .kpis > div + div { border-left: 1px solid var(--outline-variant) }
+  .k { font-size: 13px; color: var(--on-surface-variant) }
+  .kpis b { font-size: 18px; line-height: 26px; font-weight: 600 }
+  .s { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; line-height: 16px }
+  .d { display: inline-flex; align-items: center; gap: 2px; color: var(--success); font-weight: 500 } .d.down { color: var(--danger) }
+  .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--s4); margin-bottom: var(--s4) }
+  .week li { display: grid; grid-template-columns: 36px minmax(0, 1fr) 100px; gap: var(--s3); align-items: center; padding: 7px 0 }
+  .week b { text-align: right; font-weight: 500; font-size: 13px }
+  .week + p { margin-top: var(--s2) }
+  .pad { padding: var(--s4) var(--s5) 0; margin: 0 }
+  .share { display: grid; grid-template-columns: minmax(0, 1fr) 36px; gap: var(--s3); align-items: center }
+  .share .muted { text-align: right; font-size: 13px }
+  .strong { font-weight: 500 }
+  @media (max-width: 1199px) {
+    .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) } .kpis > div:nth-child(4) { border-left: 0 } .kpis > div:nth-child(n+4) { border-top: 1px solid var(--outline-variant) }
+    .grid { grid-template-columns: minmax(0, 1fr) }
+  }
+  @media (max-width: 599px) {
+    .kpis { grid-template-columns: 1fr 1fr } .kpis > div { padding: var(--s3) var(--s4); border-left: 0 !important; border-top: 0 !important }
+    .kpis > div:nth-child(even) { border-left: 1px solid var(--outline-variant) !important } .kpis > div:nth-child(n+3) { border-top: 1px solid var(--outline-variant) !important }
+    .kpis b { font-size: 16px; line-height: 24px }
+    .actions { width: 100% } .actions .btn { flex: 1 }
+    .pad { padding: var(--s3) var(--s4) var(--s2) }
+  }
 </style>

@@ -50,7 +50,7 @@ for (let d = 1; d <= 21; d++) {
   const base = wd === 0 ? 2.6e6 : wd === 6 ? 6.8e6 : 4.6e6
   const sales = Math.round((base * (0.7 + rnd() * 0.6)) / 500) * 500
   const profit = Math.round(sales * (0.19 + rnd() * 0.07))
-  const count = Math.round(sales / 105000)
+  const count = Math.round(sales / 172000)
   const service = rnd() < 0.6 ? Math.round((rnd() * 4 + 1)) * 75000 : 0
   pastDays.push({ day: d, label: `${dayNames[(wd + 7) % 7]} ${d}`, sales, profit, count, discount: Math.round(sales * 0.004 / 500) * 500, service })
 }
@@ -123,17 +123,18 @@ export const catalog = [
   cat('Kipas angin dinding 16"', 'Elektronik rumah', 'pcs', 285000, 230000, 4, 2),
   cat('Rice cooker 1,8 L', 'Elektronik rumah', 'pcs', 325000, 262000, 3, 2),
   cat('Setrika listrik', 'Elektronik rumah', 'pcs', 145000, 112000, 5, 2),
-  cat('Kapasitor kipas 1,5 µF', 'Suku cadang servis', 'pcs', 12000, 6500, 7, 10, 3),
+  cat('Kapasitor kipas 1,5 µF', 'Suku cadang servis', 'pcs', 12000, 6500, 7, 10, 2),
   cat('Thermostat rice cooker', 'Suku cadang servis', 'pcs', 25000, 14000, 4, 4, 1),
-  cat('Flyback TV', 'Suku cadang servis', 'pcs', 95000, 68000, 2, 2, 1),
+  cat('Flyback TV', 'Suku cadang servis', 'pcs', 95000, 68000, 3, 2, 2),
 ]
 export function movements(p) {
   const r = mulberry32(p.name.length * 977 + p.avail)
   const out = []
   let bal = p.avail
   for (let i = 0; i < 7; i++) {
-    const kind = i === 3 ? 'MASUK' : r() < 0.15 && p.reserved ? 'SERVIS' : r() < 0.08 ? 'KOREKSI' : 'PENJUALAN'
-    const q = kind === 'MASUK' ? Math.max(p.min, 10) : kind === 'KOREKSI' ? -1 : -(1 + Math.floor(r() * (p.unit === 'm' ? 15 : 3)))
+    // Disusun mundur dari stok sekarang; saldo tidak pernah di bawah nol
+    const kind = i === 3 && bal > 0 ? 'MASUK' : r() < 0.15 && p.reserved ? 'SERVIS' : r() < 0.08 ? 'KOREKSI' : 'PENJUALAN'
+    const q = kind === 'MASUK' ? Math.min(Math.max(p.min, 10), bal) : kind === 'KOREKSI' ? -1 : -(1 + Math.floor(r() * (p.unit === 'm' ? 15 : 3)))
     const day = Math.floor(i * 0.9)
     out.push({ day, time: hhmm(day === 0 ? START - 25 - i * 70 : OPEN + 60 + ((i * 211) % 600)), kind, q, bal, op: r() < 0.5 ? 'Rina' : 'Dedi' })
     bal -= q
@@ -145,8 +146,8 @@ export function movements(p) {
 const complaints = ['Tidak berputar, bau hangus', 'Tidak panas', 'Dengung keras, suara hilang', 'Pisau macet', 'Nasi tidak matang', 'Air tidak keluar panas',
   'Bluetooth putus-putus', 'Gambar hilang, suara ada', 'Tidak dingin', 'Pengering tidak berputar', 'Pompa tidak menyedot', 'Suara pecah di volume tinggi',
   'Tidak menghangatkan', 'Kaset tidak berputar', 'Mati total, lampu siaga berkedip']
-const partsFor = { 1: ['Kapasitor kipas 1,5 µF', 1, 6500], 5: ['Thermostat rice cooker', 1, 14000], 8: ['Flyback TV', 1, 68000], 9: ['Kapasitor kipas 1,5 µF', 2, 6500], 15: ['Flyback TV', 1, 68000] }
-export const technicians = ['Andi', 'Bayu']
+const partsFor = { 5: ['Thermostat rice cooker', 1, 14000], 8: ['Flyback TV', 1, 68000], 9: ['Kapasitor kipas 1,5 µF', 2, 6500], 15: ['Flyback TV', 1, 68000] }
+export const technicians = ['Bayu', 'Hasan']
 const order = ['RECEIVED', 'WORKING', 'WAITING', 'READY']
 for (const t of tickets) {
   t.complaint = complaints[t.id - 1]
@@ -175,6 +176,8 @@ export const customers = [
   c('Bu Wati', '0852-6801-xxxx', 'Jl. Pelita 3', [{ d: '20 Des 2026', device: 'Blender 2 tabung', price: null, st: 'RECEIVED' }, { d: '3 Nov 2026', device: 'Mixer', price: 65000, st: 'COLLECTED' }, { d: '22 Agu 2026', device: 'Setrika', price: 40000, st: 'COLLECTED' }]),
   c('Pak Darmawan', '0813-6711-xxxx', 'Kel. Tanjung Indah', [{ d: '1 Des 2026', device: 'Kipas angin dinding', price: 50000, st: 'COLLECTED' }, { d: '12 Sep 2026', device: 'TV LED 24"', price: 260000, st: 'COLLECTED' }, { d: '4 Apr 2026', device: 'Speaker', price: 75000, st: 'COLLECTED' }, { d: '20 Jan 2026', device: 'Pompa air', price: 120000, st: 'COLLECTED' }, { d: '9 Nov 2025', device: 'Dispenser', price: 80000, st: 'COLLECTED' }]),
   c('Fajar', '0822-8112-xxxx', 'Jl. Sudirman 102', [{ d: '20 Des 2026', device: 'Speaker bluetooth', price: null, st: 'WORKING' }]),
+  c('Yogi', '0821-7720-xxxx', 'Kel. Pelita Jaya', [{ d: '', device: '', price: null, st: '' }]),
+  c('Bu Nur', '0813-7799-xxxx', 'Jl. Merdeka 27', [{ d: '', device: '', price: null, st: '' }, { d: '7 Jul 2026', device: 'Kipas angin', price: 45000, st: 'COLLECTED' }]),
   c('Arif', '0812-7004-xxxx', 'Kel. Ulak Lebar', [{ d: '21 Des 2026', device: 'Rice cooker 1,8 L', price: null, st: 'WORKING' }, { d: '16 Okt 2026', device: 'Setrika', price: 35000, st: 'COLLECTED' }]),
 ]
 
@@ -192,9 +195,15 @@ export const users = [
   { name: 'admin', last: 'hari ini, 14.11', created: '22 Des 2026', dev: true },
 ]
 export const auditLog = [
-  ['14.11', 'Rina', 'Mencatat penjualan Rp48.000', 'jual'], ['13.58', 'Dedi', 'Menandai TV LED 32" (Pak Hendra) siap diambil', 'servis'],
+  ['14.11', 'Rina', 'Mencatat penjualan Rp48.000', 'jual'], ['13.58', 'Dedi', 'Memakai suku cadang Flyback TV untuk TV tabung 21" (Pak Joni)', 'servis'],
   ['13.40', 'Rina', 'Mencatat barang masuk: MCB 10A 10 pcs dari CV Sinar Terang', 'stok'], ['13.22', 'Dedi', 'Mengubah harga Lampu LED 18W: Rp50.000 → Rp52.000', 'stok'],
   ['12.47', 'Rina', 'Memberi diskon Rp6.000 (pelanggan tetap)', 'jual'], ['12.05', 'Dedi', 'Menerima servis: Kipas angin berdiri dari Bu Lina', 'servis'],
-  ['11.30', 'Rina', 'Membatalkan penjualan Rp45.000: salah input jumlah', 'batal'], ['10.15', 'Dedi', 'Koreksi stok Isolasi listrik: −1 (rusak)', 'stok'],
+  ['11.30', 'Rina', 'Mencetak ulang struk penjualan Rp152.000', 'jual'], ['10.15', 'Dedi', 'Koreksi stok Isolasi listrik: −1 (rusak)', 'stok'],
   ['09.02', 'Rina', 'Masuk sebagai petugas', 'akun'], ['08.55', 'Dedi', 'Masuk sebagai petugas', 'akun'],
 ]
+
+// Kunjungan yang sedang berjalan diambil dari tiket, supaya tanggal dan tahap sama di semua halaman
+for (const cu of customers) {
+  const t = tickets.find((x) => x.customer === cu.name)
+  if (t) Object.assign(cu.visits[0], { d: `${22 - t.inDays} Des 2026`, device: t.device, price: t.price || null, st: t.stage })
+}

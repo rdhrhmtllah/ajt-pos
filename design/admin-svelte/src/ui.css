@@ -1,0 +1,130 @@
+*, *::before, *::after { box-sizing: border-box }
+html, body { margin: 0 }
+body { background: var(--bg); color: var(--on-bg); font: 400 14px/20px var(--font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility }
+h1, h2, h3, p, dl, dd, ol, ul { margin: 0 }
+ol, ul { padding: 0; list-style: none }
+a { color: var(--primary); text-decoration: none }
+button, input, select { font: inherit; color: inherit }
+::selection { background: var(--primary-container); color: var(--on-primary-container) }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px }
+* { scrollbar-width: thin; scrollbar-color: var(--outline-variant) transparent }
+
+/* Skala huruf M3 dari aplikasi */
+.t-headline { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.01em }
+.t-title-l { font-size: 20px; line-height: 28px; font-weight: 600 }
+.t-title-m { font-size: 16px; line-height: 24px; font-weight: 500 }
+.t-title-s { font-size: 14px; line-height: 20px; font-weight: 500 }
+.t-body-l { font-size: 16px; line-height: 24px }
+.t-body-s { font-size: 13px; line-height: 18px }
+.t-label { font-size: 12px; line-height: 16px; font-weight: 500 }
+.muted { color: var(--on-surface-variant) }
+.tone-success { color: var(--success) } .tone-warning { color: var(--warning) } .tone-danger { color: var(--danger) } .tone-info { color: var(--info) }
+
+/* Kartu: elevasi lewat garis, bukan bayangan */
+.card { background: var(--surface); border: 1px solid var(--outline-variant); border-radius: var(--r-l) }
+.card-pad { padding: var(--s4) var(--s5) }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 40px; margin-bottom: var(--s3) }
+.card-head h2 { font-size: 16px; line-height: 24px; font-weight: 600 }
+@media (max-width: 599px) { .card-pad { padding: var(--s4) } }
+
+/* Tombol M3 */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); height: 40px; padding: 0 var(--s5); border-radius: var(--r-full); border: 1px solid transparent; font-size: 14px; font-weight: 500; line-height: 20px; cursor: pointer; white-space: nowrap; transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease); background: none; color: var(--primary); text-decoration: none }
+.btn svg { width: 18px; height: 18px; margin-left: -4px }
+.btn.filled { background: var(--primary); color: var(--on-primary) }
+.btn.filled:hover { box-shadow: 0 1px 3px rgb(0 0 0 / .2) }
+.btn.tonal { background: var(--secondary-container); color: var(--on-secondary-container) }
+.btn.outlined { border-color: var(--outline); }
+.btn.text { padding: 0 var(--s3) }
+.btn.danger { color: var(--danger); border-color: var(--danger) }
+.btn:hover:not(.filled) { background: color-mix(in srgb, var(--primary) 8%, transparent) }
+.btn.tonal:hover { background: color-mix(in srgb, var(--on-secondary-container) 8%, var(--secondary-container)) }
+.btn:disabled { opacity: .38; cursor: default; box-shadow: none }
+.icon-btn { width: 40px; height: 40px; border-radius: var(--r-full); border: 0; background: none; display: inline-grid; place-items: center; cursor: pointer; color: var(--on-surface-variant); transition: background var(--dur) var(--ease); flex: none }
+.icon-btn:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent) }
+.icon-btn svg { width: 24px; height: 24px }
+
+/* Kontrol segmen M3 */
+.seg { display: inline-flex; border: 1px solid var(--outline); border-radius: var(--r-full); overflow: hidden; flex: none }
+.seg button { height: 40px; padding: 0 var(--s4); border: 0; background: none; font-size: 14px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--on-surface); transition: background var(--dur) var(--ease) }
+.seg button + button { border-left: 1px solid var(--outline) }
+.seg button[aria-checked="true"] { background: var(--secondary-container); color: var(--on-secondary-container) }
+.seg button svg { width: 18px; height: 18px }
+@media (max-width: 599px) { .seg button { padding: 0 var(--s3) } }
+
+/* Chip filter M3 */
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); padding: 1px }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--s4); border-radius: var(--r-s); border: 1px solid var(--outline-variant); background: var(--surface); font-size: 14px; font-weight: 500; color: var(--on-surface-variant); cursor: pointer; white-space: nowrap; transition: background var(--dur) var(--ease) }
+.chip:hover { background: color-mix(in srgb, var(--on-surface) 6%, var(--surface)) }
+.chip[aria-pressed="true"] { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); padding-left: var(--s2) }
+.chip .n { font-variant-numeric: tabular-nums; color: inherit; opacity: .8 }
+.chip svg { width: 18px; height: 18px }
+
+/* Kolom isian */
+.field { position: relative; display: flex; align-items: center; height: 48px; border: 1px solid var(--outline); border-radius: var(--r-m); background: var(--surface); padding: 0 var(--s3); gap: var(--s2); min-width: 0 }
+.field:focus-within { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary) }
+.field svg { width: 20px; height: 20px; color: var(--on-surface-variant); flex: none }
+.field input, .field select { border: 0; outline: 0; background: none; height: 100%; width: 100%; font-size: 15px; min-width: 0 }
+.field input::placeholder { color: var(--on-surface-variant) }
+.field select { cursor: pointer; padding-right: 4px }
+label.check { display: inline-flex; align-items: center; gap: var(--s2); cursor: pointer; font-size: 14px; color: var(--on-surface); min-height: 40px }
+label.check input { width: 18px; height: 18px; accent-color: var(--primary); margin: 0 }
+
+/* Badge tonal (sama dengan ToneColors aplikasi) */
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 var(--s2); border-radius: var(--r-xs); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; background: var(--neutral-c); color: var(--on-neutral-c) }
+.badge.success { background: var(--success-c); color: var(--on-success-c) } .badge.warning { background: var(--warning-c); color: var(--on-warning-c) }
+.badge.danger { background: var(--danger-c); color: var(--on-danger-c) } .badge.info { background: var(--info-c); color: var(--on-info-c) }
+.badge.received { background: var(--secondary-container); color: var(--on-secondary-container) }
+
+/* Daftar data: tabel di layar lebar, baris dua tingkat di HP */
+.dl { overflow: hidden }
+.dl-head, .dl-row { display: grid; grid-template-columns: var(--cols); gap: var(--s4); align-items: center; padding: 0 var(--s5) }
+.dl-head { height: 44px; border-bottom: 1px solid var(--outline-variant); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant) }
+.dl-head button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; border-radius: 4px }
+.dl-head button:focus-visible { outline: 2px solid var(--primary) }
+.dl-head svg { width: 16px; height: 16px }
+.dl-row { min-height: 60px; padding-top: 10px; padding-bottom: 10px; border: 0; border-bottom: 1px solid var(--outline-variant); width: 100%; background: none; text-align: left; font-size: 14px; color: var(--on-surface); transition: background var(--dur) var(--ease) }
+button.dl-row { cursor: pointer }
+button.dl-row:hover { background: var(--sc-low) }
+.dl-row:last-child { border-bottom: 0 }
+.dl-row[aria-current="true"] { background: var(--sc) }
+.dl .r { text-align: right; justify-self: end }
+.dl .strong { font-weight: 500 }
+.dl small, .dl .sub { display: block; font-size: 12px; line-height: 16px; color: var(--on-surface-variant); margin-top: 2px }
+.dl .void { color: var(--on-surface-variant); text-decoration: line-through }
+.dl-empty { padding: var(--s6) var(--s5); text-align: center; color: var(--on-surface-variant) }
+.dl-empty b { display: block; color: var(--on-surface); font-weight: 500; margin-bottom: 4px }
+@media (max-width: 599px) {
+  .dl-head { display: none }
+  .dl-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main num" "sub num2"; row-gap: 2px; column-gap: var(--s3); padding: 12px var(--s4) }
+  .dl-row > * { display: none }
+  .dl-row > .m-main { display: block; grid-area: main; min-width: 0 }
+  .dl-row > .m-sub { display: block; grid-area: sub; font-size: 12px; line-height: 16px; color: var(--on-surface-variant); min-width: 0 }
+  .dl-row > .m-num { display: block; grid-area: num; text-align: right }
+  .dl-row > .m-num2 { display: block; grid-area: num2; text-align: right; font-size: 12px; line-height: 16px; color: var(--on-surface-variant) }
+  .dl-row > .m-main small { display: none }
+}
+@media (min-width: 600px) { .m-only { display: none !important } }
+
+/* Meter */
+.meter { position: relative; display: block; height: 4px; border-radius: 2px; background: var(--sc-highest); overflow: hidden }
+.meter i { display: block; height: 100%; border-radius: 2px; background: var(--primary); transition: width .4s var(--ease) }
+.meter i.success { background: var(--success) } .meter i.warning { background: var(--warning) } .meter i.danger { background: var(--danger) }
+
+/* Fakta (dl) di laci detail */
+.facts { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--outline-variant); border-radius: var(--r-m); overflow: hidden }
+.facts > div { padding: 10px var(--s4); border-bottom: 1px solid var(--outline-variant) }
+.facts > div:nth-child(odd):not(.wide) { border-right: 1px solid var(--outline-variant) }
+.facts > div.wide { grid-column: 1 / -1 }
+.facts > div:nth-last-child(-n+1), .facts > div:nth-last-child(2):nth-child(odd):not(.wide) { border-bottom: 0 }
+.facts dt { font-size: 12px; line-height: 16px; color: var(--on-surface-variant) }
+.facts dd { font-size: 15px; line-height: 22px; font-weight: 500; margin-top: 2px }
+.section-title { font-size: 14px; line-height: 20px; font-weight: 600; margin: var(--s5) 0 var(--s2) }
+
+@media (max-width: 599px) {
+  .chips { flex-wrap: wrap }
+  .chip { height: 40px; position: relative }
+  .chip::after, .seg button::after { content: ''; position: absolute; inset: -4px 0 }
+  .seg button { height: 44px; position: relative }
+  .icon-btn { width: 48px; height: 48px }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important } }

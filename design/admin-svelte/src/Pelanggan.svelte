@@ -1,97 +1,86 @@
 <script>
-  import { fly, fade } from 'svelte/transition'
-  import { customers, rp } from './data.js'
+  import Icon from './Icon.svelte'
+  import Sheet from './Sheet.svelte'
+  import { customers, STAGES, rp } from './data.js'
+  let { id = '' } = $props()
 
-  const stLabel = { RECEIVED: 'Diterima', WORKING: 'Dikerjakan', WAITING: 'Menunggu persetujuan', READY: 'Siap diambil', COLLECTED: 'Sudah diambil' }
-  const stTone = { WORKING: 'info', WAITING: 'warn', READY: 'ok' }
-  const rows0 = customers.map((c) => ({
-    ...c,
-    n: c.visits.length,
-    spent: c.visits.filter((v) => v.st === 'COLLECTED').reduce((a, v) => a + (v.price || 0), 0),
-    active: c.visits.find((v) => v.st !== 'COLLECTED'),
-    last: c.visits[0].d,
-  }))
-  let q = $state('')
+  const label = { ...Object.fromEntries(STAGES.map((s) => [s.key, s.label])), COLLECTED: 'Sudah diambil' }
+  const tone = { RECEIVED: 'received', WORKING: 'info', WAITING: 'warning', READY: 'success', COLLECTED: '' }
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+  const dateKey = (d) => { const [dd, mm, yy] = d.split(' '); return +yy * 10000 + MON.indexOf(mm) * 100 + +dd }
+  const rows = customers.map((c) => ({ ...c, spent: c.visits.filter((v) => v.st === 'COLLECTED').reduce((a, v) => a + (v.price || 0), 0), active: c.visits.find((v) => v.st !== 'COLLECTED'), last: c.visits[0].d, lastKey: dateKey(c.visits[0].d) }))
+  let search = $state('')
   let filter = $state('')
-  let sort = $state('n')
-  let sel = $state(null)
-  const rows = $derived(rows0
-    .filter((c) => (!filter || (filter === 'aktif' ? c.active : filter === 'setia' ? c.n >= 3 : !c.active)) &&
-      (!q.trim() || [c.name, c.phone, c.address].join(' ').toLowerCase().includes(q.trim().toLowerCase())))
-    .toSorted((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : sort === 'spent' ? b.spent - a.spent : b.n - a.n)))
-  const counts = { all: rows0.length, aktif: rows0.filter((c) => c.active).length, setia: rows0.filter((c) => c.n >= 3).length }
-  const wa = (p) => 'https://wa.me/62' + p.replace(/\D/g, '').replace(/^0/, '')
-  const onKey = (e) => e.key === 'Escape' && (sel = null)
+  let sort = $state('last')
+  let selName = $state(id || null)
+  const sel = $derived(rows.find((c) => c.name === selName))
+  const list = $derived.by(() => {
+    const n = search.trim().toLowerCase()
+    const l = rows.filter((c) => (!n || `${c.name} ${c.phone} ${c.address}`.toLowerCase().includes(n)) && (!filter || (filter === 'aktif' ? c.active : c.visits.length >= 3)))
+    return sort === 'visits' ? l.toSorted((a, b) => b.visits.length - a.visits.length) : sort === 'spent' ? l.toSorted((a, b) => b.spent - a.spent) : l.toSorted((a, b) => b.lastKey - a.lastKey)
+  })
+  const repeat = rows.filter((c) => c.visits.length >= 2).length
 </script>
 
-<svelte:window onkeydown={onKey} />
+<p class="lead muted">Data pelanggan berasal dari tiket servis. Penjualan di kasir tidak mencatat nama pembeli.</p>
 
-<div class="u-head"><div><h1>Pelanggan</h1><p>Diambil dari tiket servis. Penjualan di kasir tidak mencatat nama pembeli.</p></div></div>
-
-<div class="kpis">
-  <button class:on={!filter} onclick={() => (filter = '')}><b>{counts.all}</b>Semua pelanggan</button>
-  <button class:on={filter === 'aktif'} onclick={() => (filter = 'aktif')}><b>{counts.aktif}</b>Punya servis berjalan</button>
-  <button class:on={filter === 'setia'} onclick={() => (filter = 'setia')}><b>{counts.setia}</b>Datang 3 kali atau lebih</button>
+<div class="toolbar">
+  <div class="chips" role="group" aria-label="Saring">
+    {#each [['', 'Semua', rows.length], ['aktif', 'Sedang servis', rows.filter((c) => c.active).length], ['setia', 'Datang 3 kali atau lebih', rows.filter((c) => c.visits.length >= 3).length]] as [k, l, n]}
+      <button class="chip" aria-pressed={filter === k} onclick={() => (filter = k)}>{#if filter === k}<Icon name="check" size={18} />{/if}{l} <span class="n">{n}</span></button>
+    {/each}
+  </div>
+  <label class="field search"><Icon name="search" /><input type="search" placeholder="Cari nama, nomor HP, alamat" bind:value={search} /></label>
+  <label class="field sel"><select bind:value={sort} aria-label="Urutan"><option value="last">Kunjungan terakhir</option><option value="visits">Paling sering datang</option><option value="spent">Biaya servis terbesar</option></select></label>
 </div>
 
-<div class="u-tools">
-  <input class="u-search" type="search" placeholder="Cari nama, nomor HP, atau alamat" bind:value={q} aria-label="Cari pelanggan" />
-  <select class="u-select" bind:value={sort} aria-label="Urutkan">
-    <option value="n">Paling sering servis</option><option value="spent">Belanja servis terbanyak</option><option value="name">Nama A–Z</option>
-  </select>
-</div>
+<p class="muted t-body-s stat">{rows.length} pelanggan · {repeat} datang lebih dari sekali ({Math.round((repeat / rows.length) * 100)}%)</p>
 
-<div class="u-panel flush">
-  <table class="u-table">
-    <thead><tr><th>Pelanggan</th><th class="hide-sm">Alamat</th><th class="n">Servis</th><th class="n hide-sm">Total dibayar</th><th>Sekarang</th></tr></thead>
-    <tbody>
-      {#each rows as c (c.name)}
-        <tr class="click" tabindex="0" onclick={() => (sel = c)} onkeydown={(e) => e.key === 'Enter' && (sel = c)}>
-          <td><span class="av" aria-hidden="true">{c.name.replace(/^(Pak|Bu) /, '')[0]}</span><span class="nm"><b>{c.name}</b><small>{c.phone}</small></span></td>
-          <td class="hide-sm">{c.address}</td>
-          <td class="n">{c.n}×{#if c.n >= 3}<span class="star" title="Pelanggan setia">★</span>{/if}</td>
-          <td class="n hide-sm">{rp(c.spent)}</td>
-          <td>{#if c.active}<span class="u-chip {stTone[c.active.st] ?? ''}">{stLabel[c.active.st]}</span><small>{c.active.device}</small>{:else}<small>terakhir {c.last}</small>{/if}</td>
-        </tr>
-      {:else}<tr><td colspan="5" class="u-empty">Tidak ada pelanggan yang cocok.</td></tr>{/each}
-    </tbody>
-  </table>
-</div>
+<section class="card dl" style="--cols: minmax(0, 1.2fr) 140px minmax(0, 1.3fr) 170px 88px 120px" aria-label="Daftar pelanggan">
+  <div class="dl-head"><span>Nama</span><span>Nomor HP</span><span>Servis terakhir</span><span>Status</span><span class="r">Kunjungan</span><span class="r">Total dibayar</span></div>
+  {#each list as c (c.name)}
+    <button class="dl-row" aria-current={selName === c.name} onclick={() => (selName = c.name)}>
+      <span class="m-main"><span class="strong">{c.name}</span><small>{c.address}</small></span>
+      <span class="muted">{c.phone}</span>
+      <span class="m-sub">{c.visits[0].device}<small class="hide-m">{c.last}</small><span class="m-only">{' · '}{c.last}</span></span>
+      <span>{#if c.active}<span class="badge {tone[c.active.st]}">{label[c.active.st]}</span>{:else}<span class="muted">—</span>{/if}</span>
+      <span class="r m-num2">{c.visits.length}<span class="m-only">{' kunjungan'}</span></span>
+      <span class="r m-num strong">{c.spent ? rp(c.spent) : '—'}</span>
+    </button>
+  {:else}
+    <div class="dl-empty"><b>Tidak ada pelanggan yang cocok</b>Coba nama atau nomor HP lain.</div>
+  {/each}
+</section>
 
 {#if sel}
-  <div class="u-scrim" transition:fade={{ duration: 150 }} onclick={() => (sel = null)} role="presentation"></div>
-  <aside class="u-drawer" transition:fly={{ x: 40, duration: 220 }} aria-label="Pelanggan {sel.name}">
-    <div class="dh"><div><h2>{sel.name}</h2><span class="muted">{sel.address}</span></div><button class="u-close" onclick={() => (sel = null)} aria-label="Tutup">✕</button></div>
-    <div class="acts"><a class="u-btn pri" href={wa(sel.phone)} target="_blank" rel="noopener">Kirim WhatsApp</a><span class="muted">{sel.phone}</span></div>
-    <dl class="u-facts">
-      <div><dt>Servis</dt><dd>{sel.n} kali</dd></div>
+  <Sheet title={sel.name} subtitle={sel.address} onclose={() => (selName = null)}>
+    <dl class="facts">
+      <div><dt>Nomor HP</dt><dd>{sel.phone}</dd></div>
+      <div><dt>Kunjungan</dt><dd>{sel.visits.length} kali</dd></div>
       <div><dt>Total dibayar</dt><dd>{rp(sel.spent)}</dd></div>
+      <div><dt>Pertama datang</dt><dd>{sel.visits.at(-1).d}</dd></div>
     </dl>
-    <h3>Riwayat servis</h3>
-    <ol class="hist">
+    <a class="btn tonal call" href="tel:{sel.phone}"><Icon name="phone" />Telepon {sel.name}</a>
+    <h3 class="section-title">Riwayat servis</h3>
+    <ul class="visits">
       {#each sel.visits as v}
-        <li><div><b>{v.device}</b><small>{v.d}</small></div>
-          <div class="r"><span class="u-chip {stTone[v.st] ?? ''}">{stLabel[v.st]}</span><small>{v.price ? rp(v.price) : 'belum ada harga'}</small></div></li>
+        <li><span><span class="strong">{v.device}</span><small class="muted">{v.d}</small></span>
+          <span class="r">{#if v.st === 'COLLECTED'}<b>{v.price ? rp(v.price) : '—'}</b>{:else}<span class="badge {tone[v.st]}">{label[v.st]}</span>{/if}</span></li>
       {/each}
-    </ol>
-  </aside>
+    </ul>
+  </Sheet>
 {/if}
 
 <style>
-  .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px }
-  .kpis button { all: unset; cursor: pointer; display: flex; flex-direction: column; padding: 12px 16px; border-radius: 16px; background: var(--surf); border: 1px solid var(--olv); font-size: 13px; color: var(--muted); font-weight: 550 }
-  .kpis b { font-size: 24px; font-weight: 760; color: var(--text); line-height: 1.1 }
-  .kpis button.on { border-color: var(--pri); box-shadow: inset 0 0 0 1px var(--pri) }
-  .kpis button:focus-visible { outline: 2px solid var(--pri) }
-  td:first-child { display: flex; align-items: center; gap: 10px }
-  .av { width: 34px; height: 34px; border-radius: 50%; background: var(--pc); color: var(--onpc); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none }
-  .nm { display: flex; flex-direction: column }
-  .star { color: var(--warn); margin-left: 4px }
-  .acts { display: flex; align-items: center; gap: 12px; margin-bottom: 14px }
-  .hist { list-style: none; margin: 0; padding: 0 }
-  .hist li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; font-size: 14px }
-  .hist li + li { border-top: 1px solid var(--olv) }
-  .hist small { display: block; font-size: 12px; color: var(--muted) }
-  .r { text-align: right }
-  @media (max-width: 700px) { .kpis { grid-template-columns: 1fr 1fr 1fr } .kpis button { padding: 10px 12px; font-size: 12px } .kpis b { font-size: 20px } }
+  .lead { margin-bottom: var(--s4); max-width: 70ch }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-bottom: var(--s3) }
+  .chips { flex: 1 1 100% }
+  .search { flex: 1 1 260px; max-width: 420px } .sel { width: 220px }
+  .stat { margin-bottom: var(--s2) }
+  .strong { font-weight: 500 }
+  .call { margin-top: var(--s3); width: 100% }
+  .visits li { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: 10px 0; border-bottom: 1px solid var(--outline-variant) }
+  .visits li > span:first-child { display: flex; flex-direction: column } .visits small { font-size: 12px } .visits b { font-weight: 600 }
+  @media (max-width: 1199px) { .dl { --cols: minmax(0, 1.2fr) minmax(0, 1.2fr) 170px 120px !important } .dl :global(.dl-head > :nth-child(2)), .dl :global(.dl-row > :nth-child(2)), .dl :global(.dl-head > :nth-child(5)), .dl :global(.dl-row > :nth-child(5)) { display: none } }
+  @media (max-width: 599px) { .search { flex-basis: 100%; max-width: none } .sel { flex: 1; width: auto } .hide-m { display: none } }
 </style>

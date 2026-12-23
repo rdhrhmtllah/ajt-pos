@@ -8,7 +8,7 @@ def font(m):
 def css(m):
     s = (d / m[1].lstrip("./")).read_text()
     # hanya huruf latin dan latin-ext yang dipakai untuk bahasa Indonesia
-    s = re.sub(r"@font-face\{[^}]*(cyrillic|vietnamese)[^}]*\}", "", s)
+    s = re.sub(r"@font-face\{[^}]*(cyrillic|vietnamese|greek|symbols|math)[^}]*\}", "", s)
     s = re.sub(r"url\((?:\./|\.\./)?(?:assets/)?([^)]+\.woff2)\)", font, s)
     s = re.sub(r",?url\([^)]+\.woff\)\s*format\(\"woff\"\)", "", s)
     return "<style>" + s + "</style>"
