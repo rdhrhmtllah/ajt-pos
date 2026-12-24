@@ -79,7 +79,7 @@ for name, cat, unit, price, cost, start, minimum, qtys, rate in CATALOG:
 
 audit = lambda op, ref, text, t: put("AuditEvent", {"id": nid(), "operatorId": op[0], "operatorName": op[1], "referenceId": ref, "description": text, "createdAt": t})
 
-PAY = ["Tunai"] * 6 + ["QRIS"] * 3 + ["Transfer"]
+PAY = ["Tunai"]  # aplikasi kasir hanya mencatat pembayaran tunai
 now_min = ((now + WIB) % DAY) // 60_000
 weights = [p["rate"] for p in products]
 for d in range(-34, 1):

@@ -62,6 +62,9 @@ internal object ReceiptRenderer {
                     text("CETAK TES", centered = true, bold = true)
                     text("${width.label} / ${width.columns} kolom", centered = true)
                     text("0123456789".repeat(5).take(width.columns))
+                    text("Angka di atas harus 1 baris", centered = true)
+                    rule()
+                    sample()
                 }
             }
             if (header.footer.isNotBlank()) {
@@ -92,8 +95,12 @@ internal object ReceiptRenderer {
             sale.discountReason?.let { text("Alasan: $it") }
         }
         amount("Total", sale.total, bold = true)
-        amount("Tunai diterima", sale.cashReceived)
-        amount("Kembalian", sale.cashReceived - sale.total, bold = true)
+        if (sale.paymentMethod == CASH_METHOD) {
+            amount("Tunai diterima", sale.cashReceived)
+            amount("Kembalian", sale.cashReceived - sale.total, bold = true)
+        } else {
+            text("Dibayar dengan ${sale.paymentMethod}")
+        }
         if (sale.voidedAt != null) {
             rule()
             text("Batal: ${date.format(Instant.ofEpochMilli(sale.voidedAt))}")
@@ -101,6 +108,33 @@ internal object ReceiptRenderer {
             sale.voidReason?.let { text("Alasan: $it") }
         }
     }
+
+    /** Contoh tata letak nota untuk Cetak tes. Ditandai jelas sebagai contoh, tidak membuat transaksi. */
+    private fun Layout.sample() {
+        text("CONTOH NOTA", centered = true, bold = true, tall = true)
+        text("bukan transaksi", centered = true)
+        text("Nota CONTOH-001", bold = true)
+        text("Petugas: Contoh")
+        rule()
+        for ((name, unit, quantity, price) in listOf(
+            Sample("Kabel NYM 2x1,5", "METER", 250, 9_500),
+            Sample("Lampu LED 12W", "PCS", 200, 38_000),
+            Sample("Stop kontak 4 lubang dengan kabel 3 meter", "PCS", 100, 45_000),
+        )) {
+            text(name)
+            text("${quantityLabel(quantity)} ${UnitOfSale.of(unit).label} x ${moneyLabel(price)}")
+            amount("  Subtotal barang", price * quantity / 100)
+        }
+        rule()
+        amount("Subtotal", 144_750)
+        amount("Diskon", -4_750)
+        text("Alasan: Contoh diskon")
+        amount("Total", 140_000, bold = true)
+        amount("Tunai diterima", 150_000)
+        amount("Kembalian", 10_000, bold = true)
+    }
+
+    private data class Sample(val name: String, val unit: String, val quantity: Long, val price: Long)
 
     private fun Layout.service(content: ReceiptContent.Service) {
         val ticket = content.ticket
@@ -118,8 +152,13 @@ internal object ReceiptRenderer {
             val cash = requireNotNull(ticket.cash)
             rule()
             amount("Biaya final", price, bold = true)
-            amount("Tunai diterima", cash)
-            amount("Kembalian", cash - price, bold = true)
+            val method = ticket.paymentMethod ?: CASH_METHOD
+            if (method == CASH_METHOD) {
+                amount("Tunai diterima", cash)
+                amount("Kembalian", cash - price, bold = true)
+            } else {
+                text("Dibayar dengan $method")
+            }
         }
     }
 
@@ -142,7 +181,7 @@ internal object ReceiptRenderer {
         }
 
         fun amount(label: String, value: Long, bold: Boolean = false) {
-            val rupiah = moneyLabel(value)
+            val rupiah = if (value < 0) "-" + moneyLabel(-value) else moneyLabel(value)
             if (label.length + 1 + rupiah.length <= width) {
                 lines += ReceiptLine(label + rupiah.padStart(width - label.length), bold = bold)
             } else {

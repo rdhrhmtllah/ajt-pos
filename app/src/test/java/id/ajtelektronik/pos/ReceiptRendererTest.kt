@@ -50,6 +50,27 @@ class ReceiptRendererTest {
         for (value in listOf("PENGAMBILAN SERVIS", "Biaya final", "Tunai diterima", "Kembalian", "Rp20.000")) assertTrue(pickup.contains(value))
     }
 
+    @Test fun testPrintShowsRulerAndClearlyMarkedSampleNote() {
+        for (width in PaperWidth.entries) {
+            val test = ReceiptRenderer.render(ReceiptHeader(), width, ReceiptContent.Test)
+            val text = test.preview()
+            assertTrue(test.lines.any { it.text == "0123456789".repeat(5).take(width.columns) })
+            for (value in listOf("CETAK TES", "CONTOH NOTA", "bukan transaksi", "2,5 m x Rp9.500", "Rp23.750", "Rp140.000", "Kembalian", "-Rp4.750", "Angka di atas harus 1 baris"))
+                assertTrue("$value ${width.label}", text.contains(value))
+            assertTrue(test.lines.all { it.text.length <= width.columns })
+            assertFalse(text.contains("Rp-"))
+        }
+    }
+
+    @Test fun cashOnlyLinesAreHiddenForOtherPaymentMethods() {
+        val cash = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, ReceiptContent.SaleNote(sale, listOf(line), "1")).preview()
+        assertTrue(cash.contains("Tunai diterima") && cash.contains("Kembalian"))
+        val qris = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58,
+            ReceiptContent.SaleNote(sale.copy(paymentMethod = "QRIS", cashReceived = sale.total), listOf(line), "1")).preview()
+        assertTrue(qris.contains("Dibayar dengan QRIS"))
+        assertFalse(qris.contains("Tunai diterima") || qris.contains("Kembalian"))
+    }
+
     @Test fun escPosBytesIncludeFormattingFeedAndOptionalCut() {
         val receipt = RenderedReceipt(32, listOf(ReceiptLine("AJT", centered = true, bold = true, tall = true)))
         val withoutCut = byteArrayOf(
