@@ -1,38 +1,45 @@
-/* Token AJT POS: disalin dari AjtTheme.kt (Material 3). Jangan ubah nilai tanpa mengubah aplikasi. */
+/* Token AJT POS: sama dengan AjtTheme.kt (Material 3 + AjtBrand). Jangan ubah nilai tanpa mengubah aplikasi. */
 :root {
-  --primary: #4035B3; --on-primary: #fff; --primary-container: #E8E5FF; --on-primary-container: #241C80;
-  --secondary: #5B6385; --secondary-container: #E4E7F4; --on-secondary-container: #1B2140;
+  /* Merek dari banner toko AJT: hijau teal + putih + hitam. Nama sama dengan AjtBrand di AjtTheme.kt.
+     --brand #0B9C8F = hijau utama banner, hanya untuk bidang besar dan grafik (teks putih di atasnya 3,4:1).
+     --primary #00796D = hijau banner digelapkan untuk tombol dan teks berwarna (teks putih 5,3:1). */
+  --brand: #0B9C8F; --primary-dark: #005C53; --primary-light: #42BAB0; --primary-pale: #C7E2DF;
+  --background: #F4F8F7; --text: #101A19; --text-muted: #475553;
+  --primary: #00796D; --on-primary: #fff; --primary-container: var(--primary-pale); --on-primary-container: #00302B;
+  --secondary: #4A6360; --secondary-container: #D9E6E4; --on-secondary-container: #0B2421;
   --tertiary-container: #FFE9B8; --on-tertiary-container: #3B2600;
-  --bg: #F6F7FB; --on-bg: #151B2E; --surface: #fff; --on-surface: #151B2E;
-  --surface-variant: #EEF0F6; --on-surface-variant: #505871;
-  --sc-lowest: #fff; --sc-low: #F6F7FB; --sc: #EEF0F6; --sc-high: #E7EAF2; --sc-highest: #DFE3EE;
-  --outline: #6B7391; --outline-variant: #D5D9E8;
+  --bg: var(--background); --on-bg: var(--text); --surface: #fff; --on-surface: var(--text);
+  --surface-variant: #ECF2F1; --on-surface-variant: var(--text-muted);
+  --sc-lowest: #fff; --sc-low: #F4F8F7; --sc: #ECF2F1; --sc-high: #E5ECEB; --sc-highest: #DDE6E4;
+  --outline: #6B7A78; --outline-variant: #D2DDDB;
   --success: #1B7F4B; --success-c: #DDF5E7; --on-success-c: #0B4A2B;
   --warning: #9A5B00; --warning-c: #FFEFC7; --on-warning-c: #5C3600;
   --danger: #B3261E; --danger-c: #FFE3E0; --on-danger-c: #7A1710;
   --info: #0B6CA8; --info-c: #DCEFFB; --on-info-c: #064265;
-  --neutral: #505871; --neutral-c: #EEF0F6; --on-neutral-c: #3A4260;
+  --neutral: #475553; --neutral-c: #ECF2F1; --on-neutral-c: #33403E;
   --r-xs: 6px; --r-s: 10px; --r-m: 12px; --r-l: 16px; --r-xl: 28px; --r-full: 999px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
-  --scrim: rgb(21 27 46 / .32);
-  --elev-2: 0 2px 6px rgb(21 27 46 / .08), 0 8px 24px rgb(21 27 46 / .10);
+  --scrim: rgb(16 26 25 / .32);
+  --elev-2: 0 2px 6px rgb(16 26 25 / .08), 0 8px 24px rgb(16 26 25 / .10);
   --ease: cubic-bezier(.2, 0, 0, 1); --dur: 200ms;
   --font: "Roboto Variable", Roboto, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   color-scheme: light;
 }
 :root[data-theme="gelap"] {
-  --primary: #C3BDFF; --on-primary: #2A2090; --primary-container: #4035B3; --on-primary-container: #E8E5FF;
-  --secondary: #B9C0E0; --secondary-container: #2A3150; --on-secondary-container: #DDE1F5;
+  --brand: #0B9C8F; --primary-dark: #005C53; --primary-light: #42BAB0; --primary-pale: #00504A;
+  --background: #0B1312; --text: #E1EBE9; --text-muted: #A5B6B3;
+  --primary: #8EE3DC; --on-primary: #00372F; --primary-container: #00504A; --on-primary-container: #C7F2EE;
+  --secondary: #B1CCC8; --secondary-container: #2A4441; --on-secondary-container: #CDE8E4;
   --tertiary-container: #5A3A00; --on-tertiary-container: #FFE2A8;
-  --bg: #0E1120; --on-bg: #E6E9F5; --surface: #141829; --on-surface: #E6E9F5;
-  --surface-variant: #1D2338; --on-surface-variant: #A9B0C9;
-  --sc-lowest: #0B0E1B; --sc-low: #181D31; --sc: #1D2338; --sc-high: #262D45; --sc-highest: #30385A;
-  --outline: #7C85A6; --outline-variant: #323A57;
+  --bg: var(--background); --on-bg: var(--text); --surface: #111A19; --on-surface: var(--text);
+  --surface-variant: #1A2524; --on-surface-variant: var(--text-muted);
+  --sc-lowest: #08100F; --sc-low: #152020; --sc: #1A2524; --sc-high: #23302E; --sc-highest: #2D3B39;
+  --outline: #7C8E8B; --outline-variant: #2F3D3B;
   --success: #6FD79C; --success-c: #0F4A2D; --on-success-c: #BFF0D4;
   --warning: #F2B84B; --warning-c: #5A3A00; --on-warning-c: #FFE2A8;
   --danger: #FFB4AB; --danger-c: #93000A; --on-danger-c: #FFDAD6;
   --info: #7CC4F2; --info-c: #073F63; --on-info-c: #CDE9FA;
-  --neutral: #A9B0C9; --neutral-c: #262D45; --on-neutral-c: #DDE1F5;
+  --neutral: #A5B6B3; --neutral-c: #23302E; --on-neutral-c: #D5E3E0;
   --scrim: rgb(0 0 0 / .5);
   --elev-2: 0 2px 6px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .35);
   color-scheme: dark;

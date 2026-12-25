@@ -10,6 +10,7 @@ plugins {
 android {
     namespace = "id.ajtelektronik.pos"
     compileSdk = 36
+    testOptions { unitTests.isIncludeAndroidResources = true }
 
     defaultConfig {
         applicationId = "id.ajtelektronik.pos"
@@ -69,4 +70,9 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")
+    // Pratinjau warna/tampilan di JVM (PaletteScreenshotTest), tanpa HP atau emulator.
+    testImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

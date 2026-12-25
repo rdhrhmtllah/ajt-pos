@@ -31,7 +31,8 @@ button, input, select { font: inherit; color: inherit }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); height: 40px; padding: 0 var(--s5); border-radius: var(--r-full); border: 1px solid transparent; font-size: 14px; font-weight: 500; line-height: 20px; cursor: pointer; white-space: nowrap; transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease); background: none; color: var(--primary); text-decoration: none }
 .btn svg { width: 18px; height: 18px; margin-left: -4px }
 .btn.filled { background: var(--primary); color: var(--on-primary) }
-.btn.filled:hover { box-shadow: 0 1px 3px rgb(0 0 0 / .2) }
+.btn.filled:hover { background: var(--primary-dark); box-shadow: 0 1px 3px rgb(0 0 0 / .2) }
+:root[data-theme="gelap"] .btn.filled:hover { background: color-mix(in srgb, var(--primary) 88%, white) }
 .btn.tonal { background: var(--secondary-container); color: var(--on-secondary-container) }
 .btn.outlined { border-color: var(--outline); }
 .btn.text { padding: 0 var(--s3) }
@@ -107,7 +108,7 @@ button.dl-row:hover { background: var(--sc-low) }
 
 /* Meter */
 .meter { position: relative; display: block; height: 4px; border-radius: 2px; background: var(--sc-highest); overflow: hidden }
-.meter i { display: block; height: 100%; border-radius: 2px; background: var(--primary); transition: width .4s var(--ease) }
+.meter i { display: block; height: 100%; border-radius: 2px; background: var(--brand); transition: width .4s var(--ease) }
 .meter i.success { background: var(--success) } .meter i.warning { background: var(--warning) } .meter i.danger { background: var(--danger) }
 
 /* Fakta (dl) di laci detail */

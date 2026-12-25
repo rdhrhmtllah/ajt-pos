@@ -36,12 +36,12 @@ One shop's own data, recorded at the counter and mirrored live: the web admin sh
 
 ## Brand Commitments
 
-- Must follow the AJT POS app's design system and tokens (owner's explicit requirement): Material 3 colour scheme with primary indigo #4035B3 (light) / #C3BDFF (dark), tone colours for success/warning/danger/info, shapes 6/10/12/16/28 dp, M3 type scale with tabular figures. Default theme Terang, with Gelap available.
+- Must follow the AJT POS app's design system and tokens (owner's explicit requirement): Material 3 colour scheme in the AJT shop banner's teal family (decided 2026-12-25): brand #0B9C8F, primary #00796D for actions and text (light) / #8EE3DC (dark), white surfaces, near-black text; the banner's yellow/orange is not an app colour, tone colours for success/warning/danger/info, shapes 6/10/12/16/28 dp, M3 type scale with tabular figures. Default theme Terang, with Gelap available.
 - Indonesian UI copy, plain words used in the shop.
 
 ## Evidence on Hand
 
-- Real app data will come from the server mirror tables. Design mockups use clearly labelled synthetic data (design/admin-svelte/src/data.js).
+- The web admin shows real data from the server mirror tables (no sample data in the app code). Synthetic data exists only in tests/seed_demo.py for the demo/test databases.
 
 ## Product Principles
 

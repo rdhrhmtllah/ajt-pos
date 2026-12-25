@@ -36,6 +36,26 @@ internal object Space {
     val primaryTap = 56.dp
 }
 
+/**
+ * Warna merek dari banner toko AJT (keluarga hijau teal + putih + hitam). Nama token sama dengan
+ * design/admin-svelte/src/tokens.css: brand, primary, primary-dark, primary-light, primary-pale,
+ * background, surface, text, text-muted.
+ * - brand (#0B9C8F) = hijau utama banner. Kontras teks putih hanya 3,4:1, jadi hanya untuk bidang besar
+ *   dan grafik, bukan teks kecil atau tombol.
+ * - primary (#00796D) = hijau banner yang digelapkan untuk tombol dan teks berwarna (putih di atasnya 5,3:1).
+ */
+internal object AjtBrand {
+    val brand = Color(0xFF0B9C8F)
+    val primary = Color(0xFF00796D)
+    val primaryDark = Color(0xFF005C53)
+    val primaryLight = Color(0xFF42BAB0)
+    val primaryPale = Color(0xFFC7E2DF)
+    val background = Color(0xFFF4F8F7)
+    val surface = Color.White
+    val text = Color(0xFF101A19)
+    val textMuted = Color(0xFF475553)
+}
+
 /** Satu peran warna semantik: warna isi, kontainer, dan teks di atas kontainer. */
 @Immutable
 internal class ToneColors(val color: Color, val container: Color, val onContainer: Color)
@@ -66,9 +86,9 @@ private val lightAjt = AjtColors(
     warning = ToneColors(Color(0xFF9A5B00), Color(0xFFFFEFC7), Color(0xFF5C3600)),
     danger = ToneColors(Color(0xFFB3261E), Color(0xFFFFE3E0), Color(0xFF7A1710)),
     info = ToneColors(Color(0xFF0B6CA8), Color(0xFFDCEFFB), Color(0xFF064265)),
-    neutral = ToneColors(Color(0xFF505871), Color(0xFFEEF0F6), Color(0xFF3A4260)),
-    received = ToneColors(Color(0xFF2B3466), Color(0xFFE4E7F4), Color(0xFF2B3466)),
-    collected = ToneColors(Color(0xFF4A5168), Color(0xFFECEEF3), Color(0xFF4A5168)),
+    neutral = ToneColors(Color(0xFF475553), Color(0xFFECF2F1), Color(0xFF33403E)),
+    received = ToneColors(Color(0xFF22504B), Color(0xFFD9E6E4), Color(0xFF22504B)),
+    collected = ToneColors(Color(0xFF4D5A58), Color(0xFFEBF0EF), Color(0xFF4D5A58)),
 )
 
 private val darkAjt = AjtColors(
@@ -76,9 +96,9 @@ private val darkAjt = AjtColors(
     warning = ToneColors(Color(0xFFF2B84B), Color(0xFF5A3A00), Color(0xFFFFE2A8)),
     danger = ToneColors(Color(0xFFFFB4AB), Color(0xFF93000A), Color(0xFFFFDAD6)),
     info = ToneColors(Color(0xFF7CC4F2), Color(0xFF073F63), Color(0xFFCDE9FA)),
-    neutral = ToneColors(Color(0xFFA9B0C9), Color(0xFF262D45), Color(0xFFDDE1F5)),
-    received = ToneColors(Color(0xFFC3C9E8), Color(0xFF2A3150), Color(0xFFDDE1F5)),
-    collected = ToneColors(Color(0xFF9AA1BC), Color(0xFF1D2338), Color(0xFF9AA1BC)),
+    neutral = ToneColors(Color(0xFFA5B6B3), Color(0xFF23302E), Color(0xFFD5E3E0)),
+    received = ToneColors(Color(0xFFB8D3CF), Color(0xFF2A4441), Color(0xFFD5E3E0)),
+    collected = ToneColors(Color(0xFF91A3A0), Color(0xFF1A2524), Color(0xFF91A3A0)),
 )
 
 internal val LocalAjtColors = staticCompositionLocalOf { lightAjt }
@@ -111,37 +131,37 @@ internal object Ajt {
 }
 
 private val lightScheme: ColorScheme = lightColorScheme(
-    primary = Color(0xFF4035B3), onPrimary = Color.White,
-    primaryContainer = Color(0xFFE8E5FF), onPrimaryContainer = Color(0xFF241C80),
-    secondary = Color(0xFF5B6385), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE4E7F4), onSecondaryContainer = Color(0xFF1B2140),
+    primary = AjtBrand.primary, onPrimary = Color.White,
+    primaryContainer = AjtBrand.primaryPale, onPrimaryContainer = Color(0xFF00302B),
+    secondary = Color(0xFF4A6360), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD9E6E4), onSecondaryContainer = Color(0xFF0B2421),
     tertiary = Color(0xFF8A5A00), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFFFE9B8), onTertiaryContainer = Color(0xFF3B2600),
-    background = Color(0xFFF6F7FB), onBackground = Color(0xFF151B2E),
-    surface = Color.White, onSurface = Color(0xFF151B2E),
-    surfaceVariant = Color(0xFFEEF0F6), onSurfaceVariant = Color(0xFF505871),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF6F7FB),
-    surfaceContainer = Color(0xFFEEF0F6), surfaceContainerHigh = Color(0xFFE7EAF2),
-    surfaceContainerHighest = Color(0xFFDFE3EE),
-    outline = Color(0xFF6B7391), outlineVariant = Color(0xFFD5D9E8),
+    background = AjtBrand.background, onBackground = AjtBrand.text,
+    surface = AjtBrand.surface, onSurface = AjtBrand.text,
+    surfaceVariant = Color(0xFFECF2F1), onSurfaceVariant = AjtBrand.textMuted,
+    surfaceContainerLowest = Color.White, surfaceContainerLow = AjtBrand.background,
+    surfaceContainer = Color(0xFFECF2F1), surfaceContainerHigh = Color(0xFFE5ECEB),
+    surfaceContainerHighest = Color(0xFFDDE6E4),
+    outline = Color(0xFF6B7A78), outlineVariant = Color(0xFFD2DDDB),
     error = Color(0xFFB3261E), onError = Color.White,
     errorContainer = Color(0xFFFFE3E0), onErrorContainer = Color(0xFF7A1710),
 )
 
 private val darkScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFFC3BDFF), onPrimary = Color(0xFF2A2090),
-    primaryContainer = Color(0xFF4035B3), onPrimaryContainer = Color(0xFFE8E5FF),
-    secondary = Color(0xFFB9C0E0), onSecondary = Color(0xFF232A47),
-    secondaryContainer = Color(0xFF2A3150), onSecondaryContainer = Color(0xFFDDE1F5),
+    primary = Color(0xFF8EE3DC), onPrimary = Color(0xFF00372F),
+    primaryContainer = Color(0xFF00504A), onPrimaryContainer = Color(0xFFC7F2EE),
+    secondary = Color(0xFFB1CCC8), onSecondary = Color(0xFF1C3532),
+    secondaryContainer = Color(0xFF2A4441), onSecondaryContainer = Color(0xFFCDE8E4),
     tertiary = Color(0xFFF2B84B), onTertiary = Color(0xFF3B2600),
     tertiaryContainer = Color(0xFF5A3A00), onTertiaryContainer = Color(0xFFFFE2A8),
-    background = Color(0xFF0E1120), onBackground = Color(0xFFE6E9F5),
-    surface = Color(0xFF141829), onSurface = Color(0xFFE6E9F5),
-    surfaceVariant = Color(0xFF1D2338), onSurfaceVariant = Color(0xFFA9B0C9),
-    surfaceContainerLowest = Color(0xFF0B0E1B), surfaceContainerLow = Color(0xFF181D31),
-    surfaceContainer = Color(0xFF1D2338), surfaceContainerHigh = Color(0xFF262D45),
-    surfaceContainerHighest = Color(0xFF30385A),
-    outline = Color(0xFF7C85A6), outlineVariant = Color(0xFF323A57),
+    background = Color(0xFF0B1312), onBackground = Color(0xFFE1EBE9),
+    surface = Color(0xFF111A19), onSurface = Color(0xFFE1EBE9),
+    surfaceVariant = Color(0xFF1A2524), onSurfaceVariant = Color(0xFFA5B6B3),
+    surfaceContainerLowest = Color(0xFF08100F), surfaceContainerLow = Color(0xFF152020),
+    surfaceContainer = Color(0xFF1A2524), surfaceContainerHigh = Color(0xFF23302E),
+    surfaceContainerHighest = Color(0xFF2D3B39),
+    outline = Color(0xFF7C8E8B), outlineVariant = Color(0xFF2F3D3B),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
 )

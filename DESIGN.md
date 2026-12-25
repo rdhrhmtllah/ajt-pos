@@ -18,7 +18,7 @@ Mode: Operate (read-only).
 
 | Group | Tokens | Notes |
 |---|---|---|
-| Colour | `--primary #4035B3`, `--primary-container`, `--secondary-container`, surface ladder `--sc-lowest…--sc-highest`, `--outline`, `--outline-variant` | Dark values under `[data-theme="gelap"]` |
+| Colour | Brand from the AJT shop banner (teal + white + black, not the banner's yellow/orange): `--brand #0B9C8F` (large areas, charts, meters only: white on it is 3.4:1), `--primary #00796D` (buttons, links, coloured text: white on it 5.3:1), `--primary-dark #005C53` (hover/pressed), `--primary-light #42BAB0`, `--primary-pale #C7E2DF` (= `--primary-container`), `--background #F4F8F7`, `--surface #fff`, `--text #101A19`, `--text-muted #475553`; plus `--secondary-container`, surface ladder `--sc-lowest…--sc-highest`, `--outline`, `--outline-variant`. Same names and values as `AjtBrand` in AjtTheme.kt | Dark values under `[data-theme="gelap"]` (primary #8EE3DC from the banner's pale teal) |
 | State | `--success/-c`, `--warning/-c`, `--danger/-c`, `--info/-c`, `--neutral/-c` | Same as the app's `ToneColors` |
 | Radius | `--r-xs 6`, `--r-s 10`, `--r-m 12`, `--r-l 16`, `--r-xl 28`, `--r-full` | Same as the app's M3 Shapes |
 | Spacing | `--s1 4` … `--s6 32` | 4px base |
@@ -27,7 +27,7 @@ Mode: Operate (read-only).
 
 ## Rules
 
-- **Indigo** (`--primary`) is used only for selection, actions and the profit series in charts. State is shown with tone containers.
+- **Teal** (`--primary`) is used only for selection, actions and the profit series in charts; `--brand` (banner teal) for meters and large graphic areas, never small text. State is shown with tone containers.
 - **Card elevation** comes from an `--outline-variant` hairline, not a shadow. Only floating layers (sheets, menus) carry `--elev-2`.
 - **Icons** are Material filled SVG paths (`Icon.svelte`). No unicode or emoji glyphs.
 - **Numbers**:
