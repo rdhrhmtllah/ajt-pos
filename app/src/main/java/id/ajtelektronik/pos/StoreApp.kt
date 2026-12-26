@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -151,21 +152,21 @@ fun StoreApp(model: StoreViewModel) {
                     snackbarHost = { AjtSnackbarHost(snack) },
                     containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
-                        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                        // Sebelum petugas masuk, layar masuk sudah memuat logo AJT; bilah atas tidak ditampilkan
+                        // supaya logo dan nama tidak tampil dua kali.
+                        if (operator != null) Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                             Row(
                                 Modifier.fillMaxWidth().windowInsetsPadding(safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(horizontal = Space.lg),
                                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)) {
-                                    if (!(rail && operator != null)) Image(painterResource(R.drawable.ic_ajt_pos), null, Modifier.size(28.dp))
-                                    Text(if (operator == null) "AJT POS" else page.label, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                                    if (!rail) Image(painterResource(R.drawable.ic_ajt_pos), null, Modifier.size(28.dp))
+                                    Text(page.label, style = MaterialTheme.typography.titleLarge, maxLines = 1)
                                 }
-                                if (operator != null) {
-                                    TextButton(onClick = model::lock, enabled = !model.busy, modifier = Modifier.heightIn(min = Space.tap)) {
-                                        Text("Ganti petugas · $operator", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 220.dp))
-                                    }
+                                TextButton(onClick = model::lock, enabled = !model.busy, modifier = Modifier.heightIn(min = Space.tap)) {
+                                    Text("Ganti petugas · $operator", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 220.dp))
                                 }
                             }
                         }
@@ -244,12 +245,16 @@ private fun SignIn(model: StoreViewModel, setup: Boolean) {
         Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             // Logo lengkap: versi utama di latar terang, versi gelap di latar gelap; ruang kosong >= 1/4 tinggi logo.
             val darkBackground = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            // Satu-satunya logo di layar ini, tepat di tengah. File logo tidak punya ruang kosong samping (diperiksa).
             Image(painterResource(if (darkBackground) R.drawable.ajt_logo_gelap else R.drawable.ajt_logo_utama),
-                "AJT Servis Elektronik", Modifier.padding(top = Space.md, bottom = Space.md).width(200.dp))
-            Text(if (setup) "Siapkan toko" else "Siapa yang bertugas?", style = MaterialTheme.typography.headlineSmall)
+                "AJT Servis Elektronik",
+                Modifier.align(Alignment.CenterHorizontally).padding(top = Space.lg, bottom = Space.md).width(200.dp))
+            Text(if (setup) "Siapkan toko" else "Siapa yang bertugas?", style = MaterialTheme.typography.headlineSmall,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Text(if (setup) "Daftarkan pemilik dan PIN. PIN hanya diminta untuk aksi penting, seperti potongan harga dan koreksi stok."
                 else "Pilih nama petugas atau ketik nama baru. Tidak perlu PIN untuk pekerjaan rutin.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             if (setup) {
                 Field("Nama pemilik", name) { name = it }
                 PinField(pin, "PIN pemilik (6–12 angka)") { pin = it }
