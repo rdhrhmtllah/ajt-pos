@@ -390,7 +390,7 @@ class OperationsTest {
                 old.version = 1
             }
             val migrated = Room.databaseBuilder(context, StoreDatabase::class.java, file)
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8).build()
             try {
                 assertEquals(250L, migrated.dao().item("p")!!.available)
                 assertEquals(listOf("uji"), migrated.dao().categories().first())

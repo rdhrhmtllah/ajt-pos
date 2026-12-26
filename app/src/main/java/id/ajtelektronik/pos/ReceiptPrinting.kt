@@ -1,5 +1,6 @@
 package id.ajtelektronik.pos
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.util.UUID
@@ -19,9 +20,11 @@ data class ReceiptSettings(
     val address: String = "",
     val phone: String = "",
     val footer: String = "",
+    @ColumnInfo(defaultValue = "") val openHours: String = "",
+    @ColumnInfo(defaultValue = "") val serviceWarranty: String = "",
 ) {
     internal val width get() = if (paperColumns == 48) PaperWidth.MM80 else PaperWidth.MM58
-    internal val header get() = ReceiptHeader(storeName, address, phone, footer)
+    internal val header get() = ReceiptHeader(storeName, address, phone, footer, openHours, serviceWarranty)
 }
 
 internal enum class PrintPhase(val message: String) {
@@ -75,6 +78,8 @@ internal class ReceiptPrinting(
                 is ReceiptContent.SaleNote -> "nota ${content.number}" + if (content.sale.voidedAt != null) " BATAL" else ""
                 is ReceiptContent.Service -> (if (content.pickup) "pengambilan" else "penerimaan") +
                     " servis ${content.ticket.id}" + if (content.ticket.cancelled) " BATAL" else ""
+                is ReceiptContent.Combined -> "nota ${content.note.number} dan servis ${content.service.ticket.id}" +
+                    if (content.note.sale.voidedAt != null) " BATAL" else ""
                 ReceiptContent.Test -> "tes printer"
             }
             val description = if (request.copy) "Cetak ulang (SALINAN) $label" else "Cetak $label"

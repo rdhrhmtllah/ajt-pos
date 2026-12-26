@@ -82,9 +82,12 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
     var address by rememberSaveable(saved) { mutableStateOf(saved.address) }
     var phone by rememberSaveable(saved) { mutableStateOf(saved.phone) }
     var footer by rememberSaveable(saved) { mutableStateOf(saved.footer) }
+    var hours by rememberSaveable(saved) { mutableStateOf(saved.openHours) }
+    var warranty by rememberSaveable(saved) { mutableStateOf(saved.serviceWarranty) }
     var logo by rememberSaveable(model.receiptLogo) { mutableStateOf(model.receiptLogo) }
     val draft = ReceiptSettings(printerAddress = printerAddress, printerName = printerName, paperColumns = columns,
-        autoPrint = auto, cutPaper = cutter, storeName = name, address = address, phone = phone, footer = footer)
+        autoPrint = auto, cutPaper = cutter, storeName = name, address = address, phone = phone, footer = footer,
+        openHours = hours, serviceWarranty = warranty)
     var availability by remember { mutableStateOf(model.printerAvailability()) }
     val refresh = { availability = model.printerAvailability() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -150,11 +153,19 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                 }
                 SectionHeader("Identitas toko")
                 Field("Nama toko", name) { name = it.take(120) }
-                Text("Nama toko dicetak di kepala struk bila logo AJT dimatikan. Dengan logo, struk langsung memuat alamat dan telepon.",
+                Text("Nama toko dicetak di kepala struk bila logo AJT dimatikan. Dengan logo, struk langsung memuat alamat dan nomor WA.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Field("Alamat", address) { address = it.take(200) }
-                Field("Telepon / WA", phone) { phone = it.take(60) }
-                Field("Catatan kaki", footer) { footer = it.take(200) }
+                Field("Nomor WA", phone) { phone = it.take(60) }
+                Field("Jam buka", hours) { hours = it.take(60) }
+                Text("Contoh: 08.00-17.00. Dicetak di kepala struk setelah nomor WA. Kosongkan bila tidak perlu.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Field("Penutup struk", footer) { footer = it.take(200) }
+                Text("Ucapan terima kasih di bagian bawah struk. Bisa lebih dari satu baris.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Field("Masa garansi servis", warranty) { warranty = it.take(40) }
+                Text("Contoh: 30 hari. Dicetak \"Garansi servis ...\" hanya di struk pengambilan servis. Kosongkan bila tidak ada garansi.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ErrorText(model.error)
             }
         }

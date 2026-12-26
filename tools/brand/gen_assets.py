@@ -104,19 +104,14 @@ def polygons(cmds, s, ox, oy, steps=12):
     return [[(x * s + ox, y * s + oy) for x, y in p] for p in out]
 
 
-def receipt():
-    """Ikon AJT hitam 1-bit untuk kepala struk, printer thermal 203 dpi (8 titik/mm), kanvas 58 mm = 384 titik.
-
-    Lebar ikon 144 titik = 18 mm (minimum brief untuk ikon cetak 12 mm), tinggi 50 titik = 6,2 mm. Ruang kosong
-    atas dan bawah seperempat tinggi ikon (12 titik). Digambar langsung dari vektor di ukuran titik printer
-    (diambil sampel 8x lalu dibulatkan), jadi tepinya tajam, bukan gambar besar yang diperkecil.
-    """
-    canvas, width, pad, ss = 384, 144, 12, 8
-    s = width / ICON_VB[0]
-    h = round(ICON_VB[1] * s)
+def pack(name, vb, canvas, width, pad, ss=8):
+    """Gambar logo 1-bit selebar [width] titik di tengah kanvas [canvas] titik, langsung di ukuran titik printer
+    (diambil sampel 8x lalu dibulatkan), jadi tepinya tajam, bukan gambar besar yang diperkecil."""
+    s = width / vb[0]
+    h = round(vb[1] * s)
     height = pad + h + pad
     big = Image.new("1", (canvas * ss, height * ss), 0)
-    for _fill, _eo, cmds in logo("ajt-ikon-hitam"):
+    for _fill, _eo, cmds in logo(name):
         layer = Image.new("1", big.size, 0)
         for p in polygons(cmds, s * ss, (canvas - width) / 2 * ss, pad * ss):
             m = Image.new("1", big.size, 0)
@@ -134,36 +129,47 @@ def receipt():
                     b |= 0x80 >> bit
             packed.append(b)
     data = base64.b64encode(bytes(packed)).decode()
-    chunks = "\n".join(f'        "{data[i:i + 100]}" +' for i in range(0, len(data), 100)).rstrip(" +")
+    return h, height, "\n".join(f'        "{data[i:i + 100]}" +' for i in range(0, len(data), 100)).rstrip(" +")
+
+
+def receipt():
+    """Logo lengkap AJT hitam (ajt-logo-hitam) 1-bit untuk kepala struk, printer thermal 203 dpi (8 titik/mm).
+
+    Ukuran mengikuti mock struk v8: logo kira-kira 78% lebar area cetak. 58 mm (384 titik): 296 titik = 37 mm,
+    di atas minimum brief logo lengkap 35 mm. 80 mm (576 titik): 448 titik = 56 mm. Ruang 4 titik atas dan bawah.
+    """
+    pad = 4
+    h58, height58, data58 = pack("ajt-logo-hitam", LOGO_VB, 384, 296, pad)
+    h80, height80, data80 = pack("ajt-logo-hitam", LOGO_VB, 576, 448, pad)
     write(KT / "ReceiptLogo.kt", f'''package id.ajtelektronik.pos
 
 import java.util.Base64
 
 /**
- * Ikon AJT hitam (ajt-ikon-hitam brand pack) sebagai gambar 1-bit untuk kepala struk.
- * Lebar kanvas {canvas} titik (58 mm, 203 dpi), ikon {width} x {h} titik ({width / 8:.0f} x {h / 8:.1f} mm),
- * ruang kosong {pad} titik atas dan bawah. Bit 1 = titik hitam, bit tertinggi = kiri.
+ * Logo lengkap AJT hitam (ajt-logo-hitam brand pack) sebagai gambar 1-bit untuk kepala struk, 203 dpi.
+ * 58 mm: kanvas 384 titik, logo 296 x {h58} titik (37 x {h58 / 8:.1f} mm).
+ * 80 mm: kanvas 576 titik, logo 448 x {h80} titik (56 x {h80 / 8:.1f} mm).
+ * Ruang kosong {pad} titik atas dan bawah. Bit 1 = titik hitam, bit tertinggi = kiri.
  * {GENERATED}
  */
 internal object ReceiptLogo {{
-    const val WIDTH = {canvas}
-    const val HEIGHT = {height}
-    private const val BYTES_PER_ROW = WIDTH / 8
+    private val narrow: ByteArray by lazy {{ Base64.getDecoder().decode(DATA_58) }}
+    private val wide: ByteArray by lazy {{ Base64.getDecoder().decode(DATA_80) }}
 
-    private val rows: ByteArray by lazy {{ Base64.getDecoder().decode(DATA) }}
+    /** Tinggi gambar (titik) untuk printer selebar [dots] titik. */
+    fun height(dots: Int): Int = if (dots >= 576) {height80} else {height58}
 
-    /** Baris gambar selebar [dots] titik, logo di tengah. */
+    /** Baris gambar selebar [dots] titik (384 atau 576), logo di tengah. */
     fun raster(dots: Int): ByteArray {{
-        require(dots >= WIDTH && dots % 8 == 0) {{ "Lebar printer $dots titik" }}
-        val rowBytes = dots / 8
-        val left = (rowBytes - BYTES_PER_ROW) / 2
-        val out = ByteArray(rowBytes * HEIGHT)
-        for (y in 0 until HEIGHT) System.arraycopy(rows, y * BYTES_PER_ROW, out, y * rowBytes + left, BYTES_PER_ROW)
-        return out
+        require(dots == 384 || dots == 576) {{ "Lebar printer $dots titik" }}
+        return (if (dots == 576) wide else narrow).copyOf()
     }}
 
-    private const val DATA =
-{chunks}
+    private const val DATA_58 =
+{data58}
+
+    private const val DATA_80 =
+{data80}
 }}
 ''')
 

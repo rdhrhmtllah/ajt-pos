@@ -11,71 +11,143 @@ class ReceiptRendererTest {
     private val line = SaleLine("line", "sale", "product",
         "Kabel édisi 2×1,5 mm gulung ExtraPanjangTanpaSpasiYangHarusTerpotongRapi", 250, "METER", 1_000_000_000,
         100, 2_500_000_000)
+    private val ticket = Ticket("SV-9", "Dewi", "", "", "Radio", "Tidak menyala sama sekali setelah kena air hujan", created,
+        price = 10_000, cash = 20_000, pickedAt = created + 1)
+    private val header = ReceiptHeader(address = "Jl. Uji", phone = "012345", footer = "Terima kasih", hours = "08.00-17.00",
+        warranty = "7 hari")
+
+    private fun RenderedReceipt.fits() = lines.all { row ->
+        row.span <= columns && row.text.all { it in ' '..'~' } &&
+            // Selain penggaris Cetak tes, isi tidak melewati margin kanan.
+            (row.text.startsWith("0123") || row.style != LineStyle.TEXT || row.centered || row.span <= columns - margin)
+    }
 
     @Test fun narrowAndWideReceiptsWrapAndPreserveIndonesianAmounts() {
         val note = ReceiptContent.SaleNote(sale, listOf(line), "2026-12-08 #001")
-        val header = ReceiptHeader(address = "Jl. Uji", phone = "012345", footer = "Terima kasih")
         val narrow = ReceiptRenderer.render(header, PaperWidth.MM58, note)
         val wide = ReceiptRenderer.render(header, PaperWidth.MM80, note)
         for (receipt in listOf(narrow, wide)) {
-            assertTrue(receipt.lines.all { row -> row.text.length <= receipt.columns && row.text.all { it in ' '..'~' } })
+            assertTrue(receipt.fits())
             val preview = receipt.preview()
             assertTrue(preview.contains("Kabel edisi 2x1,5 mm"))
-            // Baris lanjutan diawali margin, jadi sambungkan tanpa spasi margin.
             assertTrue(preview.replace(Regex("\n *"), "").contains("ExtraPanjangTanpaSpasiYangHarusTerpotongRapi"))
-            assertTrue(preview.contains("08/12/2026 01:21 WIB"))
-            assertTrue(preview.contains("Petugas: Jose"))
-            assertTrue(preview.contains("2,5 m x Rp1.000.000.000"))
-            assertTrue(preview.contains("Rp2.500.000.000"))
-            assertTrue(preview.contains("Rp2.498.765.433"))
-            assertTrue(preview.contains("Alasan: Langganan"))
-            assertTrue(preview.contains("Rp501.234.567"))
-            assertTrue(preview.contains("Terima kasih"))
-            val margin = PaperWidth.entries.first { it.columns == receipt.columns }.margin
-            assertTrue(receipt.lines.any { it.text == " ".repeat(margin) + "-".repeat(receipt.columns - 2 * margin) })
-            // Isi tidak menyentuh tepi: baris rata kiri diawali margin, tidak ada yang melewati margin kanan.
-            assertTrue(receipt.lines.filter { !it.centered && it.text.isNotEmpty() }.all { it.text.startsWith(" ".repeat(margin)) })
-            assertTrue(receipt.lines.all { it.text.trimEnd().length <= receipt.columns - margin })
+            for (value in listOf("No. Nota", "2026-12-08 #001", "08/12/2026 01:21", "Kasir", "Jose", "2,5 m x 1.000.000.000",
+                "2.500.000.000", "Diskon", "-1.234.567", "Langganan", "Subtotal belanja", "2.498.765.433", "TOTAL BAYAR",
+                "Rp2.498.765.433", "Tunai", "3.000.000.000", "Kembali", "501.234.567", "Terima kasih"))
+                assertTrue("$value ${receipt.columns}", preview.contains(value))
+            // Belanja saja: tidak ada bagian servis, tidak ada baris garansi, tidak ada pelanggan kosong.
+            assertFalse(preview.contains("SERVIS") || preview.contains("Garansi") || preview.contains("Pelanggan"))
+            // Rata kiri dan pita sejajar margin; garis putus-putus selebar isi.
+            assertTrue(receipt.lines.filter { !it.centered && it.text.isNotEmpty() && !it.text.startsWith("0123") }.all { it.indent == receipt.margin })
+            assertTrue(receipt.lines.any { it.text == "-".repeat(receipt.contentWidth) })
+            // Bagian dibuka garis dobel, judul tebal di tengah, garis tebal.
+            val title = receipt.lines.indexOfFirst { it.text == "BELANJA" }
+            assertTrue(receipt.lines[title].centered && receipt.lines[title].bold)
+            assertEquals(LineStyle.DOUBLE_RULE, receipt.lines[title - 1].style)
+            assertEquals(LineStyle.THICK_RULE, receipt.lines[title + 1].style)
+            assertEquals(1, receipt.lines.count { it.style == LineStyle.THICK_RULE })
         }
+        assertEquals(2, PaperWidth.MM58.margin)
+        assertEquals(3, PaperWidth.MM80.margin)
         assertTrue(narrow.lines.size > wide.lines.size)
+    }
+
+    @Test fun headerPrintsOnlyWhatSettingsHold() {
+        val full = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.SaleNote(sale, listOf(line), "1"), logo = true)
+        assertEquals(listOf("Jl. Uji", "WA 012345 | 08.00-17.00"), full.lines.take(2).map { it.text })
+        assertFalse("nama toko tidak dobel dengan logo", full.preview().contains(DEFAULT_RECEIPT_NAME))
+        // Setelan kosong: tidak ada alamat, WA, jam, penutup, dan tidak ada tulisan pengganti.
+        val empty = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, ReceiptContent.SaleNote(sale, listOf(line), "1"), logo = true)
+        assertEquals(LineStyle.DOUBLE_RULE, empty.lines.first().style)
+        assertTrue(empty.lines.none { it.text.contains("Pelanggan") })
+        assertFalse(empty.preview().contains("WA") || empty.preview().contains("Setelan") || empty.preview().contains("Terima"))
+        // Kepala, pembuka BELANJA, TOTAL; penutup kosong: tidak ada garis dobel penutup.
+        assertEquals(3, empty.lines.count { it.style == LineStyle.DOUBLE_RULE })
+        // Tanpa logo: nama toko jadi kepala struk.
+        val noLogo = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Test)
+        assertEquals(DEFAULT_RECEIPT_NAME, noLogo.lines.first().text)
+        assertTrue(noLogo.lines.first().tall)
+        // Nomor WA dan jam yang tidak muat satu baris dipecah, tidak terpotong.
+        val long = ReceiptRenderer.render(header.copy(phone = "0812-3456-7890", hours = "Senin-Sabtu 08.00-17.00"), PaperWidth.MM58,
+            ReceiptContent.Test, logo = true)
+        assertEquals(listOf("WA 0812-3456-7890", "Senin-Sabtu 08.00-17.00"), long.lines.drop(1).take(2).map { it.text })
     }
 
     @Test fun voidCopyAndServiceHaveTheirOwnContent() {
         val void = sale.copy(voidedAt = sale.createdAt + 1, voidedBy = "Bu Sari", voidReason = "Barang salah")
         val preview = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58,
             ReceiptContent.SaleNote(void, listOf(line), "2026-12-08 #001"), copy = true).preview()
-        for (value in listOf("BATAL", "SALINAN", "Bu Sari", "Barang salah")) assertTrue(preview.contains(value))
+        for (value in listOf("BATAL", "SALINAN", "Bu Sari", "Barang salah", "BELANJA")) assertTrue(preview.contains(value))
 
-        val ticket = Ticket("AJT-123", "Dewi", "", "", "Radio", "Tidak menyala", created,
-            price = 10_000, cash = 20_000, pickedAt = created + 1)
-        val intake = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, ReceiptContent.Service(ticket, false, "Rani")).preview()
-        for (value in listOf("PENERIMAAN SERVIS", "AJT-123", "Dewi", "Radio", "Tidak menyala")) assertTrue(intake.contains(value))
-        assertFalse(intake.contains("Biaya final"))
-        val pickup = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM80, ReceiptContent.Service(ticket, true, "Rani")).preview()
-        for (value in listOf("PENGAMBILAN SERVIS", "Biaya final", "Tunai diterima", "Kembalian", "Rp20.000")) assertTrue(pickup.contains(value))
+        val intake = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Service(ticket, false, "Rani"))
+        val intakeText = intake.preview()
+        for (value in listOf("TERIMA SERVIS", "SV-9", "Pelanggan", "Dewi", "Radio", "Petugas", "Rani")) assertTrue(value, intakeText.contains(value))
+        assertTrue(intakeText.replace(Regex("\n +"), " ").contains("Tidak menyala sama sekali setelah kena air hujan"))
+        assertFalse(intakeText.contains("TOTAL BAYAR") || intakeText.contains("Garansi") || intakeText.contains("BELANJA"))
+        assertTrue(intake.fits())
+
+        val pickup = ReceiptRenderer.render(header, PaperWidth.MM80, ReceiptContent.Service(ticket, true, "Rani"))
+        val pickupText = pickup.preview()
+        for (value in listOf("SERVIS", "Biaya servis", "Subtotal servis", "TOTAL BAYAR", "Rp10.000", "Tunai", "20.000", "Kembali",
+            "Garansi servis 7 hari", "Kasir")) assertTrue(value, pickupText.contains(value))
+        assertFalse(pickupText.contains("BELANJA") || pickupText.contains("No. Nota"))
+        // Rincian berlabel: titik dua sejajar.
+        val details = pickup.lines.filter { it.text.contains(" : ") }.map { it.text.indexOf(" : ") }
+        assertEquals(2, details.size)
+        assertEquals(1, details.distinct().size)
+        assertTrue(pickup.fits())
+    }
+
+    @Test fun combinedReceiptHasBothSectionsAndOneTotal() {
+        val small = line.copy(productName = "Lampu", quantity = 200, unit = "PCS", price = 38_000, total = 76_000)
+        val shop = sale.copy(subtotal = 76_000, discount = 0, discountReason = null, total = 76_000, cashReceived = 80_000)
+        for (width in PaperWidth.entries) {
+            val receipt = ReceiptRenderer.render(header, width, ReceiptContent.Combined(
+                ReceiptContent.SaleNote(shop, listOf(small), "N-1"), ReceiptContent.Service(ticket, true, "Rani")))
+            val text = receipt.preview()
+            val titles = receipt.lines.withIndex().filter { (i, l) -> i + 1 < receipt.lines.size && receipt.lines[i + 1].style == LineStyle.THICK_RULE }
+            assertEquals(listOf("BELANJA", "SERVIS"), titles.map { it.value.text })
+            for (value in listOf("2 x 38.000", "Subtotal belanja", "Subtotal servis", "Rp86.000", "100.000", "14.000", "Pelanggan",
+                "Garansi servis 7 hari")) assertTrue("$value ${width.label}", text.contains(value))
+            assertFalse("satuan pcs tidak ditulis", text.contains("pcs x"))
+            assertEquals(1, receipt.lines.count { it.text.contains("TOTAL BAYAR") })
+            assertTrue(receipt.fits())
+        }
     }
 
     @Test fun testPrintShowsRulerAndClearlyMarkedSampleNote() {
         for (width in PaperWidth.entries) {
-            val test = ReceiptRenderer.render(ReceiptHeader(), width, ReceiptContent.Test)
+            val test = ReceiptRenderer.render(header, width, ReceiptContent.Test)
             val text = test.preview()
             assertTrue(test.lines.any { it.text == "0123456789".repeat(5).take(width.columns) })
-            for (value in listOf("CETAK TES", "CONTOH NOTA", "bukan transaksi", "2,5 m x Rp9.500", "Rp23.750", "Rp140.000", "Kembalian", "-Rp4.750", "Angka di atas harus 1 baris"))
+            for (value in listOf("CETAK TES", "bukan transaksi", "Angka di atas harus 1 baris", "CONTOH-001", "2,5 m x 9.500", "23.750",
+                "-4.750", "Subtotal belanja", "Subtotal servis", "TOTAL BAYAR", "Rp215.000", "Kembali", "35.000"))
                 assertTrue("$value ${width.label}", text.contains(value))
-            assertTrue(test.lines.all { it.text.length <= width.columns })
-            // Hanya penggaris yang memakai lebar penuh; isi lain berhenti sebelum margin kanan.
-            assertTrue(test.lines.filter { !it.text.startsWith("0123") }.all { it.text.trimEnd().length <= width.columns - width.margin })
+            assertTrue(test.fits())
             assertFalse(text.contains("Rp-"))
         }
     }
 
-    @Test fun cashOnlyLinesAreHiddenForOtherPaymentMethods() {
+    @Test fun otherPaymentMethodsShowNoChange() {
         val cash = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, ReceiptContent.SaleNote(sale, listOf(line), "1")).preview()
-        assertTrue(cash.contains("Tunai diterima") && cash.contains("Kembalian"))
+        assertTrue(cash.contains("Kembali"))
         val qris = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58,
             ReceiptContent.SaleNote(sale.copy(paymentMethod = "QRIS", cashReceived = sale.total), listOf(line), "1")).preview()
-        assertTrue(qris.contains("Dibayar dengan QRIS"))
-        assertFalse(qris.contains("Tunai diterima") || qris.contains("Kembalian"))
+        assertTrue(qris.contains("QRIS"))
+        assertFalse(qris.contains("Tunai") || qris.contains("Kembali"))
+    }
+
+    @Test fun totalIsLargeAndUsesDoubleWidthWhenItFits() {
+        val small = sale.copy(subtotal = 415_000, discount = 0, total = 415_000, cashReceived = 500_000)
+        val wide = ReceiptRenderer.render(header, PaperWidth.MM80, ReceiptContent.SaleNote(small, listOf(line), "1"))
+        val total = wide.lines.single { it.text.contains("TOTAL BAYAR") }
+        assertTrue(total.wide && total.tall && total.bold)
+        assertTrue(total.span <= wide.columns - wide.margin)
+        // 58 mm: tidak muat lebar ganda, tetap tinggi ganda dan tebal.
+        val narrow = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.SaleNote(small, listOf(line), "1"))
+        val narrowTotal = narrow.lines.single { it.text.contains("TOTAL BAYAR") }
+        assertTrue(!narrowTotal.wide && narrowTotal.tall && narrowTotal.bold)
+        assertTrue(narrowTotal.text.endsWith("Rp415.000"))
     }
 
     @Test fun escPosBytesIncludeFormattingFeedAndOptionalCut() {
@@ -89,56 +161,65 @@ class ReceiptRendererTest {
         assertArrayEquals(withoutCut + byteArrayOf(0x1d, 0x56, 1), EscPos.encode(receipt, cut = true))
     }
 
-    @Test fun logoIsSentAsRasterBandsBeforeTextAndCentredOnWidePaper() {
+    @Test fun marginIsPrintedInNormalSizeBeforeDoubleWidthText() {
+        val receipt = RenderedReceipt(48, listOf(ReceiptLine("AB", indent = 3, wide = true, tall = true)), margin = 3)
+        val bytes = EscPos.encode(receipt, cut = false).toList()
+        val expected = listOf<Byte>(0x1d, 0x21, 0, 0x20, 0x20, 0x20, 0x1d, 0x21, 0x11, 0x41, 0x42, 0x0a)
+        assertTrue(bytes.windowed(expected.size).any { it == expected })
+    }
+
+    @Test fun rulesAreThinImagesAcrossTheContentWidthOnly() {
+        for (width in PaperWidth.entries) {
+            val receipt = RenderedReceipt(width.columns, listOf(
+                ReceiptLine("", indent = width.margin, style = LineStyle.DOUBLE_RULE),
+                ReceiptLine("BELANJA", centered = true, bold = true),
+                ReceiptLine("", indent = width.margin, style = LineStyle.THICK_RULE)), margin = width.margin)
+            val bytes = EscPos.encode(receipt, cut = false)
+            val rowBytes = width.columns * 12 / 8
+            val left = width.margin * 12
+            val right = (width.columns - width.margin) * 12
+            var i = 0
+            val rows = mutableListOf<ByteArray>()
+            while (i < bytes.size - 3) {
+                if (bytes[i] == 0x1d.toByte() && bytes[i + 1] == 0x76.toByte() && bytes[i + 2] == 0x30.toByte()) {
+                    val count = (bytes[i + 6].toInt() and 0xff) or ((bytes[i + 7].toInt() and 0xff) shl 8)
+                    for (r in 0 until count) rows += bytes.copyOfRange(i + 8 + r * rowBytes, i + 8 + (r + 1) * rowBytes)
+                    i += 8 + count * rowBytes
+                } else i++
+            }
+            // Garis dobel 2+3+2 baris, garis tebal 5 baris: total hanya 9 baris hitam, tidak ada blok hitam.
+            assertEquals(7 + 5, rows.size)
+            val inked = rows.filter { r -> r.any { it != 0.toByte() } }
+            assertEquals(9, inked.size)
+            for (row in inked) for (x in 0 until width.columns * 12) {
+                val ink = (row[x / 8].toInt() and (0x80 ushr (x % 8))) != 0
+                assertEquals("titik $x ${width.label}", x in left until right, ink)
+            }
+            assertFalse("tanpa cetak putih di atas hitam", bytes.toString(Charsets.ISO_8859_1).contains("\u001dB"))
+        }
+    }
+
+    @Test fun logoIsTheFullBrandLogoSizedForEachPaperWidth() {
         val receipt = RenderedReceipt(32, listOf(ReceiptLine("AJT")), logo = true)
         val bytes = EscPos.encode(receipt, cut = false)
         val plain = EscPos.encode(receipt.copy(logo = false), cut = false)
-        val bands = (ReceiptLogo.HEIGHT + 23) / 24
-        // ESC a 0 + tiap pita: GS v 0 (8 byte) + 48 byte per baris.
-        assertEquals(plain.size + 3 + bands * 8 + ReceiptLogo.HEIGHT * 48, bytes.size)
+        val height = ReceiptLogo.height(384)
+        val bands = (height + 23) / 24
+        // ESC a 0 + tiap pita: GS v 0 (8 byte) + 48 byte per baris, lalu ESC J 12.
+        assertEquals(plain.size + 3 + bands * 8 + height * 48 + 3, bytes.size)
         assertArrayEquals(byteArrayOf(0x1b, 0x40, 0x1b, 0x74, 0, 0x1b, 0x4a, 20, 0x1b, 0x61, 0, 0x1d, 0x76, 0x30, 0, 48, 0, 24, 0), bytes.copyOf(19))
-        assertTrue("teks setelah logo", bytes.toString(Charsets.ISO_8859_1).endsWith("AJT\n" + String(byteArrayOf(0x1b, 0x61, 0, 0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x4a, 20, 0x1b, 0x64, 4), Charsets.ISO_8859_1)))
-
-        val narrow = ReceiptLogo.raster(384)
-        val wide = ReceiptLogo.raster(576)
-        assertEquals(384 / 8 * ReceiptLogo.HEIGHT, narrow.size)
-        for (y in 0 until ReceiptLogo.HEIGHT) {
-            // 80 mm: 12 byte kosong di kiri dan kanan, isi sama dengan versi 58 mm.
-            assertArrayEquals(narrow.copyOfRange(y * 48, y * 48 + 48), wide.copyOfRange(y * 72 + 12, y * 72 + 60))
-            assertTrue(wide.copyOfRange(y * 72, y * 72 + 12).all { it == 0.toByte() })
+        for ((dots, logoWidth) in listOf(384 to 296, 576 to 448)) {
+            val raster = ReceiptLogo.raster(dots)
+            val rowBytes = dots / 8
+            val rows = ReceiptLogo.height(dots)
+            assertEquals(rowBytes * rows, raster.size)
+            val inked = (0 until dots).filter { x -> (0 until rows).any { y -> (raster[y * rowBytes + x / 8].toInt() and (0x80 ushr (x % 8))) != 0 } }
+            // Logo selebar yang dirancang (pembulatan tepi boleh 2 titik) dan tepat di tengah.
+            assertTrue("$dots: ${inked.last() - inked.first() + 1}", inked.last() - inked.first() + 1 in logoWidth - 2..logoWidth)
+            assertTrue("$dots: kiri ${inked.first()} kanan ${dots - 1 - inked.last()}", kotlin.math.abs(inked.first() - (dots - 1 - inked.last())) <= 2)
+            // Proporsi logo tidak berubah: tinggi : lebar = 141 : 682,7.
+            assertEquals(logoWidth * 141.0 / 682.7, rows - 8.0, 1.0)
         }
-        val ink = narrow.sumOf { Integer.bitCount(it.toInt() and 0xff) }
-        assertTrue("logo tidak kosong dan tidak penuh: $ink titik", ink in 2_000..6_000)
-        // Ruang kosong atas dan bawah (12 baris) tanpa tinta.
-        assertTrue(narrow.copyOfRange(0, 12 * 48).all { it == 0.toByte() })
-        assertTrue(narrow.copyOfRange((ReceiptLogo.HEIGHT - 12) * 48, narrow.size).all { it == 0.toByte() })
-    }
-
-    @Test fun withLogoStoreNameIsReplacedByLogoAndAddressFollows() {
-        val header = ReceiptHeader(address = "Jl. Uji 1", phone = "WA 0812")
-        val withLogo = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Test, logo = true)
-        val without = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Test)
-        assertTrue(withLogo.logo)
-        assertFalse(without.logo)
-        assertFalse("nama toko tidak dobel dengan logo", withLogo.preview().contains(DEFAULT_RECEIPT_NAME))
-        assertEquals(listOf("Jl. Uji 1", "WA 0812"), withLogo.lines.take(2).map { it.text })
-        assertEquals(DEFAULT_RECEIPT_NAME, without.lines.first().text)
-        assertTrue(without.lines.first().tall)
-        assertEquals(without.lines.drop(1), withLogo.lines)
-    }
-
-    @Test fun sectionsGetExtraFeedWithoutDoubleGapBeforeRule() {
-        // Harga biasa, supaya "Subtotal barang" dan nominalnya muat satu baris.
-        val small = line.copy(productName = "Lampu LED", quantity = 100, unit = "PCS", price = 38_000, total = 38_000)
-        val note = ReceiptContent.SaleNote(sale, listOf(small, small.copy(id = "line2")), "1")
-        val receipt = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, note)
-        val rules = receipt.lines.filter { it.text.trim().all { c -> c == '-' } && it.text.isNotBlank() }
-        assertTrue(rules.all { it.after == 8 })
-        val itemEnds = receipt.lines.filter { it.text.contains("Subtotal barang") }
-        assertTrue(itemEnds.all { it.after == 6 })
-        val afterLastItem = receipt.lines[receipt.lines.lastIndexOf(itemEnds.last()) + 1]
-        assertEquals(2, afterLastItem.before)
-        val bytes = EscPos.encode(receipt, cut = false).toList()
-        assertTrue(bytes.windowed(3).any { it == listOf<Byte>(0x1b, 0x4a, 8) })
+        assertTrue(ReceiptLogo.height(384) < ReceiptLogo.height(576))
     }
 }

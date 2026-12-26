@@ -1,7 +1,7 @@
 """Gambar pratinjau struk dari byte ESC/POS yang dikirim aplikasi (receipts.json dari ReceiptPreviewExport).
 
 Yang ditafsirkan sama dengan perintah yang dipakai EscPos.kt: ESC @, ESC t, ESC a (rata), ESC E (tebal),
-GS ! (tinggi ganda), GS v 0 (gambar raster: logo), LF, ESC J (umpan n titik), ESC d (umpan kertas), GS V (potong).
+GS ! (tinggi/lebar ganda), GS B (putih di atas hitam), ESC 3 / ESC 2 (jarak baris), GS v 0 (gambar raster: logo), LF, ESC J (umpan n titik), ESC d (umpan kertas), GS V (potong).
 Gambar keluaran selebar kertas sungguhan: area cetak (58 mm: 48 mm, 80 mm: 72 mm) di tengah, sisanya tepi kertas
 yang memang tidak tercetak printer.
 Huruf: Font A printer thermal, sel 12x24 titik, jarak baris 30 titik. 58 mm = 384 titik, 80 mm = 576 titik.
@@ -30,40 +30,52 @@ def cell(ch, bold):
 
 def emulate(data: bytes, dots: int):
     """Hasil: (gambar, teks polos). Perintah yang tidak dikenal menghentikan proses (supaya tidak diam-diam salah)."""
-    img = Image.new("L", (dots, 6000), 255)
+    img = Image.new("L", (dots, 8000), 255)
     y, i = 6, 0
-    align = bold = tall = 0
-    line, text_lines, cut = "", [], False
+    align = bold = tall = wide = reverse = 0
+    spacing = None  # None = jarak baris bawaan (30 titik); angka = ESC 3 n
+    line, text_lines, cut = [], [], False  # line: daftar (huruf, tebal, tinggi, lebar, terbalik)
 
     def flush():
         nonlocal y, line
-        h = CH * 2 if tall else CH
-        width = len(line) * CW
-        x0 = {0: 0, 1: (dots - width) // 2, 2: dots - width}[align]
-        for k, ch in enumerate(line):
-            if ch != " ":
-                c = cell(ch, bold)
-                if tall:
-                    c = c.resize((CW, CH * 2), Image.NEAREST)
-                img.paste(c, (x0 + k * CW, y))
-        text_lines.append(" " * (x0 // CW) + line)
-        y += LS + (CH if tall else 0)
-        line = ""
+        any_tall = any(t for _, _, t, _, _ in line)
+        h = CH * 2 if any_tall else CH
+        width = sum(CW * (2 if w else 1) for _, _, _, w, _ in line)
+        x = {0: 0, 1: (dots - width) // 2, 2: dots - width}[align]
+        shown = ""
+        for ch, b, t, w, r in line:
+            cw = CW * (2 if w else 1)
+            ch_h = CH * 2 if t else CH
+            c = cell(ch, b) if ch != " " else Image.new("L", (CW, CH), 255)
+            if t or w:
+                c = c.resize((cw, ch_h), Image.NEAREST)
+            if r:
+                c = c.point(lambda v: 255 - v)
+            img.paste(c, (x, y + h - ch_h))
+            x += cw
+            shown += ch + (" " if w else "")
+        lead = {0: 0, 1: (dots - width) // 2, 2: dots - width}[align] // CW
+        text_lines.append(" " * lead + shown)
+        y += max(spacing, h) if spacing is not None else LS + (CH if any_tall else 0)
+        line = []
 
     while i < len(data):
         b = data[i]
         if b == 0x1B:
             op = data[i + 1]
-            if op == 0x40: align = bold = tall = 0; i += 2
+            if op == 0x40: align = bold = tall = wide = reverse = 0; spacing = None; i += 2
             elif op == 0x74: i += 3
             elif op == 0x61: align = data[i + 2]; i += 3
             elif op == 0x45: bold = data[i + 2]; i += 3
             elif op == 0x64: y += LS * data[i + 2]; i += 3
             elif op == 0x4A: y += data[i + 2]; i += 3
+            elif op == 0x33: spacing = data[i + 2]; i += 3
+            elif op == 0x32: spacing = None; i += 2
             else: raise ValueError(f"ESC {op:#x} di byte {i}")
         elif b == 0x1D:
             op = data[i + 1]
-            if op == 0x21: tall = data[i + 2] & 0x0F; i += 3
+            if op == 0x21: tall = data[i + 2] & 0x0F; wide = data[i + 2] >> 4; i += 3
+            elif op == 0x42: reverse = data[i + 2] & 1; i += 3
             elif op == 0x56: cut = True; i += 3
             elif op == 0x76 and data[i + 2] == 0x30:
                 xb = data[i + 4] | data[i + 5] << 8
@@ -78,14 +90,15 @@ def emulate(data: bytes, dots: int):
                         if raster[r * xb + c // 8] & (0x80 >> (c % 8)):
                             px[x0 + c, y + r] = 0
                 y += rows
-                if not text_lines or text_lines[-1] != "[LOGO AJT]":
-                    text_lines.append("[LOGO AJT]")
+                label = "[LOGO AJT]" if rows > 16 else ("=" * (dots // CW) if rows == 7 else None)
+                if label and (not text_lines or text_lines[-1] != label or label.startswith("=")):
+                    text_lines.append(label)
                 i += 8 + xb * rows
             else: raise ValueError(f"GS {op:#x} di byte {i}")
         elif b == 0x0A:
             flush(); i += 1
         elif 0x20 <= b <= 0x7E:
-            line += chr(b); i += 1
+            line.append((chr(b), bold, tall, wide, reverse)); i += 1
         else:
             raise ValueError(f"byte {b:#x} di {i}")
     return img.crop((0, 0, dots, y + 10)), "\n".join(text_lines), cut
@@ -108,7 +121,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     pick = {"Nota dengan diskon, barang meter, nama panjang": "penjualan", "Nota biasa": "penjualan-biasa",
             "Tanda terima servis": "servis-penerimaan", "Bukti pengambilan servis": "servis-pengambilan",
-            "Cetak tes": "cetak-tes", "Salinan nota": "salinan-nota", "Nota dibatalkan": "nota-batal"}
+            "Cetak tes": "cetak-tes", "Salinan nota": "salinan-nota", "Nota dibatalkan": "nota-batal",
+            "Belanja dan servis": "gabungan"}
     for r in json.loads(src.read_text()):
         if r["name"] not in pick:
             continue

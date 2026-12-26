@@ -111,6 +111,14 @@ val migration6To7 = object : Migration(6, 7) {
     }
 }
 
+/** Setelan struk: jam buka dan masa garansi servis (kosong = tidak dicetak). Tidak ikut sinkron ke server pusat. */
+val migration7To8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE ReceiptSettings ADD COLUMN openHours TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE ReceiptSettings ADD COLUMN serviceWarranty TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 /** Kategori dan satuan yang sudah dipakai barang selalu tercatat di master (migrasi, pulihkan cadangan lama). */
 fun backfillMasters(db: SupportSQLiteDatabase) {
     db.execSQL("INSERT OR IGNORE INTO Category(name) SELECT DISTINCT TRIM(category) FROM Product WHERE TRIM(category) != ''")

@@ -19,7 +19,9 @@ class ReceiptPreviewExport {
     private val filled = ReceiptHeader(
         address = "Jl. Contoh No. 12, Lubuklinggau",
         phone = "0812-0000-0000",
-        footer = "Terima kasih. Simpan nota ini.",
+        footer = "Terima kasih sudah belanja\ndan servis di AJT",
+        hours = "08.00-17.00",
+        warranty = "14 hari",
     )
 
     private fun line(id: String, name: String, unit: String, quantity: Long, price: Long, cost: Long) =
@@ -51,6 +53,8 @@ class ReceiptPreviewExport {
             simpleSale.copy(voidedAt = at + 600_000, voidedBy = "Rina", voidReason = "Salah input jumlah"), simple, "2026-12-24 #001"), copy = true),
         "Tanda terima servis" to render(width, ReceiptContent.Service(ticket, false, "Rina")),
         "Bukti pengambilan servis" to render(width, ReceiptContent.Service(ticket, true, "Dedi")),
+        "Belanja dan servis" to render(width, ReceiptContent.Combined(ReceiptContent.SaleNote(simpleSale, simple, "2026-12-24 #003"),
+            ReceiptContent.Service(ticket, true, "Rina"))),
     )
 
     private fun String.json() = "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -61,7 +65,7 @@ class ReceiptPreviewExport {
         for ((setting, chosen) in listOf("kosong" to empty, "diisi" to filled)) for (width in PaperWidth.entries) {
           header = chosen
           for ((name, receipt) in cases(width)) {
-            assertTrue("$name ${width.label}: baris melebihi kertas", receipt.lines.all { it.text.length <= receipt.columns })
+            assertTrue("$name ${width.label}: baris melebihi kertas", receipt.lines.all { it.span <= receipt.columns })
             assertTrue("$name ${width.label}: karakter di luar ASCII", receipt.lines.all { l -> l.text.all { it in ' '..'~' } })
             if (!first) out.append(",\n")
             first = false
