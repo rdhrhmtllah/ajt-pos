@@ -38,8 +38,8 @@ def absolute(d, f):
             raise ValueError(cmd)
     return res
 
-def fmt(cmds, s=1.0, ox=0.0, oy=0.0):
-    p = lambda pt: f"{pt[0]*s+ox:.2f},{pt[1]*s+oy:.2f}"
+def fmt(cmds, s=1.0, ox=0.0, oy=0.0, prec=2):
+    p = lambda pt: f"{pt[0]*s+ox:.{prec}f},{pt[1]*s+oy:.{prec}f}"
     out = []
     for c in cmds:
         if c[0] == 'Z': out.append('Z')
@@ -47,7 +47,7 @@ def fmt(cmds, s=1.0, ox=0.0, oy=0.0):
         else: out.append(f"{c[0]}{p(c[1])}")
     return ''.join(out)
 
-def vector(paths, vw, vh, wdp, hdp, s=1.0, ox=0.0, oy=0.0, colors=None, bg=None, comment=""):
+def vector(paths, vw, vh, wdp, hdp, s=1.0, ox=0.0, oy=0.0, colors=None, bg=None, comment="", prec=2):
     lines = ['<?xml version="1.0" encoding="utf-8"?>']
     if comment: lines.append(f'<!-- {comment} -->')
     lines.append(f'<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    android:width="{wdp}dp"\n    android:height="{hdp}dp"\n    android:viewportWidth="{vw}"\n    android:viewportHeight="{vh}">')
@@ -55,7 +55,7 @@ def vector(paths, vw, vh, wdp, hdp, s=1.0, ox=0.0, oy=0.0, colors=None, bg=None,
     for fill, evenodd, cmds in paths:
         c = (colors or {}).get(fill.upper(), fill.upper())
         rule = '\n        android:fillType="evenOdd"' if evenodd else ''
-        lines.append(f'    <path\n        android:fillColor="{c}"{rule}\n        android:pathData="{fmt(cmds, s, ox, oy)}" />')
+        lines.append(f'    <path\n        android:fillColor="{c}"{rule}\n        android:pathData="{fmt(cmds, s, ox, oy, prec)}" />')
     lines.append('</vector>')
     return '\n'.join(lines) + '\n'
 

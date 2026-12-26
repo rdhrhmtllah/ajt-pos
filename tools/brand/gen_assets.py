@@ -61,7 +61,7 @@ def android():
     # Logo lengkap untuk layar masuk: utama di latar terang, gelap di latar gelap.
     for name, out in (("ajt-logo-utama", "ajt_logo_utama"), ("ajt-logo-gelap", "ajt_logo_gelap")):
         write(RES / f"drawable/{out}.xml", bs.vector(logo(name), *LOGO_VB, 200, round(200 * LOGO_VB[1] / LOGO_VB[0], 1),
-                                                    comment=f"{name}.svg. " + GENERATED))
+                                                    comment=f"{name}.svg. " + GENERATED, prec=1))  # 0,1 unit = 0,03 dp
 
 
 def web():
