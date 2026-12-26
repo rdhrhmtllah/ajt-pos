@@ -136,7 +136,7 @@ class ReceiptRendererTest {
         assertTrue(rules.all { it.after == 8 })
         val itemEnds = receipt.lines.filter { it.text.contains("Subtotal barang") }
         assertTrue(itemEnds.all { it.after == 6 })
-        val afterLastItem = receipt.lines[receipt.lines.indexOf(itemEnds.last()) + 1]
+        val afterLastItem = receipt.lines[receipt.lines.lastIndexOf(itemEnds.last()) + 1]
         assertEquals(2, afterLastItem.before)
         val bytes = EscPos.encode(receipt, cut = false).toList()
         assertTrue(bytes.windowed(3).any { it == listOf<Byte>(0x1b, 0x4a, 8) })
