@@ -109,9 +109,9 @@ class ReceiptRendererTest {
         }
         val ink = narrow.sumOf { Integer.bitCount(it.toInt() and 0xff) }
         assertTrue("logo tidak kosong dan tidak penuh: $ink titik", ink in 2_000..6_000)
-        // Ruang kosong atas dan bawah (6 baris) tanpa tinta.
-        assertTrue(narrow.copyOfRange(0, 6 * 48).all { it == 0.toByte() })
-        assertTrue(narrow.copyOfRange((ReceiptLogo.HEIGHT - 6) * 48, narrow.size).all { it == 0.toByte() })
+        // Ruang kosong atas dan bawah (12 baris) tanpa tinta.
+        assertTrue(narrow.copyOfRange(0, 12 * 48).all { it == 0.toByte() })
+        assertTrue(narrow.copyOfRange((ReceiptLogo.HEIGHT - 12) * 48, narrow.size).all { it == 0.toByte() })
     }
 
     @Test fun withLogoStoreNameIsReplacedByLogoAndAddressFollows() {
@@ -133,12 +133,12 @@ class ReceiptRendererTest {
         val note = ReceiptContent.SaleNote(sale, listOf(small, small.copy(id = "line2")), "1")
         val receipt = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, note)
         val rules = receipt.lines.filter { it.text.trim().all { c -> c == '-' } && it.text.isNotBlank() }
-        assertTrue(rules.all { it.after == 4 })
+        assertTrue(rules.all { it.after == 8 })
         val itemEnds = receipt.lines.filter { it.text.contains("Subtotal barang") }
-        assertTrue(itemEnds.all { it.after == 3 })
+        assertTrue(itemEnds.all { it.after == 6 })
         val afterLastItem = receipt.lines[receipt.lines.lastIndexOf(itemEnds.last()) + 1]
-        assertEquals(1, afterLastItem.before)
+        assertEquals(2, afterLastItem.before)
         val bytes = EscPos.encode(receipt, cut = false).toList()
-        assertTrue(bytes.windowed(3).any { it == listOf<Byte>(0x1b, 0x4a, 4) })
+        assertTrue(bytes.windowed(3).any { it == listOf<Byte>(0x1b, 0x4a, 8) })
     }
 }
