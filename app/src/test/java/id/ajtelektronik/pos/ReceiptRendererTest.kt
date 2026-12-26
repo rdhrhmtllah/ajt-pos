@@ -21,7 +21,8 @@ class ReceiptRendererTest {
             assertTrue(receipt.lines.all { row -> row.text.length <= receipt.columns && row.text.all { it in ' '..'~' } })
             val preview = receipt.preview()
             assertTrue(preview.contains("Kabel edisi 2x1,5 mm"))
-            assertTrue(preview.replace("\n", "").contains("ExtraPanjangTanpaSpasiYangHarusTerpotongRapi"))
+            // Baris lanjutan diawali margin, jadi sambungkan tanpa spasi margin.
+            assertTrue(preview.replace(Regex("\n *"), "").contains("ExtraPanjangTanpaSpasiYangHarusTerpotongRapi"))
             assertTrue(preview.contains("08/12/2026 01:21 WIB"))
             assertTrue(preview.contains("Petugas: Jose"))
             assertTrue(preview.contains("2,5 m x Rp1.000.000.000"))
@@ -127,7 +128,9 @@ class ReceiptRendererTest {
     }
 
     @Test fun sectionsGetExtraFeedWithoutDoubleGapBeforeRule() {
-        val note = ReceiptContent.SaleNote(sale, listOf(line, line.copy(id = "line2")), "1")
+        // Harga biasa, supaya "Subtotal barang" dan nominalnya muat satu baris.
+        val small = line.copy(productName = "Lampu LED", quantity = 100, unit = "PCS", price = 38_000, total = 38_000)
+        val note = ReceiptContent.SaleNote(sale, listOf(small, small.copy(id = "line2")), "1")
         val receipt = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, note)
         val rules = receipt.lines.filter { it.text.trim().all { c -> c == '-' } && it.text.isNotBlank() }
         assertTrue(rules.all { it.after == 8 })
