@@ -8,6 +8,7 @@ internal object EscPos {
         fun command(vararg bytes: Int) { bytes.forEach(output::write) }
         command(0x1b, 0x40) // Initialize.
         command(0x1b, 0x74, 0) // PC437; receipt text uses the common ASCII range.
+        command(0x1b, 0x4a, EDGE_FEED) // Ruang kosong 2,5 mm di atas isi struk.
         if (receipt.logo) logo(output, if (receipt.columns >= PaperWidth.MM80.columns) 576 else 384)
         for (line in receipt.lines) {
             if (line.before > 0) command(0x1b, 0x4a, line.before.coerceAtMost(255)) // ESC J: umpan n titik.
@@ -19,6 +20,7 @@ internal object EscPos {
             if (line.after > 0) command(0x1b, 0x4a, line.after.coerceAtMost(255))
         }
         command(0x1b, 0x61, 0, 0x1b, 0x45, 0, 0x1d, 0x21, 0)
+        command(0x1b, 0x4a, EDGE_FEED) // Ruang kosong 2,5 mm di bawah isi, sebanding dengan atas.
         command(0x1b, 0x64, 4) // Feed to the manual tear bar or auto cutter.
         if (cut) command(0x1d, 0x56, 1)
         return output.toByteArray()
@@ -40,6 +42,8 @@ internal object EscPos {
     }
 
     private const val LOGO_BAND = 24
+    /** 2,5 mm (8 titik per mm) di atas dan di bawah isi struk. */
+    private const val EDGE_FEED = 20
 }
 
 internal data class PairedPrinter(val address: String, val name: String)

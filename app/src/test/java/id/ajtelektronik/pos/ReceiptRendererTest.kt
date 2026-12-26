@@ -81,9 +81,9 @@ class ReceiptRendererTest {
     @Test fun escPosBytesIncludeFormattingFeedAndOptionalCut() {
         val receipt = RenderedReceipt(32, listOf(ReceiptLine("AJT", centered = true, bold = true, tall = true)))
         val withoutCut = byteArrayOf(
-            0x1b, 0x40, 0x1b, 0x74, 0, 0x1b, 0x61, 1, 0x1b, 0x45, 1,
+            0x1b, 0x40, 0x1b, 0x74, 0, 0x1b, 0x4a, 20, 0x1b, 0x61, 1, 0x1b, 0x45, 1,
             0x1d, 0x21, 1, 0x41, 0x4a, 0x54, 0x0a, 0x1b, 0x61, 0, 0x1b, 0x45, 0,
-            0x1d, 0x21, 0, 0x1b, 0x64, 4,
+            0x1d, 0x21, 0, 0x1b, 0x4a, 20, 0x1b, 0x64, 4,
         )
         assertArrayEquals(withoutCut, EscPos.encode(receipt, cut = false))
         assertArrayEquals(withoutCut + byteArrayOf(0x1d, 0x56, 1), EscPos.encode(receipt, cut = true))
@@ -96,8 +96,8 @@ class ReceiptRendererTest {
         val bands = (ReceiptLogo.HEIGHT + 23) / 24
         // ESC a 0 + tiap pita: GS v 0 (8 byte) + 48 byte per baris.
         assertEquals(plain.size + 3 + bands * 8 + ReceiptLogo.HEIGHT * 48, bytes.size)
-        assertArrayEquals(byteArrayOf(0x1b, 0x40, 0x1b, 0x74, 0, 0x1b, 0x61, 0, 0x1d, 0x76, 0x30, 0, 48, 0, 24, 0), bytes.copyOf(16))
-        assertTrue("teks setelah logo", bytes.toString(Charsets.ISO_8859_1).endsWith("AJT\n" + String(byteArrayOf(0x1b, 0x61, 0, 0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x64, 4), Charsets.ISO_8859_1)))
+        assertArrayEquals(byteArrayOf(0x1b, 0x40, 0x1b, 0x74, 0, 0x1b, 0x4a, 20, 0x1b, 0x61, 0, 0x1d, 0x76, 0x30, 0, 48, 0, 24, 0), bytes.copyOf(19))
+        assertTrue("teks setelah logo", bytes.toString(Charsets.ISO_8859_1).endsWith("AJT\n" + String(byteArrayOf(0x1b, 0x61, 0, 0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x4a, 20, 0x1b, 0x64, 4), Charsets.ISO_8859_1)))
 
         val narrow = ReceiptLogo.raster(384)
         val wide = ReceiptLogo.raster(576)
