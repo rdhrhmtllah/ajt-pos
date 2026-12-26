@@ -9,7 +9,7 @@ internal const val DEFAULT_RECEIPT_NAME = "AJT Elektronik Lubuklinggau"
 
 /** [margin] = kolom kosong di kiri dan kanan isi struk, supaya teks tidak menempel ke tepi area cetak. */
 internal enum class PaperWidth(val label: String, val columns: Int, val margin: Int) {
-    MM58("58 mm", 32, 2), MM80("80 mm", 48, 3)
+    MM58("58 mm", 32, 1), MM80("80 mm", 48, 1)
 }
 
 internal data class ReceiptHeader(
