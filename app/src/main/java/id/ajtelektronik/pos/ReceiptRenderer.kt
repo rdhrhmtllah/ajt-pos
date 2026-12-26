@@ -81,6 +81,7 @@ internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLin
 internal object ReceiptRenderer {
     private const val SECTION_GAP = 12 // 1,5 mm di sekitar garis dobel dan sesudah garis tebal
     private const val TITLE_GAP = 4
+    private const val THICK_AFTER = 20 // 2,5 mm antara garis tebal judul dan isi bagian
     private const val RULE_GAP = 8 // 1 mm di sekitar garis putus-putus
     private const val ITEM_GAP = 6
     private val date = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm", Locale.ROOT).withZone(storeZone)
@@ -257,7 +258,7 @@ internal object ReceiptRenderer {
         fun section(title: String) {
             doubleRule()
             text(title, centered = true, bold = true)
-            lines += ReceiptLine("", before = TITLE_GAP, after = SECTION_GAP, indent = margin, style = LineStyle.THICK_RULE)
+            lines += ReceiptLine("", before = TITLE_GAP, after = THICK_AFTER, indent = margin, style = LineStyle.THICK_RULE)
         }
 
         fun dashed() {
@@ -331,10 +332,10 @@ internal object ReceiptRenderer {
             }
         }
 
-        /** Baris besar (TOTAL BAYAR): lebar dan tinggi ganda bila muat, kalau tidak tinggi ganda saja. */
+        /** Baris besar (TOTAL BAYAR): lebar dan tinggi ganda bila muat dengan jarak minimal 2 kolom, kalau tidak tinggi ganda saja. */
         fun big(label: String, value: String) {
             val half = width / 2
-            if (label.length + 1 + value.length <= half) {
+            if (label.length + 2 + value.length <= half) {
                 lines += ReceiptLine(label + value.padStart(half - label.length), bold = true, tall = true,
                     before = 4, after = 6, indent = margin, wide = true)
             } else if (label.length + 1 + value.length <= width) {

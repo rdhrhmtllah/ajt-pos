@@ -138,16 +138,20 @@ class ReceiptRendererTest {
     }
 
     @Test fun totalIsLargeAndUsesDoubleWidthWhenItFits() {
-        val small = sale.copy(subtotal = 415_000, discount = 0, total = 415_000, cashReceived = 500_000)
+        val small = sale.copy(subtotal = 15_000, discount = 0, total = 15_000, cashReceived = 20_000)
         val wide = ReceiptRenderer.render(header, PaperWidth.MM80, ReceiptContent.SaleNote(small, listOf(line), "1"))
         val total = wide.lines.single { it.text.contains("TOTAL BAYAR") }
         assertTrue(total.wide && total.tall && total.bold)
         assertTrue(total.span <= wide.columns - wide.margin)
+        // Kalau lebar ganda membuat label dan nominal berdempet, cukup tinggi ganda.
+        val crowded = ReceiptRenderer.render(header, PaperWidth.MM80,
+            ReceiptContent.SaleNote(small.copy(subtotal = 415_000, total = 415_000, cashReceived = 500_000), listOf(line), "1"))
+        assertFalse(crowded.lines.single { it.text.contains("TOTAL BAYAR") }.wide)
         // 58 mm: tidak muat lebar ganda, tetap tinggi ganda dan tebal.
         val narrow = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.SaleNote(small, listOf(line), "1"))
         val narrowTotal = narrow.lines.single { it.text.contains("TOTAL BAYAR") }
         assertTrue(!narrowTotal.wide && narrowTotal.tall && narrowTotal.bold)
-        assertTrue(narrowTotal.text.endsWith("Rp415.000"))
+        assertTrue(narrowTotal.text.endsWith("Rp15.000"))
     }
 
     @Test fun escPosBytesIncludeFormattingFeedAndOptionalCut() {
