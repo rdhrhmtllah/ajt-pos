@@ -43,8 +43,8 @@ internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLin
 }
 
 internal object ReceiptRenderer {
-    private const val SECTION_GAP = 8 // 1 mm
-    private const val ITEM_GAP = 6
+    private const val SECTION_GAP = 4 // 0,5 mm
+    private const val ITEM_GAP = 3
     private val date = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm 'WIB'", Locale.ROOT).withZone(storeZone)
     private val substitutions = mapOf(
         '×' to "x", '–' to "-", '—' to "-", '’' to "'", '‘' to "'", '“' to "\"", '”' to "\"",

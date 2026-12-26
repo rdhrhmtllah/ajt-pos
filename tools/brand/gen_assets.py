@@ -111,7 +111,7 @@ def receipt():
     atas dan bawah seperempat tinggi ikon (12 titik). Digambar langsung dari vektor di ukuran titik printer
     (diambil sampel 8x lalu dibulatkan), jadi tepinya tajam, bukan gambar besar yang diperkecil.
     """
-    canvas, width, pad, ss = 384, 144, 12, 8
+    canvas, width, pad, ss = 384, 144, 6, 8
     s = width / ICON_VB[0]
     h = round(ICON_VB[1] * s)
     height = pad + h + pad
