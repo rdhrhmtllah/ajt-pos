@@ -50,6 +50,49 @@ class PaletteScreenshotTest {
     @Test fun showcaseLight() = shoot("komponen-terang", dark = false)
     @Test fun showcaseDark() = shoot("komponen-gelap", dark = true)
 
+    /** Ikon peluncur adaptif (dipotong lingkaran dan kotak membulat seperti launcher), ikon bertema, dan logo. */
+    @Test fun launcherIconAndLogos() {
+        val context = compose.activity
+        val size = 432
+        val sheet = Bitmap.createBitmap(size * 4 + 60, size + 300, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(android.graphics.Color.rgb(230, 234, 233))
+        fun icon(index: Int, clip: android.graphics.Path?, drawable: android.graphics.drawable.Drawable) {
+            val left = 12 + index * (size + 12)
+            canvas.save()
+            canvas.translate(left.toFloat(), 12f)
+            clip?.let { canvas.clipPath(it) }
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+            canvas.restore()
+        }
+        val adaptive = context.getDrawable(R.mipmap.ic_launcher) as android.graphics.drawable.AdaptiveIconDrawable
+        val circle = android.graphics.Path().apply { addCircle(size / 2f, size / 2f, size / 2f, android.graphics.Path.Direction.CW) }
+        val squircle = android.graphics.Path().apply { addRoundRect(0f, 0f, size.toFloat(), size.toFloat(), size * 0.22f, size * 0.22f, android.graphics.Path.Direction.CW) }
+        // Lapisan adaptif digambar 108 dp dan dipotong ke 72 dp bagian tengah, seperti launcher.
+        fun layers(vararg parts: android.graphics.drawable.Drawable) = android.graphics.drawable.LayerDrawable(parts).apply {
+            for (i in parts.indices) setLayerInset(i, -size / 4, -size / 4, -size / 4, -size / 4)
+        }
+        icon(0, circle, layers(adaptive.background, adaptive.foreground))
+        icon(1, squircle, layers(adaptive.background, adaptive.foreground))
+        val themed = layers(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(210, 232, 228)),
+            adaptive.monochrome!!.mutate().apply { setTint(android.graphics.Color.rgb(7, 51, 47)) })
+        icon(2, circle, themed)
+        icon(3, null, context.getDrawable(R.drawable.ic_ajt_pos)!!)
+        val logoWidth = (size * 2 - 12)
+        val logoHeight = logoWidth * 141 / 682
+        val light = context.getDrawable(R.drawable.ajt_logo_utama)!!
+        canvas.save(); canvas.translate(12f, size + 60f)
+        light.setBounds(0, 0, logoWidth, logoHeight); light.draw(canvas); canvas.restore()
+        val paint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(11, 19, 18) }
+        canvas.drawRect((size * 2 + 24).toFloat(), (size + 24).toFloat(), (size * 4 + 48).toFloat(), (size + 288).toFloat(), paint)
+        val dark = context.getDrawable(R.drawable.ajt_logo_gelap)!!
+        canvas.save(); canvas.translate(size * 2 + 36f, size + 60f)
+        dark.setBounds(0, 0, logoWidth, logoHeight); dark.draw(canvas); canvas.restore()
+        val dir = File("build/palette-preview").apply { mkdirs() }
+        dir.resolve("ikon-dan-logo.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     private fun shoot(name: String, dark: Boolean) {
         compose.setContent { AjtTheme(dark = dark) { Showcase() } }
         compose.waitForIdle()

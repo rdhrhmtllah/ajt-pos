@@ -1,12 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikon AJT (favicon brand pack). Dibuat oleh tools/brand/gen_assets.py dari design/brand. Jangan diubah manual. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp"
     android:height="48dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
-    <path
-        android:fillColor="#0B9C8F"
-        android:pathData="M12,2H36C41.5,2 46,6.5 46,12V36C46,41.5 41.5,46 36,46H12C6.5,46 2,41.5 2,36V12C2,6.5 6.5,2 12,2Z" />
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path android:fillColor="#07332F" android:pathData="M10,0H54A10,10 0,0 1,64,10V54A10,10 0,0 1,54,64H10A10,10 0,0 1,0,54V10A10,10 0,0 1,10,0Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M26.8,10L14,26H23L21.2,38L34,21H25.2Z" />
+        android:fillType="evenOdd"
+        android:pathData="M3.24,41.90L13.00,22.00L20.11,22.00L22.85,41.90L17.17,41.90L16.62,37.92L10.88,37.92L8.92,41.90ZM15.36,28.78L16.10,34.22L12.69,34.22Z" />
+    <path
+        android:fillColor="#CFA35B"
+        android:pathData="M21.53,22.00L43.99,22.00L43.09,27.12L40.24,27.12L38.54,36.78L32.80,41.90L24.27,41.90L23.26,34.51L28.09,34.51L28.42,36.92L30.98,36.92L33.18,34.94L34.56,27.12L22.23,27.12Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45.41,22.00L60.76,22.00L58.25,27.12L54.17,27.12L51.57,41.90L45.88,41.90L48.49,27.12L44.51,27.12Z" />
 </vector>

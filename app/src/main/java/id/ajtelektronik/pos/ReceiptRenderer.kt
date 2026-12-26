@@ -31,7 +31,8 @@ internal data class ReceiptLine(
     val tall: Boolean = false,
 )
 
-internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLine>) {
+/** [logo] = cetak logo AJT (gambar 1-bit, [ReceiptLogo]) di atas baris pertama. */
+internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLine>, val logo: Boolean = false) {
     fun preview(): String = lines.joinToString("\n") { line ->
         if (line.centered) " ".repeat((columns - line.text.length) / 2) + line.text else line.text
     }
@@ -47,10 +48,11 @@ internal object ReceiptRenderer {
     private val words = Regex("\\s+")
     private val unsafe = Regex("[^ -~]")
 
-    fun render(header: ReceiptHeader, width: PaperWidth, content: ReceiptContent, copy: Boolean = false): RenderedReceipt {
+    fun render(header: ReceiptHeader, width: PaperWidth, content: ReceiptContent, copy: Boolean = false, logo: Boolean = false): RenderedReceipt {
         val out = Layout(width.columns)
         with(out) {
-            text(header.name.ifBlank { DEFAULT_RECEIPT_NAME }, centered = true, bold = true, tall = true)
+            // Dengan logo, nama toko tetap tercetak (lokasi toko) tapi tidak setinggi dua baris lagi.
+            text(header.name.ifBlank { DEFAULT_RECEIPT_NAME }, centered = true, bold = true, tall = !logo)
             text(header.address, centered = true)
             text(header.phone, centered = true)
             rule()
@@ -72,7 +74,7 @@ internal object ReceiptRenderer {
                 text(header.footer, centered = true)
             }
         }
-        return RenderedReceipt(width.columns, out.lines)
+        return RenderedReceipt(width.columns, out.lines, logo)
     }
 
     private fun Layout.sale(note: ReceiptContent.SaleNote) {

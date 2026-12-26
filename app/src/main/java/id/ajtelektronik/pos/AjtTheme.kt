@@ -37,23 +37,27 @@ internal object Space {
 }
 
 /**
- * Warna merek dari banner toko AJT (keluarga hijau teal + putih + hitam). Nama token sama dengan
- * design/admin-svelte/src/tokens.css: brand, primary, primary-dark, primary-light, primary-pale,
- * background, surface, text, text-muted.
- * - brand (#0B9C8F) = hijau utama banner. Kontras teks putih hanya 3,4:1, jadi hanya untuk bidang besar
- *   dan grafik, bukan teks kecil atau tombol.
- * - primary (#00796D) = hijau banner yang digelapkan untuk tombol dan teks berwarna (putih di atasnya 5,3:1).
+ * Warna merek AJT (brand pack 08-token, Desember 2026). Nama token sama dengan
+ * design/admin-svelte/src/tokens.css: brand, primary, primary-dark, primary-light, primary-pale, deep, gold,
+ * gold-light, background, surface, text, text-muted.
+ * - primary (#067A6E, "Teal") = tombol, tautan, teks berwarna (putih di atasnya 5,23:1).
+ * - brand (#0B9C8F, "Teal cerah") = bidang besar dan grafik saja (putih di atasnya 3,4:1).
+ * - deep (#07332F, "Hijau tua") = latar premium dan ikon aplikasi; juga warna tombol saat ditekan.
+ * - gold (#CFA35B, "Kuningan") = aksen sekitar 10 %, tidak untuk teks di latar putih (2,3:1).
  */
 internal object AjtBrand {
     val brand = Color(0xFF0B9C8F)
-    val primary = Color(0xFF00796D)
-    val primaryDark = Color(0xFF005C53)
+    val primary = Color(0xFF067A6E)
+    val primaryDark = Color(0xFF07332F)
     val primaryLight = Color(0xFF42BAB0)
-    val primaryPale = Color(0xFFC7E2DF)
-    val background = Color(0xFFF4F8F7)
+    val primaryPale = Color(0xFFD9F2EF)
+    val deep = Color(0xFF07332F)
+    val gold = Color(0xFFCFA35B)
+    val goldLight = Color(0xFFE6C588)
+    val background = Color(0xFFF7FAFA)
     val surface = Color.White
-    val text = Color(0xFF101A19)
-    val textMuted = Color(0xFF475553)
+    val text = Color(0xFF14181A)
+    val textMuted = Color(0xFF5A6B6B)
 }
 
 /** Satu peran warna semantik: warna isi, kontainer, dan teks di atas kontainer. */
@@ -86,7 +90,7 @@ private val lightAjt = AjtColors(
     warning = ToneColors(Color(0xFF9A5B00), Color(0xFFFFEFC7), Color(0xFF5C3600)),
     danger = ToneColors(Color(0xFFB3261E), Color(0xFFFFE3E0), Color(0xFF7A1710)),
     info = ToneColors(Color(0xFF0B6CA8), Color(0xFFDCEFFB), Color(0xFF064265)),
-    neutral = ToneColors(Color(0xFF475553), Color(0xFFECF2F1), Color(0xFF33403E)),
+    neutral = ToneColors(Color(0xFF5A6B6B), Color(0xFFECF2F1), Color(0xFF33403E)),
     received = ToneColors(Color(0xFF22504B), Color(0xFFD9E6E4), Color(0xFF22504B)),
     collected = ToneColors(Color(0xFF4D5A58), Color(0xFFEBF0EF), Color(0xFF4D5A58)),
 )
@@ -132,18 +136,18 @@ internal object Ajt {
 
 private val lightScheme: ColorScheme = lightColorScheme(
     primary = AjtBrand.primary, onPrimary = Color.White,
-    primaryContainer = AjtBrand.primaryPale, onPrimaryContainer = Color(0xFF00302B),
+    primaryContainer = AjtBrand.primaryPale, onPrimaryContainer = AjtBrand.deep,
     secondary = Color(0xFF4A6360), onSecondary = Color.White,
     secondaryContainer = Color(0xFFD9E6E4), onSecondaryContainer = Color(0xFF0B2421),
-    tertiary = Color(0xFF8A5A00), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFE9B8), onTertiaryContainer = Color(0xFF3B2600),
+    tertiary = AjtBrand.gold, onTertiary = AjtBrand.deep,
+    tertiaryContainer = AjtBrand.goldLight, onTertiaryContainer = AjtBrand.deep,
     background = AjtBrand.background, onBackground = AjtBrand.text,
     surface = AjtBrand.surface, onSurface = AjtBrand.text,
     surfaceVariant = Color(0xFFECF2F1), onSurfaceVariant = AjtBrand.textMuted,
     surfaceContainerLowest = Color.White, surfaceContainerLow = AjtBrand.background,
     surfaceContainer = Color(0xFFECF2F1), surfaceContainerHigh = Color(0xFFE5ECEB),
     surfaceContainerHighest = Color(0xFFDDE6E4),
-    outline = Color(0xFF6B7A78), outlineVariant = Color(0xFFD2DDDB),
+    outline = Color(0xFF6B7A78), outlineVariant = Color(0xFFDCE8E7),
     error = Color(0xFFB3261E), onError = Color.White,
     errorContainer = Color(0xFFFFE3E0), onErrorContainer = Color(0xFF7A1710),
 )
@@ -153,8 +157,8 @@ private val darkScheme: ColorScheme = darkColorScheme(
     primaryContainer = Color(0xFF00504A), onPrimaryContainer = Color(0xFFC7F2EE),
     secondary = Color(0xFFB1CCC8), onSecondary = Color(0xFF1C3532),
     secondaryContainer = Color(0xFF2A4441), onSecondaryContainer = Color(0xFFCDE8E4),
-    tertiary = Color(0xFFF2B84B), onTertiary = Color(0xFF3B2600),
-    tertiaryContainer = Color(0xFF5A3A00), onTertiaryContainer = Color(0xFFFFE2A8),
+    tertiary = AjtBrand.goldLight, onTertiary = AjtBrand.deep,
+    tertiaryContainer = Color(0xFF5A4520), onTertiaryContainer = Color(0xFFF3E3C2),
     background = Color(0xFF0B1312), onBackground = Color(0xFFE1EBE9),
     surface = Color(0xFF111A19), onSurface = Color(0xFFE1EBE9),
     surfaceVariant = Color(0xFF1A2524), onSurfaceVariant = Color(0xFFA5B6B3),

@@ -82,7 +82,11 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })
     val repairs = RepairRepository(database, store)
     private val printer = testEnvironment?.printer ?: BluetoothReceiptPrinter(application)
-    private val printing = ReceiptPrinting(database.dao(), printer)
+    private val printerPrefs = application.getSharedPreferences(testEnvironment?.let { "${it.name}-printer" } ?: "printer-lokal", android.content.Context.MODE_PRIVATE)
+    /** Cetak logo AJT di kepala struk. Setelan HP ini saja, karena bergantung pada printer yang dipasangkan. */
+    internal var receiptLogo by mutableStateOf(printerPrefs.getBoolean("cetakLogo", true))
+        private set
+    private val printing = ReceiptPrinting(database.dao(), printer) { receiptLogo }
     private val printQueue = Mutex()
     internal val printStates = androidx.compose.runtime.mutableStateMapOf<String, PrintState>()
     internal val receiptSettings = database.dao().observeReceiptSettings().map { it ?: ReceiptSettings() }
@@ -120,18 +124,23 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         if (previous != null && key !in printStates) printStates[key] = previous
     }
 
-    internal fun printReceipt(request: PrintRequest, testSettings: ReceiptSettings? = null) {
-        val operator = operatorName?.let(::Staff) ?: return
-        printReceipt(request, operator, testSettings)
+    internal fun updateReceiptLogo(enabled: Boolean) {
+        receiptLogo = enabled
+        printerPrefs.edit().putBoolean("cetakLogo", enabled).apply()
     }
 
-    private fun printReceipt(request: PrintRequest, operator: Staff, testSettings: ReceiptSettings? = null) {
+    internal fun printReceipt(request: PrintRequest, testSettings: ReceiptSettings? = null, testLogo: Boolean? = null) {
+        val operator = operatorName?.let(::Staff) ?: return
+        printReceipt(request, operator, testSettings, testLogo)
+    }
+
+    private fun printReceipt(request: PrintRequest, operator: Staff, testSettings: ReceiptSettings? = null, testLogo: Boolean? = null) {
         if (printStates[request.key]?.inProgress == true) return
         printStates[request.key] = PrintState(phase = PrintPhase.CONNECTING)
         viewModelScope.launch {
             try {
                 val result = printQueue.withLock {
-                    printing.print(request, operator, testSettings) {
+                    printing.print(request, operator, testSettings, testLogo) {
                         viewModelScope.launch { printStates[request.key] = PrintState(phase = PrintPhase.SENDING) }
                     }
                 }

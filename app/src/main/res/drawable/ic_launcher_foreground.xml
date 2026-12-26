@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Huruf AJT ikon adaptif. Dibuat oleh tools/brand/gen_assets.py dari design/brand. Jangan diubah manual. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M22.78,64.80L33.38,43.20L41.09,43.20L44.07,64.80L37.90,64.80L37.30,60.48L31.07,60.48L28.95,64.80ZM35.94,50.56L36.75,56.47L33.04,56.47Z" />
+    <path
+        android:fillColor="#CFA35B"
+        android:pathData="M42.64,43.20L67.01,43.20L66.03,48.75L62.95,48.75L61.10,59.25L54.87,64.80L45.61,64.80L44.51,56.78L49.76,56.78L50.12,59.40L52.89,59.40L55.28,57.24L56.78,48.75L43.40,48.75Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M68.55,43.20L85.22,43.20L82.49,48.75L78.07,48.75L75.24,64.80L69.07,64.80L71.89,48.75L67.57,48.75Z" />
+</vector>

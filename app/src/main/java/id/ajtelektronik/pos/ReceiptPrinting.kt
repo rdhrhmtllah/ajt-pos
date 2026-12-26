@@ -59,10 +59,16 @@ internal data class PrintRequest(
     }
 }
 
-internal class ReceiptPrinting(private val dao: StoreDao, private val printer: ReceiptPrinter) {
+internal class ReceiptPrinting(
+    private val dao: StoreDao,
+    private val printer: ReceiptPrinter,
+    /** Setelan perangkat "Cetak logo di kepala struk" (printer yang tidak mendukung gambar bisa mematikannya). */
+    private val printLogo: () -> Boolean = { true },
+) {
     suspend fun previous(key: String): PrintState? = dao.printAudit(key)?.let(::auditState)
 
-    suspend fun print(request: PrintRequest, staff: Staff, testSettings: ReceiptSettings?, onConnected: () -> Unit): PrintState =
+    suspend fun print(request: PrintRequest, staff: Staff, testSettings: ReceiptSettings?, testLogo: Boolean? = null,
+                      onConnected: () -> Unit): PrintState =
         withContext(Dispatchers.IO) {
             val settings = testSettings ?: dao.receiptSettings() ?: ReceiptSettings()
             val label = when (val content = request.content) {
@@ -73,7 +79,8 @@ internal class ReceiptPrinting(private val dao: StoreDao, private val printer: R
             }
             val description = if (request.copy) "Cetak ulang (SALINAN) $label" else "Cetak $label"
             val test = request.content == ReceiptContent.Test
-            val rendered = ReceiptRenderer.render(settings.header, settings.width, request.content, request.copy)
+            val rendered = ReceiptRenderer.render(settings.header, settings.width, request.content, request.copy,
+                logo = testLogo ?: printLogo())
             val bytes = EscPos.encode(rendered, settings.cutPaper)
             val event = AuditEvent(request.key, staff.id, staff.name, request.reference,
                 "$description · hasil belum diketahui", System.currentTimeMillis())

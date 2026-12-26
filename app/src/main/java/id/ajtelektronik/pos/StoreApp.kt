@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -61,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -240,7 +242,10 @@ private fun SignIn(model: StoreViewModel, setup: Boolean) {
     var confirm by remember { mutableStateOf("") }
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            Image(painterResource(R.drawable.ic_ajt_pos), null, Modifier.size(56.dp))
+            // Logo lengkap: versi utama di latar terang, versi gelap di latar gelap; ruang kosong >= 1/4 tinggi logo.
+            val darkBackground = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            Image(painterResource(if (darkBackground) R.drawable.ajt_logo_gelap else R.drawable.ajt_logo_utama),
+                "AJT Servis Elektronik", Modifier.padding(top = Space.md, bottom = Space.md).width(200.dp))
             Text(if (setup) "Siapkan toko" else "Siapa yang bertugas?", style = MaterialTheme.typography.headlineSmall)
             Text(if (setup) "Daftarkan pemilik dan PIN. PIN hanya diminta untuk aksi penting, seperti potongan harga dan koreksi stok."
                 else "Pilih nama petugas atau ketik nama baru. Tidak perlu PIN untuk pekerjaan rutin.",

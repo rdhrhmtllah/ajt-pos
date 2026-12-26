@@ -8,6 +8,7 @@ internal object EscPos {
         fun command(vararg bytes: Int) { bytes.forEach(output::write) }
         command(0x1b, 0x40) // Initialize.
         command(0x1b, 0x74, 0) // PC437; receipt text uses the common ASCII range.
+        if (receipt.logo) logo(output, if (receipt.columns >= PaperWidth.MM80.columns) 576 else 384)
         for (line in receipt.lines) {
             command(0x1b, 0x61, if (line.centered) 1 else 0)
             command(0x1b, 0x45, if (line.bold) 1 else 0)
@@ -20,6 +21,23 @@ internal object EscPos {
         if (cut) command(0x1d, 0x56, 1)
         return output.toByteArray()
     }
+
+    /** Logo sebagai gambar raster (GS v 0), dikirim per 24 baris supaya muat di buffer printer kecil. */
+    private fun logo(output: ByteArrayOutputStream, dots: Int) {
+        val rowBytes = dots / 8
+        val raster = ReceiptLogo.raster(dots)
+        output.write(byteArrayOf(0x1b, 0x61, 0)) // Rata kiri: logo sudah ditengahkan di dalam gambar.
+        var row = 0
+        while (row < ReceiptLogo.HEIGHT) {
+            val rows = minOf(LOGO_BAND, ReceiptLogo.HEIGHT - row)
+            output.write(byteArrayOf(0x1d, 0x76, 0x30, 0, (rowBytes and 0xff).toByte(), (rowBytes shr 8).toByte(),
+                (rows and 0xff).toByte(), (rows shr 8).toByte()))
+            output.write(raster, row * rowBytes, rows * rowBytes)
+            row += rows
+        }
+    }
+
+    private const val LOGO_BAND = 24
 }
 
 internal data class PairedPrinter(val address: String, val name: String)

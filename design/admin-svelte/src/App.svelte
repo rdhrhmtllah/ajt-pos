@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
+  import Logo from './brand/Logo.svelte'
   import Login from './Login.svelte'
   import Ringkasan from './Ringkasan.svelte'
   import Transaksi from './Transaksi.svelte'
@@ -93,13 +94,13 @@
   <Login onin={loadSession} />
 {:else if session === null}
   <div class="boot" aria-busy="true">
-    {#if offline}<p class="muted">{offline}</p><button class="btn tonal" onclick={loadSession}>Coba lagi</button>{:else}<span class="mark">AJT</span>{/if}
+    {#if offline}<p class="muted">{offline}</p><button class="btn tonal" onclick={loadSession}>Coba lagi</button>{:else}<Logo variant="mark" class="bootmark" />{/if}
   </div>
 {:else}
 <div class="app">
   <nav class="nav" aria-label="Menu utama">
     <div class="brand">
-      <span class="mark" aria-hidden="true">AJT</span>
+      <Logo variant="mark" class="navmark" />
       <span class="name"><b>{session.store.name}</b><small>{session.store.address || 'Web admin'}</small></span>
     </div>
     {#each NAV as [k, label, icon], i}
@@ -160,7 +161,8 @@
   .app { min-height: 100vh; display: grid; grid-template-columns: 264px minmax(0, 1fr) }
   .nav { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 2px; padding: var(--s3); background: var(--sc-low); border-right: 1px solid var(--outline-variant); z-index: 10 }
   .brand { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3) var(--s4); min-width: 0 }
-  .mark { width: 40px; height: 40px; border-radius: var(--r-m); background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-weight: 700; font-size: 13px; letter-spacing: .02em; flex: none }
+  .brand :global(.navmark) { width: 40px; height: 40px }
+  .boot :global(.bootmark) { width: 48px; height: 48px }
   .name { min-width: 0 } .name b { display: block; font-size: 15px; line-height: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .name small { font-size: 12px; line-height: 16px; color: var(--on-surface-variant) }
   .item { display: flex; align-items: center; gap: var(--s3); height: 48px; padding: 0 var(--s4); border-radius: var(--r-full); color: var(--on-surface-variant); font-size: 14px; font-weight: 500; border: 0; background: none; cursor: pointer; transition: background var(--dur) var(--ease) }

@@ -1,5 +1,6 @@
 <script>
   import Icon from './Icon.svelte'
+  import Logo from './brand/Logo.svelte'
   import { post } from './api.js'
   let { onin } = $props()
   let nama = $state('')
@@ -18,7 +19,7 @@
 
 <main class="wrap">
   <form class="card box" onsubmit={submit} novalidate>
-    <span class="mark" aria-hidden="true">AJT</span>
+    <Logo class="brandlogo" />
     <h1 class="t-headline">Masuk ke web admin</h1>
     <p class="muted">Pantau penjualan, stok, dan servis toko dari HP, tablet, atau laptop.</p>
     <label class="lbl" for="nama">Nama pengguna</label>
@@ -33,7 +34,8 @@
 <style>
   .wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--s5) var(--s4) }
   .box { width: min(400px, 100%); padding: var(--s6) var(--s5); display: flex; flex-direction: column }
-  .mark { width: 48px; height: 48px; border-radius: var(--r-m); background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-weight: 700; font-size: 14px; margin-bottom: var(--s4) }
+  /* Logo lengkap minimal 160 px; ruang kosong di bawah >= 1/4 tinggi logo. */
+  .box :global(.brandlogo) { width: 200px; height: auto; margin: var(--s2) 0 var(--s5) }
   h1 { margin-bottom: 4px } .box > p.muted { margin-bottom: var(--s5) }
   .lbl { font-size: 13px; font-weight: 500; margin: 0 0 6px }
   .field { margin-bottom: var(--s4) }

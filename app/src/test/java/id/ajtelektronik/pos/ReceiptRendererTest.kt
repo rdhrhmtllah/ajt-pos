@@ -81,4 +81,40 @@ class ReceiptRendererTest {
         assertArrayEquals(withoutCut, EscPos.encode(receipt, cut = false))
         assertArrayEquals(withoutCut + byteArrayOf(0x1d, 0x56, 1), EscPos.encode(receipt, cut = true))
     }
+
+    @Test fun logoIsSentAsRasterBandsBeforeTextAndCentredOnWidePaper() {
+        val receipt = RenderedReceipt(32, listOf(ReceiptLine("AJT")), logo = true)
+        val bytes = EscPos.encode(receipt, cut = false)
+        val plain = EscPos.encode(receipt.copy(logo = false), cut = false)
+        val bands = (ReceiptLogo.HEIGHT + 23) / 24
+        // ESC a 0 + tiap pita: GS v 0 (8 byte) + 48 byte per baris.
+        assertEquals(plain.size + 3 + bands * 8 + ReceiptLogo.HEIGHT * 48, bytes.size)
+        assertArrayEquals(byteArrayOf(0x1b, 0x40, 0x1b, 0x74, 0, 0x1b, 0x61, 0, 0x1d, 0x76, 0x30, 0, 48, 0, 24, 0), bytes.copyOf(16))
+        assertTrue("teks setelah logo", bytes.toString(Charsets.ISO_8859_1).endsWith("AJT\n" + String(byteArrayOf(0x1b, 0x61, 0, 0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x64, 4), Charsets.ISO_8859_1)))
+
+        val narrow = ReceiptLogo.raster(384)
+        val wide = ReceiptLogo.raster(576)
+        assertEquals(384 / 8 * ReceiptLogo.HEIGHT, narrow.size)
+        for (y in 0 until ReceiptLogo.HEIGHT) {
+            // 80 mm: 12 byte kosong di kiri dan kanan, isi sama dengan versi 58 mm.
+            assertArrayEquals(narrow.copyOfRange(y * 48, y * 48 + 48), wide.copyOfRange(y * 72 + 12, y * 72 + 60))
+            assertTrue(wide.copyOfRange(y * 72, y * 72 + 12).all { it == 0.toByte() })
+        }
+        val ink = narrow.sumOf { Integer.bitCount(it.toInt() and 0xff) }
+        assertTrue("logo tidak kosong dan tidak penuh: $ink titik", ink in 5_000..15_000)
+        // Ruang kosong atas dan bawah (17 baris) tanpa tinta.
+        assertTrue(narrow.copyOfRange(0, 17 * 48).all { it == 0.toByte() })
+        assertTrue(narrow.copyOfRange((ReceiptLogo.HEIGHT - 17) * 48, narrow.size).all { it == 0.toByte() })
+    }
+
+    @Test fun withLogoStoreNameIsStillPrintedButNotDoubleHeight() {
+        val withLogo = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, ReceiptContent.Test, logo = true)
+        val without = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, ReceiptContent.Test)
+        assertTrue(withLogo.logo)
+        assertFalse(without.logo)
+        assertEquals(DEFAULT_RECEIPT_NAME, withLogo.lines.first().text)
+        assertFalse(withLogo.lines.first().tall)
+        assertTrue(without.lines.first().tall)
+        assertEquals(without.lines.drop(1), withLogo.lines.drop(1))
+    }
 }

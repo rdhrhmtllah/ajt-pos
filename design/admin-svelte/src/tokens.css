@@ -1,36 +1,43 @@
 /* Token AJT POS: sama dengan AjtTheme.kt (Material 3 + AjtBrand). Jangan ubah nilai tanpa mengubah aplikasi. */
 :root {
-  /* Merek dari banner toko AJT: hijau teal + putih + hitam. Nama sama dengan AjtBrand di AjtTheme.kt.
-     --brand #0B9C8F = hijau utama banner, hanya untuk bidang besar dan grafik (teks putih di atasnya 3,4:1).
-     --primary #00796D = hijau banner digelapkan untuk tombol dan teks berwarna (teks putih 5,3:1). */
-  --brand: #0B9C8F; --primary-dark: #005C53; --primary-light: #42BAB0; --primary-pale: #C7E2DF;
-  --background: #F4F8F7; --text: #101A19; --text-muted: #475553;
-  --primary: #00796D; --on-primary: #fff; --primary-container: var(--primary-pale); --on-primary-container: #00302B;
+  /* Merek AJT (brand pack 08-token). Nama sama dengan AjtBrand di AjtTheme.kt.
+     --primary #067A6E "Teal" = tombol, tautan, teks berwarna (teks putih 5,23:1).
+     --brand #0B9C8F "Teal cerah" = bidang besar dan grafik saja (teks putih 3,4:1).
+     --deep #07332F "Hijau tua" = latar premium, kotak ikon AJT; --gold #CFA35B "Kuningan" = aksen, bukan teks. */
+  --brand: #0B9C8F; --primary-dark: #07332F; --primary-light: #42BAB0; --primary-pale: #D9F2EF;
+  --deep: #07332F; --gold: #CFA35B; --gold-light: #E6C588;
+  --background: #F7FAFA; --text: #14181A; --text-muted: #5A6B6B;
+  --primary: #067A6E; --on-primary: #fff; --primary-container: var(--primary-pale); --on-primary-container: var(--deep);
+  /* Warna logo: versi utama (latar terang). Kotak ikon selalu hijau tua dengan huruf putih. */
+  --logo-at: #067A6E; --logo-j: #CFA35B; --logo-text: #07332F; --logo-mark-at: #fff; --logo-mark-bg: var(--deep);
   --secondary: #4A6360; --secondary-container: #D9E6E4; --on-secondary-container: #0B2421;
-  --tertiary-container: #FFE9B8; --on-tertiary-container: #3B2600;
+  --tertiary-container: var(--gold-light); --on-tertiary-container: var(--deep);
   --bg: var(--background); --on-bg: var(--text); --surface: #fff; --on-surface: var(--text);
   --surface-variant: #ECF2F1; --on-surface-variant: var(--text-muted);
-  --sc-lowest: #fff; --sc-low: #F4F8F7; --sc: #ECF2F1; --sc-high: #E5ECEB; --sc-highest: #DDE6E4;
-  --outline: #6B7A78; --outline-variant: #D2DDDB;
+  --sc-lowest: #fff; --sc-low: #F7FAFA; --sc: #ECF2F1; --sc-high: #E5ECEB; --sc-highest: #DDE6E4;
+  --outline: #6B7A78; --outline-variant: #DCE8E7;
   --success: #1B7F4B; --success-c: #DDF5E7; --on-success-c: #0B4A2B;
   --warning: #9A5B00; --warning-c: #FFEFC7; --on-warning-c: #5C3600;
   --danger: #B3261E; --danger-c: #FFE3E0; --on-danger-c: #7A1710;
   --info: #0B6CA8; --info-c: #DCEFFB; --on-info-c: #064265;
-  --neutral: #475553; --neutral-c: #ECF2F1; --on-neutral-c: #33403E;
+  --neutral: #5A6B6B; --neutral-c: #ECF2F1; --on-neutral-c: #33403E;
   --r-xs: 6px; --r-s: 10px; --r-m: 12px; --r-l: 16px; --r-xl: 28px; --r-full: 999px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
-  --scrim: rgb(16 26 25 / .32);
-  --elev-2: 0 2px 6px rgb(16 26 25 / .08), 0 8px 24px rgb(16 26 25 / .10);
+  --scrim: rgb(20 24 26 / .32);
+  --elev-2: 0 2px 6px rgb(20 24 26 / .08), 0 8px 24px rgb(20 24 26 / .10);
   --ease: cubic-bezier(.2, 0, 0, 1); --dur: 200ms;
   --font: "Roboto Variable", Roboto, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   color-scheme: light;
 }
 :root[data-theme="gelap"] {
-  --brand: #0B9C8F; --primary-dark: #005C53; --primary-light: #42BAB0; --primary-pale: #00504A;
+  --brand: #0B9C8F; --primary-dark: #07332F; --primary-light: #42BAB0; --primary-pale: #00504A;
+  --deep: #07332F; --gold: #CFA35B; --gold-light: #E6C588;
+  /* Versi gelap logo (latar hijau tua atau hitam): A dan T putih, J kuningan. */
+  --logo-at: #fff; --logo-j: #CFA35B; --logo-text: #fff; --logo-mark-at: #fff; --logo-mark-bg: var(--deep);
   --background: #0B1312; --text: #E1EBE9; --text-muted: #A5B6B3;
   --primary: #8EE3DC; --on-primary: #00372F; --primary-container: #00504A; --on-primary-container: #C7F2EE;
   --secondary: #B1CCC8; --secondary-container: #2A4441; --on-secondary-container: #CDE8E4;
-  --tertiary-container: #5A3A00; --on-tertiary-container: #FFE2A8;
+  --tertiary-container: #5A4520; --on-tertiary-container: #F3E3C2;
   --bg: var(--background); --on-bg: var(--text); --surface: #111A19; --on-surface: var(--text);
   --surface-variant: #1A2524; --on-surface-variant: var(--text-muted);
   --sc-lowest: #08100F; --sc-low: #152020; --sc: #1A2524; --sc-high: #23302E; --sc-highest: #2D3B39;

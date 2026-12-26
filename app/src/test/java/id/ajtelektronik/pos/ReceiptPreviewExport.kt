@@ -1,6 +1,7 @@
 package id.ajtelektronik.pos
 
 import java.io.File
+import java.util.Base64
 import java.time.Instant
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,16 +33,20 @@ class ReceiptPreviewExport {
     private val ticket = Ticket("S-0142", "Pak Contoh", "0812-0000-0000", "", "TV LED 32 inci", "Mati total, lampu siaga berkedip",
         at - 3 * 86_400_000L, price = 175_000, cash = 200_000, pickedAt = at, paymentMethod = CASH_METHOD)
 
+    /** Seperti di HP: logo dicetak (setelan bawaan "Cetak logo AJT di kepala struk" menyala). */
+    private fun render(width: PaperWidth, content: ReceiptContent, copy: Boolean = false) =
+        ReceiptRenderer.render(header, width, content, copy, logo = true)
+
     private fun cases(width: PaperWidth): List<Pair<String, RenderedReceipt>> = listOf(
-        "Cetak tes" to ReceiptRenderer.render(header, width, ReceiptContent.Test),
-        "Nota biasa" to ReceiptRenderer.render(header, width, ReceiptContent.SaleNote(simpleSale, simple, "2026-12-24 #001")),
+        "Cetak tes" to render(width, ReceiptContent.Test),
+        "Nota biasa" to render(width, ReceiptContent.SaleNote(simpleSale, simple, "2026-12-24 #001")),
         "Nota dengan diskon, barang meter, nama panjang" to
-            ReceiptRenderer.render(header, width, ReceiptContent.SaleNote(busySale, busy, "2026-12-24 #002")),
-        "Salinan nota" to ReceiptRenderer.render(header, width, ReceiptContent.SaleNote(simpleSale, simple, "2026-12-24 #001"), copy = true),
-        "Nota dibatalkan" to ReceiptRenderer.render(header, width, ReceiptContent.SaleNote(
+            render(width, ReceiptContent.SaleNote(busySale, busy, "2026-12-24 #002")),
+        "Salinan nota" to render(width, ReceiptContent.SaleNote(simpleSale, simple, "2026-12-24 #001"), copy = true),
+        "Nota dibatalkan" to render(width, ReceiptContent.SaleNote(
             simpleSale.copy(voidedAt = at + 600_000, voidedBy = "Rina", voidReason = "Salah input jumlah"), simple, "2026-12-24 #001"), copy = true),
-        "Tanda terima servis" to ReceiptRenderer.render(header, width, ReceiptContent.Service(ticket, false, "Rina")),
-        "Bukti pengambilan servis" to ReceiptRenderer.render(header, width, ReceiptContent.Service(ticket, true, "Dedi")),
+        "Tanda terima servis" to render(width, ReceiptContent.Service(ticket, false, "Rina")),
+        "Bukti pengambilan servis" to render(width, ReceiptContent.Service(ticket, true, "Dedi")),
     )
 
     private fun String.json() = "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -54,7 +59,9 @@ class ReceiptPreviewExport {
             assertTrue("$name ${width.label}: karakter di luar ASCII", receipt.lines.all { l -> l.text.all { it in ' '..'~' } })
             if (!first) out.append(",\n")
             first = false
-            out.append("{\"name\":${name.json()},\"paper\":${width.label.json()},\"columns\":${receipt.columns},\"bytes\":${EscPos.encode(receipt, false).size},\"lines\":[")
+            // Byte ESC/POS yang sungguh dikirim aplikasi ke printer.
+            val escpos = Base64.getEncoder().encodeToString(EscPos.encode(receipt, false))
+            out.append("{\"name\":${name.json()},\"paper\":${width.label.json()},\"columns\":${receipt.columns},\"bytes\":${EscPos.encode(receipt, false).size},\"escpos\":\"$escpos\",\"lines\":[")
             out.append(receipt.lines.joinToString(",") { "{\"t\":${it.text.json()},\"c\":${it.centered},\"b\":${it.bold},\"h\":${it.tall}}" })
             out.append("]}")
         }

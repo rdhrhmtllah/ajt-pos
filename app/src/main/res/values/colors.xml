@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Hijau tua merek AJT, latar ikon aplikasi (sama dengan icon-maskable-512 brand pack). -->
+    <color name="ic_launcher_background">#07332F</color>
+</resources>

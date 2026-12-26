@@ -82,6 +82,7 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
     var address by rememberSaveable(saved) { mutableStateOf(saved.address) }
     var phone by rememberSaveable(saved) { mutableStateOf(saved.phone) }
     var footer by rememberSaveable(saved) { mutableStateOf(saved.footer) }
+    var logo by rememberSaveable(model.receiptLogo) { mutableStateOf(model.receiptLogo) }
     val draft = ReceiptSettings(printerAddress = printerAddress, printerName = printerName, paperColumns = columns,
         autoPrint = auto, cutPaper = cutter, storeName = name, address = address, phone = phone, footer = footer)
     var availability by remember { mutableStateOf(model.printerAvailability()) }
@@ -99,7 +100,8 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
     val setupProblem = availability.problem ?: if (printerAddress != null && chosen == null) PrinterProblem.NOT_PAIRED else null
     FullScreenFrame("Printer struk", close, enabled = !model.busy, bottomBar = {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Button(onClick = { model.saveReceiptSettings(draft, close) }, enabled = !model.busy && draft != saved,
+            Button(onClick = { model.updateReceiptLogo(logo); model.saveReceiptSettings(draft, close) },
+                enabled = !model.busy && (draft != saved || logo != model.receiptLogo),
                 modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = Space.tap)) { Text("Simpan setelan") }
         }
     }) {
@@ -135,10 +137,13 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                 }
                 ReceiptSwitch("Cetak struk otomatis setelah bayar", auto) { auto = it }
                 ReceiptSwitch("Printer memiliki pemotong otomatis", cutter) { cutter = it }
+                ReceiptSwitch("Cetak logo AJT di kepala struk", logo) { logo = it }
+                Text("Matikan bila printer mencetak tanda aneh di atas struk. Periksa dengan Cetak tes.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PrintStatus(testState)
                 if (testState?.problem != setupProblem) PrinterHelp(testState?.problem, refresh)
                 OutlinedButton(onClick = {
-                    model.printReceipt(PrintRequest(ReceiptContent.Test, "", testKey), draft)
+                    model.printReceipt(PrintRequest(ReceiptContent.Test, "", testKey), draft, logo)
                 }, enabled = chosen != null && testState?.inProgress != true,
                     modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) {
                     Text(if (testState?.problem != null) "Coba lagi" else "Cetak tes")
