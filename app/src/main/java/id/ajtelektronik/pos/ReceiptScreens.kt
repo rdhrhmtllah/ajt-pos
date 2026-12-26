@@ -150,8 +150,10 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                 }
                 SectionHeader("Identitas toko")
                 Field("Nama toko", name) { name = it.take(120) }
+                Text("Nama toko dicetak di kepala struk bila logo AJT dimatikan. Dengan logo, struk langsung memuat alamat dan telepon.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Field("Alamat", address) { address = it.take(200) }
-                Field("Telepon", phone) { phone = it.take(60) }
+                Field("Telepon / WA", phone) { phone = it.take(60) }
                 Field("Catatan kaki", footer) { footer = it.take(200) }
                 ErrorText(model.error)
             }

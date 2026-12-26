@@ -1,7 +1,9 @@
 """Gambar pratinjau struk dari byte ESC/POS yang dikirim aplikasi (receipts.json dari ReceiptPreviewExport).
 
 Yang ditafsirkan sama dengan perintah yang dipakai EscPos.kt: ESC @, ESC t, ESC a (rata), ESC E (tebal),
-GS ! (tinggi ganda), GS v 0 (gambar raster: logo), LF, ESC d (umpan kertas), GS V (potong).
+GS ! (tinggi ganda), GS v 0 (gambar raster: logo), LF, ESC J (umpan n titik), ESC d (umpan kertas), GS V (potong).
+Gambar keluaran selebar kertas sungguhan: area cetak (58 mm: 48 mm, 80 mm: 72 mm) di tengah, sisanya tepi kertas
+yang memang tidak tercetak printer.
 Huruf: Font A printer thermal, sel 12x24 titik, jarak baris 30 titik. 58 mm = 384 titik, 80 mm = 576 titik.
 Bentuk huruf printer sungguhan bisa sedikit berbeda; posisi, lebar kolom, dan logo sama dengan data yang dikirim.
 
@@ -57,6 +59,7 @@ def emulate(data: bytes, dots: int):
             elif op == 0x61: align = data[i + 2]; i += 3
             elif op == 0x45: bold = data[i + 2]; i += 3
             elif op == 0x64: y += LS * data[i + 2]; i += 3
+            elif op == 0x4A: y += data[i + 2]; i += 3
             else: raise ValueError(f"ESC {op:#x} di byte {i}")
         elif b == 0x1D:
             op = data[i + 1]
@@ -88,6 +91,18 @@ def emulate(data: bytes, dots: int):
     return img.crop((0, 0, dots, y + 10)), "\n".join(text_lines), cut
 
 
+PAPER = {384: 464, 576: 640}  # titik: 58 mm kertas = 58 x 8, 80 mm = 80 x 8
+
+
+def on_paper(img, dots):
+    """Letakkan area cetak di tengah lembar kertas selebar sungguhan, dengan garis tepi tipis."""
+    width = PAPER[dots]
+    sheet = Image.new("L", (width + 2, img.height + 2), 200)
+    sheet.paste(Image.new("L", (width, img.height), 255), (1, 1))
+    sheet.paste(img, (1 + (width - dots) // 2, 1))
+    return sheet
+
+
 def main():
     src, out = Path(sys.argv[1]), Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
@@ -99,8 +114,8 @@ def main():
             continue
         dots = 576 if r["columns"] >= 48 else 384
         img, text, _ = emulate(base64.b64decode(r["escpos"]), dots)
-        base = out / f"{pick[r['name']]}-{r['paper'].replace(' ', '')}"
-        img.convert("1", dither=Image.NONE).save(base.with_suffix(".png"))
+        base = out / f"{pick[r['name']]}-{r['paper'].replace(' ', '')}-setelan-{r.get('setelan', 'kosong')}"
+        on_paper(img.convert("1", dither=Image.NONE).convert("L"), dots).save(base.with_suffix(".png"))
         base.with_suffix(".txt").write_text(text + "\n")
         print(base.name, img.size, f"{r['bytes']} byte")
 

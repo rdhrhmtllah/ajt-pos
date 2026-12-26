@@ -105,17 +105,18 @@ def polygons(cmds, s, ox, oy, steps=12):
 
 
 def receipt():
-    """Logo hitam 1-bit untuk printer thermal 203 dpi (8 titik/mm), kanvas 58 mm = 384 titik.
+    """Ikon AJT hitam 1-bit untuk kepala struk, printer thermal 203 dpi (8 titik/mm), kanvas 58 mm = 384 titik.
 
-    Lebar logo 336 titik = 42 mm (minimum brief 35 mm), tinggi 69 titik = 8,6 mm. Ruang kosong atas dan bawah
-    seperempat tinggi logo (17 titik); kiri dan kanan 24 titik.
+    Lebar ikon 144 titik = 18 mm (minimum brief untuk ikon cetak 12 mm), tinggi 50 titik = 6,2 mm. Ruang kosong
+    atas dan bawah seperempat tinggi ikon (12 titik). Digambar langsung dari vektor di ukuran titik printer
+    (diambil sampel 8x lalu dibulatkan), jadi tepinya tajam, bukan gambar besar yang diperkecil.
     """
-    canvas, width, pad, ss = 384, 336, 17, 8
-    s = width / LOGO_VB[0]
-    h = round(LOGO_VB[1] * s)
+    canvas, width, pad, ss = 384, 144, 12, 8
+    s = width / ICON_VB[0]
+    h = round(ICON_VB[1] * s)
     height = pad + h + pad
     big = Image.new("1", (canvas * ss, height * ss), 0)
-    for _fill, _eo, cmds in logo("ajt-logo-hitam"):
+    for _fill, _eo, cmds in logo("ajt-ikon-hitam"):
         layer = Image.new("1", big.size, 0)
         for p in polygons(cmds, s * ss, (canvas - width) / 2 * ss, pad * ss):
             m = Image.new("1", big.size, 0)
@@ -139,8 +140,8 @@ def receipt():
 import java.util.Base64
 
 /**
- * Logo AJT hitam (ajt-logo-hitam brand pack) sebagai gambar 1-bit untuk kepala struk.
- * Lebar kanvas {canvas} titik (58 mm, 203 dpi), logo {width} x {h} titik ({width / 8:.0f} x {h / 8:.1f} mm),
+ * Ikon AJT hitam (ajt-ikon-hitam brand pack) sebagai gambar 1-bit untuk kepala struk.
+ * Lebar kanvas {canvas} titik (58 mm, 203 dpi), ikon {width} x {h} titik ({width / 8:.0f} x {h / 8:.1f} mm),
  * ruang kosong {pad} titik atas dan bawah. Bit 1 = titik hitam, bit tertinggi = kiri.
  * {GENERATED}
  */

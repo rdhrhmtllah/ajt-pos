@@ -13,10 +13,13 @@ import org.junit.Test
  */
 class ReceiptPreviewExport {
     private val at = Instant.parse("2026-12-24T03:15:00Z").toEpochMilli() // 10.15 WIB
-    private val header = ReceiptHeader(
-        address = "Alamat toko (isi di Setelan)",
-        phone = "Telepon toko",
-        footer = "Catatan kaki (isi di Setelan)",
+    /** Setelan > Printer struk belum diisi (bawaan aplikasi): alamat, telepon, catatan kaki kosong dan tidak dicetak. */
+    private val empty = ReceiptHeader()
+    /** Setelan diisi. Alamat dan telepon di sini contoh, bukan data toko. */
+    private val filled = ReceiptHeader(
+        address = "Jl. Contoh No. 12, Lubuklinggau",
+        phone = "0812-0000-0000",
+        footer = "Terima kasih. Simpan nota ini.",
     )
 
     private fun line(id: String, name: String, unit: String, quantity: Long, price: Long, cost: Long) =
@@ -34,6 +37,7 @@ class ReceiptPreviewExport {
         at - 3 * 86_400_000L, price = 175_000, cash = 200_000, pickedAt = at, paymentMethod = CASH_METHOD)
 
     /** Seperti di HP: logo dicetak (setelan bawaan "Cetak logo AJT di kepala struk" menyala). */
+    private var header = empty
     private fun render(width: PaperWidth, content: ReceiptContent, copy: Boolean = false) =
         ReceiptRenderer.render(header, width, content, copy, logo = true)
 
@@ -54,16 +58,19 @@ class ReceiptPreviewExport {
     @Test fun exportAllReceipts() {
         val out = StringBuilder("[")
         var first = true
-        for (width in PaperWidth.entries) for ((name, receipt) in cases(width)) {
+        for ((setting, chosen) in listOf("kosong" to empty, "diisi" to filled)) for (width in PaperWidth.entries) {
+          header = chosen
+          for ((name, receipt) in cases(width)) {
             assertTrue("$name ${width.label}: baris melebihi kertas", receipt.lines.all { it.text.length <= receipt.columns })
             assertTrue("$name ${width.label}: karakter di luar ASCII", receipt.lines.all { l -> l.text.all { it in ' '..'~' } })
             if (!first) out.append(",\n")
             first = false
             // Byte ESC/POS yang sungguh dikirim aplikasi ke printer.
             val escpos = Base64.getEncoder().encodeToString(EscPos.encode(receipt, false))
-            out.append("{\"name\":${name.json()},\"paper\":${width.label.json()},\"columns\":${receipt.columns},\"bytes\":${EscPos.encode(receipt, false).size},\"escpos\":\"$escpos\",\"lines\":[")
+            out.append("{\"name\":${name.json()},\"setelan\":\"$setting\",\"paper\":${width.label.json()},\"columns\":${receipt.columns},\"bytes\":${EscPos.encode(receipt, false).size},\"escpos\":\"$escpos\",\"lines\":[")
             out.append(receipt.lines.joinToString(",") { "{\"t\":${it.text.json()},\"c\":${it.centered},\"b\":${it.bold},\"h\":${it.tall}}" })
             out.append("]}")
+          }
         }
         out.append("]\n")
         File("build/receipt-preview").apply { mkdirs() }.resolve("receipts.json").writeText(out.toString())

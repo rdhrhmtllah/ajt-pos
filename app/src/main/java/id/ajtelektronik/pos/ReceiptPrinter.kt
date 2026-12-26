@@ -10,11 +10,13 @@ internal object EscPos {
         command(0x1b, 0x74, 0) // PC437; receipt text uses the common ASCII range.
         if (receipt.logo) logo(output, if (receipt.columns >= PaperWidth.MM80.columns) 576 else 384)
         for (line in receipt.lines) {
+            if (line.before > 0) command(0x1b, 0x4a, line.before.coerceAtMost(255)) // ESC J: umpan n titik.
             command(0x1b, 0x61, if (line.centered) 1 else 0)
             command(0x1b, 0x45, if (line.bold) 1 else 0)
             command(0x1d, 0x21, if (line.tall) 1 else 0)
             output.write(line.text.toByteArray(Charsets.US_ASCII))
             command(0x0a)
+            if (line.after > 0) command(0x1b, 0x4a, line.after.coerceAtMost(255))
         }
         command(0x1b, 0x61, 0, 0x1b, 0x45, 0, 0x1d, 0x21, 0)
         command(0x1b, 0x64, 4) // Feed to the manual tear bar or auto cutter.

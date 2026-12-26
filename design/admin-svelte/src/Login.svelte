@@ -35,8 +35,8 @@
   .wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--s5) var(--s4) }
   .box { width: min(400px, 100%); padding: var(--s6) var(--s5); display: flex; flex-direction: column }
   /* Logo lengkap minimal 160 px; ruang kosong di bawah >= 1/4 tinggi logo. */
-  .box :global(.brandlogo) { width: 200px; height: auto; margin: var(--s2) 0 var(--s5) }
-  h1 { margin-bottom: 4px } .box > p.muted { margin-bottom: var(--s5) }
+  .box :global(.brandlogo) { width: 200px; height: auto; margin: var(--s2) auto var(--s5); align-self: center }
+  h1 { margin-bottom: 4px; text-align: center } .box > p.muted { margin-bottom: var(--s5); text-align: center }
   .lbl { font-size: 13px; font-weight: 500; margin: 0 0 6px }
   .field { margin-bottom: var(--s4) }
   .error { display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s3); border-radius: var(--r-m); background: var(--danger-c); color: var(--on-danger-c); font-size: 14px; margin-bottom: var(--s4) }

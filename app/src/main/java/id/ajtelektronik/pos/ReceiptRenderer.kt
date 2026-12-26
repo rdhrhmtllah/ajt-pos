@@ -7,8 +7,9 @@ import java.util.Locale
 
 internal const val DEFAULT_RECEIPT_NAME = "AJT Elektronik Lubuklinggau"
 
-internal enum class PaperWidth(val label: String, val columns: Int) {
-    MM58("58 mm", 32), MM80("80 mm", 48)
+/** [margin] = kolom kosong di kiri dan kanan isi struk, supaya teks tidak menempel ke tepi area cetak. */
+internal enum class PaperWidth(val label: String, val columns: Int, val margin: Int) {
+    MM58("58 mm", 32, 2), MM80("80 mm", 48, 3)
 }
 
 internal data class ReceiptHeader(
@@ -24,11 +25,14 @@ internal sealed interface ReceiptContent {
     data object Test : ReceiptContent
 }
 
+/** [before] dan [after] = umpan kertas tambahan dalam titik (8 titik = 1 mm) sebelum dan sesudah baris. */
 internal data class ReceiptLine(
     val text: String,
     val centered: Boolean = false,
     val bold: Boolean = false,
     val tall: Boolean = false,
+    val before: Int = 0,
+    val after: Int = 0,
 )
 
 /** [logo] = cetak logo AJT (gambar 1-bit, [ReceiptLogo]) di atas baris pertama. */
@@ -39,6 +43,8 @@ internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLin
 }
 
 internal object ReceiptRenderer {
+    private const val SECTION_GAP = 8 // 1 mm
+    private const val ITEM_GAP = 6
     private val date = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm 'WIB'", Locale.ROOT).withZone(storeZone)
     private val substitutions = mapOf(
         '×' to "x", '–' to "-", '—' to "-", '’' to "'", '‘' to "'", '“' to "\"", '”' to "\"",
@@ -49,10 +55,11 @@ internal object ReceiptRenderer {
     private val unsafe = Regex("[^ -~]")
 
     fun render(header: ReceiptHeader, width: PaperWidth, content: ReceiptContent, copy: Boolean = false, logo: Boolean = false): RenderedReceipt {
-        val out = Layout(width.columns)
+        val out = Layout(width.columns, width.margin)
         with(out) {
-            // Dengan logo, nama toko tetap tercetak (lokasi toko) tapi tidak setinggi dua baris lagi.
-            text(header.name.ifBlank { DEFAULT_RECEIPT_NAME }, centered = true, bold = true, tall = !logo)
+            // Dengan logo, nama toko tidak dicetak lagi (sudah diwakili logo): langsung alamat dan telepon/WA.
+            // Tanpa logo (setelan dimatikan), nama toko tetap jadi kepala struk.
+            if (!logo) text(header.name.ifBlank { DEFAULT_RECEIPT_NAME }, centered = true, bold = true, tall = true)
             text(header.address, centered = true)
             text(header.phone, centered = true)
             rule()
@@ -63,7 +70,7 @@ internal object ReceiptRenderer {
                 ReceiptContent.Test -> {
                     text("CETAK TES", centered = true, bold = true)
                     text("${width.label} / ${width.columns} kolom", centered = true)
-                    text("0123456789".repeat(5).take(width.columns))
+                    full("0123456789".repeat(5).take(width.columns)) // Penggaris selebar kertas penuh, tanpa margin.
                     text("Angka di atas harus 1 baris", centered = true)
                     rule()
                     sample()
@@ -89,6 +96,7 @@ internal object ReceiptRenderer {
             val unit = UnitOfSale.of(line.unit).label
             text("${quantityLabel(line.quantity)} $unit x ${moneyLabel(line.price)}")
             amount("  Subtotal barang", line.total)
+            gap()
         }
         rule()
         amount("Subtotal", sale.subtotal)
@@ -126,6 +134,7 @@ internal object ReceiptRenderer {
             text(name)
             text("${quantityLabel(quantity)} ${UnitOfSale.of(unit).label} x ${moneyLabel(price)}")
             amount("  Subtotal barang", price * quantity / 100)
+            gap()
         }
         rule()
         amount("Subtotal", 144_750)
@@ -164,9 +173,29 @@ internal object ReceiptRenderer {
         }
     }
 
-    private class Layout(private val width: Int) {
+    /** [columns] = kolom kertas; isi memakai [columns] dikurangi [margin] di kiri dan kanan. */
+    private class Layout(private val columns: Int, private val margin: Int) {
+        private val width = columns - 2 * margin
+        private val pad = " ".repeat(margin)
         val lines = mutableListOf<ReceiptLine>()
-        fun rule() { lines += ReceiptLine("-".repeat(width)) }
+
+        private fun add(text: String, centered: Boolean = false, bold: Boolean = false, tall: Boolean = false) {
+            lines += ReceiptLine(if (centered) text else pad + text, centered, bold, tall)
+        }
+
+        /** Garis pemisah bagian, dengan jarak 1 mm di atas dan bawahnya. */
+        fun rule() {
+            val already = lines.lastOrNull()?.after ?: 0
+            lines += ReceiptLine(pad + "-".repeat(width), before = (SECTION_GAP - already).coerceAtLeast(0), after = SECTION_GAP)
+        }
+
+        /** Jarak kecil setelah baris terakhir (misalnya antarbarang). Garis pemisah sesudahnya tidak menambah jarak lagi. */
+        fun gap() {
+            val last = lines.lastOrNull() ?: return
+            lines[lines.lastIndex] = last.copy(after = maxOf(last.after, ITEM_GAP))
+        }
+
+        fun full(text: String) { lines += ReceiptLine(text.take(columns)) }
 
         fun text(value: String, centered: Boolean = false, bold: Boolean = false, tall: Boolean = false) {
             for (paragraph in value.lines()) {
@@ -175,20 +204,20 @@ internal object ReceiptRenderer {
                     .replace(marks, "").replace(unsafe, "?").trim().replace(words, " ")
                 while (remaining.length > width) {
                     val cut = remaining.lastIndexOf(' ', width).takeIf { it > 0 } ?: width
-                    lines += ReceiptLine(remaining.take(cut), centered, bold, tall)
+                    add(remaining.take(cut), centered, bold, tall)
                     remaining = remaining.drop(cut).trimStart()
                 }
-                if (remaining.isNotEmpty()) lines += ReceiptLine(remaining, centered, bold, tall)
+                if (remaining.isNotEmpty()) add(remaining, centered, bold, tall)
             }
         }
 
         fun amount(label: String, value: Long, bold: Boolean = false) {
             val rupiah = if (value < 0) "-" + moneyLabel(-value) else moneyLabel(value)
             if (label.length + 1 + rupiah.length <= width) {
-                lines += ReceiptLine(label + rupiah.padStart(width - label.length), bold = bold)
+                add(label + rupiah.padStart(width - label.length), bold = bold)
             } else {
                 text(label, bold = bold)
-                lines += ReceiptLine(rupiah.padStart(width), bold = bold)
+                add(rupiah.padStart(width), bold = bold)
             }
         }
     }
