@@ -17,8 +17,8 @@ android {
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 24
-        versionName = "0.8.9"
+        versionCode = 25
+        versionName = "0.8.10"
     }
 
     // Kunci pendaftaran otomatis ke server pusat (enroll.properties: key=...). Tidak di-commit; tanpa berkas ini HP memakai kode pairing.

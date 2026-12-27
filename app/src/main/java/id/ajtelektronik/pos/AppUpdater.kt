@@ -85,6 +85,11 @@ internal object AppUpdater {
         return newer
     }
 
+    /** Pemeriksaan saat aplikasi dibuka melewati batas waktu: jangan biarkan Setelan menampilkan "Memeriksa…" terus. */
+    fun stopChecking() {
+        if (phase == UpdatePhase.Checking) phase = UpdatePhase.Idle
+    }
+
     /** Unduh, periksa, lalu pasang. Bila izin pemasangan belum ada, buka layar izin Android dan tunggu [resume]. */
     suspend fun update(context: Context, info: UpdateInfo) = lock.withLock {
         val app = context.applicationContext
@@ -251,7 +256,7 @@ internal object AppUpdater {
     private fun describe(error: Throwable): String = when (error) {
         is UpdateError -> error.message.orEmpty()
         is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException, is java.net.NoRouteToHostException ->
-            "Tidak tersambung ke server pusat. Periksa internet dan Tailscale, lalu coba lagi."
+            "Tidak tersambung ke server pusat. Periksa internet, lalu coba lagi."
         is javax.net.ssl.SSLException -> "Sambungan aman ke server gagal."
         is org.json.JSONException, is IllegalArgumentException -> "Data pembaruan dari server tidak valid."
         else -> error.message ?: "Gagal memeriksa pembaruan."
