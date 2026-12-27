@@ -361,6 +361,22 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         private set
     fun clearNotice() { notice = null }
 
+    init {
+        // Cek pembaruan aplikasi di server pusat saat dibuka lalu tiap 6 jam; beri tahu sekali per versi baru.
+        if (testEnvironment == null) viewModelScope.launch {
+            val seen = application.getSharedPreferences("pembaruan", android.content.Context.MODE_PRIVATE)
+            while (true) {
+                AppUpdater.check(application, quiet = true)?.let { info ->
+                    if (seen.getLong("diberitahu", 0) < info.versionCode) {
+                        notice = "AJT POS ${info.versionName} tersedia. Perbarui di Setelan."
+                        seen.edit().putLong("diberitahu", info.versionCode).apply()
+                    }
+                }
+                delay(6 * 60 * 60 * 1000L)
+            }
+        }
+    }
+
     fun clearError() { error = null }
     fun closeReceipt() {
         if (receipt?.justPaid == true) {

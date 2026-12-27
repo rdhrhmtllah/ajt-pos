@@ -18,6 +18,8 @@ pub struct App {
     pub pool: Pool,
     /// Folder hasil build Svelte (index.html + assets/).
     pub web_dir: PathBuf,
+    /// Folder APK pembaruan: terbaru.json + berkas APK yang disebutnya (lihat terbitkan-apk.sh).
+    pub apk_dir: PathBuf,
 }
 
 pub type S = State<Arc<App>>;
@@ -54,6 +56,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/pair", post(api_pair))
         .route("/api/v1/sync", post(api_sync))
         .route("/api/v1/status", get(api_status))
+        .route("/api/v1/aplikasi/terbaru", get(api_app_latest))
+        .route("/api/v1/aplikasi/unduh", get(api_app_download))
         .route("/sehat", get(|| async { "ok\n" }))
         .layer(axum::extract::DefaultBodyLimit::max(MAX_SYNC_BYTES))
         .layer(axum::middleware::map_response(security_headers))
@@ -217,4 +221,75 @@ async fn api_sync(State(app): S, headers: HeaderMap, body: Bytes) -> R {
         .await?;
     tx.commit().await?;
     Ok(Json(json!({"ok": true, "acked": req.seq, "applied": req.changes.len(), "serverTime": now})).into_response())
+}
+
+// ---------- pembaruan aplikasi HP ----------
+
+/// Isi terbaru.json yang ditulis terbitkan-apk.sh.
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LatestApk {
+    version_code: i64,
+    version_name: String,
+    file: String,
+    size: u64,
+    sha256: String,
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    published_at: i64,
+}
+
+async fn read_latest(app: &App) -> Option<LatestApk> {
+    let text = tokio::fs::read(app.apk_dir.join("terbaru.json")).await.ok()?;
+    let latest: LatestApk = match serde_json::from_slice(&text) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("terbaru.json tidak valid: {e}");
+            return None;
+        }
+    };
+    // Hanya nama berkas biasa di dalam folder APK.
+    let safe = latest.file.ends_with(".apk") && !latest.file.starts_with('.') && latest.file.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    safe.then_some(latest)
+}
+
+async fn device_ok(app: &App, headers: &HeaderMap) -> Result<bool, WebError> {
+    let db = app.pool.get().await?;
+    Ok(auth::device_for_token(&**db, &bearer(headers)).await.is_some())
+}
+
+async fn api_app_latest(State(app): S, headers: HeaderMap) -> R {
+    if !device_ok(&app, &headers).await? {
+        return Ok(jerr(StatusCode::UNAUTHORIZED, "Perangkat belum terdaftar atau aksesnya dicabut."));
+    }
+    match read_latest(&app).await {
+        Some(l) => Ok(Json(l).into_response()),
+        None => Ok(jerr(StatusCode::NOT_FOUND, "Belum ada pembaruan aplikasi di server.")),
+    }
+}
+
+async fn api_app_download(State(app): S, headers: HeaderMap) -> R {
+    if !device_ok(&app, &headers).await? {
+        return Ok(jerr(StatusCode::UNAUTHORIZED, "Perangkat belum terdaftar atau aksesnya dicabut."));
+    }
+    let Some(l) = read_latest(&app).await else { return Ok(jerr(StatusCode::NOT_FOUND, "Belum ada pembaruan aplikasi di server.")) };
+    match tokio::fs::read(app.apk_dir.join(&l.file)).await {
+        Ok(b) if b.len() as u64 == l.size => Ok((
+            [
+                (header::CONTENT_TYPE, HeaderValue::from_static("application/vnd.android.package-archive")),
+                (header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment; filename=\"ajt-pos.apk\"")),
+            ],
+            b,
+        )
+            .into_response()),
+        Ok(_) => {
+            eprintln!("ukuran {} tidak sama dengan terbaru.json", l.file);
+            Ok(jerr(StatusCode::SERVICE_UNAVAILABLE, "Berkas pembaruan di server rusak. Terbitkan ulang."))
+        }
+        Err(e) => {
+            eprintln!("{} tidak terbaca: {e}", l.file);
+            Ok(jerr(StatusCode::NOT_FOUND, "Berkas pembaruan tidak ada di server."))
+        }
+    }
 }

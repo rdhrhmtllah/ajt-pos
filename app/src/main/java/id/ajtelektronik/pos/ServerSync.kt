@@ -285,6 +285,14 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
 
         fun prefsFor(context: Context) = context.getSharedPreferences("server-pusat", Context.MODE_PRIVATE)
 
+        /** Alamat server dan token HP ini, atau null bila belum terhubung. Dipakai juga untuk pembaruan aplikasi. */
+        fun credentials(context: Context): Pair<String, String>? {
+            val prefs = prefsFor(context)
+            val token = prefs.getString(KEY_TOKEN, null) ?: return null
+            val server = prefs.getString(KEY_SERVER, null) ?: return null
+            return server to token
+        }
+
         /** Dipanggil setiap database dibuka: pastikan trigger terpasang bila HP sudah terhubung. */
         fun onDatabaseOpen(context: Context, db: SupportSQLiteDatabase) {
             if (prefsFor(context).getString(KEY_TOKEN, null) != null) SyncSchema.install(db)

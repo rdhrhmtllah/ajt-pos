@@ -17,6 +17,7 @@ fn usage() -> ! {
         "Pemakaian (DATABASE_URL wajib di lingkungan):
   ajt-admin serve [ALAMAT]        default 127.0.0.1:18797; dibuka ke tailnet lewat tailscale serve
                                   AJT_WEB_DIR = folder hasil build web admin (bawaan: ../web dari bin/)
+                                  AJT_APK_DIR = folder APK pembaruan HP (bawaan: ../apk dari bin/)
   ajt-admin user add NAMA         sandi dibaca dari stdin (minimal 10 karakter)
   ajt-admin user list
   ajt-admin pair-code             buat kode pairing HP (berlaku 10 menit)"
@@ -56,8 +57,12 @@ async fn main() {
                 // Bawaan: folder web/ di samping folder bin/ (mis. ~/services/ajt-pos-admin/web).
                 std::env::current_exe().ok().and_then(|e| e.parent()?.parent().map(|d| d.join("web"))).unwrap_or_else(|| "web".into())
             });
-            eprintln!("aplikasi web dari {}", web_dir.display());
-            let app = Arc::new(web::App { pool, web_dir });
+            // APK terbaru untuk pembaruan aplikasi HP: folder apk/ di samping web/ (diisi oleh terbitkan-apk.sh).
+            let apk_dir = std::env::var_os("AJT_APK_DIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| web_dir.parent().map(|d| d.join("apk")).unwrap_or_else(|| "apk".into()));
+            eprintln!("aplikasi web dari {}, APK dari {}", web_dir.display(), apk_dir.display());
+            let app = Arc::new(web::App { pool, web_dir, apk_dir });
             let listener = tokio::net::TcpListener::bind(&addr).await.unwrap_or_else(|e| {
                 eprintln!("tidak bisa mendengar di {addr}: {e}");
                 std::process::exit(1)

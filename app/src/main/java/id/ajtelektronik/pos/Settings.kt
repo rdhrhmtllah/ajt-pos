@@ -37,6 +37,8 @@ internal fun SettingsScreen(model: StoreViewModel, openPrinter: () -> Unit) {
         model.serverSync?.let { sync ->
             SectionHeader("Server pusat")
             ServerSyncCard(sync, model.ownerMode)
+            SectionHeader("Pembaruan aplikasi")
+            AppUpdateCard()
         }
         SectionHeader("Mode pemilik")
         OutlinedPanel(Modifier.fillMaxWidth()) {
