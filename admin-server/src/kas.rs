@@ -46,6 +46,10 @@ pub async fn check(tx: &tokio_postgres::Transaction<'_>, ev: &Event) -> Result<(
     let mut sales = BTreeSet::new();
     let mut tickets = BTreeSet::new();
     for c in ev.changes.iter() {
+        let method = if c.t == "CashEntry" { "method" } else { "paymentMethod" };
+        if c.op != "d" && !matches!(text(&c.set, method).to_lowercase().as_str(), "" | "tunai" | "qris" | "transfer") {
+            return reject("Cara bayar tidak dikenal.");
+        }
         match (c.t.as_str(), c.op.as_str()) {
             ("CashEntry", "i") => {
                 let (kind, amount, reference) = (text(&c.set, "kind"), int(&c.set, "amount"), text(&c.set, "referenceId"));
@@ -169,6 +173,11 @@ async fn check_ticket(tx: &tokio_postgres::Transaction<'_>, ev: &Event, ticket: 
     if adds("DP") && (stage == "COLLECTED" || cancelled != 0) {
         return reject("Servis ini sudah selesai atau batal, DP tidak bisa ditambah.");
     }
+    // Saat barang diambil, kelebihan DP boleh kembali di peristiwa yang sama; sesudahnya DP sudah menjadi pembayaran.
+    let collecting = ev.changes.iter().any(|c| c.t == "Ticket" && text(&c.set, "stage") == "COLLECTED");
+    if adds("DP_KEMBALI") && stage == "COLLECTED" && cancelled == 0 && !collecting {
+        return reject("DP sudah dipakai membayar servis ini.");
+    }
     if dp < 0 {
         return reject("DP yang dikembalikan melebihi DP yang diterima.");
     }
@@ -205,7 +214,10 @@ struct Day {
     cash_out: i64,
     closing: i64,
     methods: BTreeMap<String, i64>,
-    count: Option<Value>,
+    /// Semua hitungan hari itu (selisih tidak boleh hilang walau laci dihitung lebih dari sekali).
+    counts: Vec<Value>,
+    /// Tidak ada gerak tunai setelah hitungan terakhir.
+    counted: bool,
 }
 
 /// Susun saldo per hari dari gerak tunai per (waktu, jumlah) dan hitungan fisik, keduanya urut waktu.
@@ -223,7 +235,8 @@ fn build_days(start: i64, moves: &[(i64, i64, String)], counts: &[Count]) -> (BT
                 if d.cash_in == 0 && d.cash_out == 0 {
                     (d.opening, d.closing) = (x.counted, x.counted); // dihitung sebelum ada gerak: ini modal awal hari itu
                 }
-                d.count = Some(json!({"at": x.at, "counted": x.counted, "expected": *balance, "difference": diff, "operator": x.who, "note": x.note}));
+                d.counted = true;
+                d.counts.push(json!({"at": x.at, "counted": x.counted, "expected": *balance, "difference": diff, "operator": x.who, "note": x.note}));
             }
             *balance = x.counted;
             *last = Some(x.clone());
@@ -239,7 +252,7 @@ fn build_days(start: i64, moves: &[(i64, i64, String)], counts: &[Count]) -> (BT
             if cash {
                 if *amount >= 0 { d.cash_in += amount } else { d.cash_out -= amount }
                 d.closing = balance + amount;
-                d.count = None; // ada gerak setelah hitungan: hari ini perlu dihitung lagi
+                d.counted = false; // ada gerak setelah hitungan: hari ini perlu dihitung lagi
             }
         }
         if cash {
@@ -259,6 +272,7 @@ pub async fn state(db: &impl GenericClient, start: i64, now: i64) -> Result<Valu
         .iter()
         .map(|r| Count { at: r.get(0), counted: r.get(1), who: r.get(2), note: r.get(3) })
         .collect();
+    let first = counts.first().map(|c| fmt::wib_day(c.at));
     // Cukup baca gerak sejak hitungan terakhir sebelum rentang; sebelumnya sudah terangkum di hitungan itu.
     let from = counts.iter().rev().find(|c| c.at < fmt::day_start_ms(start)).map(|c| c.at).unwrap_or(0);
     let moves: Vec<(i64, i64, String)> = db
@@ -270,14 +284,17 @@ pub async fn state(db: &impl GenericClient, start: i64, now: i64) -> Result<Valu
     let relevant: Vec<Count> = counts.into_iter().filter(|c| c.at >= from).collect();
     let (days, balance, last) = build_days(start, &moves, &relevant);
     let today = fmt::wib_day(now);
+    // Pencatatan kas dimulai saat laci pertama kali dihitung; hari sebelumnya tidak ditagih.
     let list: Vec<Value> = days
         .into_iter()
         .rev()
         .map(|(day, d)| {
             let cash_moved = d.cash_in != 0 || d.cash_out != 0;
-            let status = if d.count.is_some() { "dihitung" } else if day == today { "berjalan" } else if cash_moved { "belum" } else { "tanpa_tunai" };
+            let status = if first.is_none_or(|f| day < f && !d.counted) { "sebelum_mulai" } else if d.counted { "dihitung" } else if day == today { "berjalan" }
+                else if cash_moved { "belum" } else { "tanpa_tunai" };
+            let difference: i64 = d.counts.iter().filter_map(|c| c["difference"].as_i64()).sum();
             json!({"day": fmt::iso_day(day), "opening": d.opening, "in": d.cash_in, "out": d.cash_out, "closing": d.closing,
-                   "methods": d.methods, "count": d.count, "status": status})
+                   "methods": d.methods, "counts": d.counts, "difference": difference, "status": status})
         })
         .collect();
     Ok(json!({"expected": balance, "days": list,
@@ -322,11 +339,21 @@ mod tests {
         // Modal awal dihitung hari 100 pagi; hari 101 baru dihitung hari 102 pukul 08 dan kurang 2.000.
         let (days, balance, _) = build_days(100, &moves, &[count(at(100, 8), 100_000), count(at(102, 8), 163_000)]);
         assert_eq!((days[&100].opening, days[&100].closing), (100_000, 150_000));
-        assert!(days[&100].count.is_none(), "hari 100 tidak pernah dihitung");
+        assert!(!days[&100].counted, "hari 100 tidak dihitung lagi setelah ada penjualan");
         assert_eq!(days[&100].methods["QRIS"], 70_000);
         assert_eq!((days[&101].cash_in, days[&101].cash_out, days[&101].closing), (20_000, 5_000, 165_000));
-        assert_eq!(days[&101].count.as_ref().unwrap()["difference"], -2_000);
+        assert_eq!(days[&101].counts[0]["difference"], -2_000);
         assert_eq!(balance, 164_000);
+    }
+
+    #[test]
+    fn selisih_hitungan_siang_tidak_hilang() {
+        let m = |h, a: i64| (at(100, h), a, "Tunai".to_string());
+        let (days, balance, _) = build_days(100, &[m(9, 50_000), m(15, 10_000)], &[count(at(100, 8), 0), count(at(100, 12), 45_000), count(at(100, 21), 55_000)]);
+        let d = &days[&100];
+        assert!(d.counted);
+        assert_eq!(d.counts.iter().map(|c| c["difference"].as_i64()).collect::<Vec<_>>(), vec![None, Some(-5_000), Some(0)]);
+        assert_eq!(balance, 55_000);
     }
 
     #[test]

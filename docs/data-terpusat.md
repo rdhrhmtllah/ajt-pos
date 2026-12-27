@@ -45,6 +45,24 @@ Keputusan Tuan 2026-12-27 15:29 dan 15:34 WIB (lewat Joko, tugas T16).
 - Setelan toko bersama (`StoreProfile`) hanya diubah dari web. Setelan printer tetap per HP (tidak dikirim).
 - HP baru: login → data turun dari server. Tidak ada layar "Siapkan toko".
 
+## Kas toko, DP, dan retur
+
+- Satu laci untuk seluruh toko, dipakai bersama oleh semua HP. Hanya cara bayar **Tunai** yang masuk hitungan laci; QRIS dan transfer
+  dicatat terpisah.
+- `CashEntry` (uang di luar penjualan: MASUK, KELUAR, SETOR, DP, DP_KEMBALI, RETUR, RETUR_SERVIS; positif = masuk), `CashCount`
+  (hitungan uang fisik), dan `SaleReturn` (retur per baris nota) hanya bisa ditambah, tidak bisa diubah atau dihapus.
+- Saldo laci = hitungan terakhir + semua gerak tunai sesudahnya. Hitungan pertama menjadi modal awal. Rumus HP (`Kas.kt`) dan server
+  (`kas.rs`) harus tetap sama.
+- Hari tertutup sendiri lewat tengah malam WIB. Hari yang laci-nya belum dihitung berstatus "Belum dihitung"; petugas pertama
+  keesokan harinya diminta menghitung di HP. Selisih dicatat atas nama petugas dan dihitung ulang di server, karena nota offline
+  bisa datang belakangan.
+- DP mengurangi tagihan saat barang diambil. Servis batal atau DP yang melebihi harga: kelebihannya dikembalikan saat barang diambil.
+- Retur barang dari HP, paling lama `StoreProfile.returnDays` hari (bawaan 7), alasan wajib, tanpa PIN atasan. Uang kembali mengikuti
+  potongan nota. Barang rusak tidak kembali ke stok. Nota yang punya retur tidak bisa dibatalkan. Server menolak retur ganda.
+- Retur servis: klaim garansi (tiket baru dengan `warrantyOf`) atau pengembalian uang (alasan wajib, paling banyak sebesar harga).
+- Izin baru `kas` dan `retur` diberikan sekali ke semua peran yang boleh jualan, lalu diatur dari web admin.
+- Penjualan bersih di laporan = penjualan dikurangi retur pada hari retur terjadi.
+
 ## Migrasi
 
 - Server: hanya ADD COLUMN / CREATE ... IF NOT EXISTS + backfill `_rev`. Cadangan pg_dump sebelum deploy. Sinkron lama tetap diterima.

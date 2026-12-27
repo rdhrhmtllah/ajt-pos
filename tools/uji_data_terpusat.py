@@ -451,6 +451,9 @@ def main():
     x = ok1(a, "kasir1", [{"t": "Ticket", "op": "u", "k": [tk], "base": a.rev[("Ticket", (tk,))], "set": {"stage": "COLLECTED", "cash": 100000, "pickedAt": now(), "paymentMethod": "Tunai"},
                            "was": {"stage": "READY", "cash": None, "pickedAt": None, "paymentMethod": None}}])
     check("saat diambil hanya sisa bayar yang masuk laci", x["status"] == "diterima" and saldo() == base + 150000, (x, saldo()))
+    x = ok1(a, "kasir1", [kas("kasir1", "DP_KEMBALI", -50000, tk)])
+    check("DP yang sudah dipakai membayar tidak bisa dikembalikan", x["status"] == "ditolak" and "sudah dipakai" in x["alasan"], x)
+    check("cara bayar tak dikenal ditolak", ok1(a, "kasir1", [kas("kasir1", "KELUAR", -1, note="x", method="Utang")])["status"] == "ditolak")
     x = ok1(a, "kasir1", [kas("kasir1", "RETUR_SERVIS", -20000, tk, "masih bunyi")])
     check("pengembalian uang servis", x["status"] == "diterima" and saldo() == base + 130000, (x, saldo()))
     check("pengembalian servis melebihi harga ditolak", ok1(a, "kasir1", [kas("kasir1", "RETUR_SERVIS", -140000, tk, "x")])["status"] == "ditolak")
@@ -463,7 +466,7 @@ def main():
     akhir = saldo()
     x = ok1(b, "kasir1", [ins("CashCount", {"id": str(uuid.uuid4()), "counted": akhir - 2000, "expected": akhir, "note": "kurang", "operatorId": "kasir1", "operatorName": "kasir1", "createdAt": now()})])
     st, r = admin.get("/api/admin/kas")
-    check("selisih laci tercatat atas nama petugas", r["days"][0]["count"]["difference"] == -2000 and r["days"][0]["count"]["operator"] == "kasir1" and r["expected"] == akhir - 2000, r["days"][0])
+    check("selisih laci tercatat atas nama petugas", r["days"][0]["counts"][-1]["difference"] == -2000 and r["days"][0]["counts"][-1]["operator"] == "kasir1" and r["days"][0]["status"] == "dihitung" and r["expected"] == akhir - 2000, r["days"][0])
     check("web: uang di luar penjualan tercatat berurutan", {"KELUAR", "DP", "DP_KEMBALI", "RETUR", "RETUR_SERVIS"} <= {e["kind"] for e in r["entries"]}, [e["kind"] for e in r["entries"]][:9])
     a.pull()
     any_entry = next(iter(a.state["CashEntry"]))
