@@ -430,7 +430,14 @@ internal class ServerSync(
                 row?.let { r -> listOf("pinSalt", "pinHash", "recoverySalt", "recoveryHash", "printerAddress").forEach { r.remove(it) } }
                 changes.put(JSONObject().put("t", tbl).put("k", key).apply { if (row == null) put("op", "d") else put("op", "u").put("r", row) })
             }
-            post("$server/api/v1/sync", JSONObject().put("seq", maxSeq).put("changes", changes), token)
+            try {
+                post("$server/api/v1/sync", JSONObject().put("seq", maxSeq).put("changes", changes), token)
+            } catch (e: ServerError) {
+                if (e.status != 403) throw e
+                // Jalur lama tertutup untuk HP ini: kirim sebagai peristiwa biasa atas nama akun yang login.
+                prefs.edit().putBoolean(KEY_LEGACY_ONLY, false).apply()
+                continue
+            }
             db.execSQL("DELETE FROM SyncOutbox WHERE ev IS NULL AND seq <= $maxSeq")
         }
     }
@@ -455,7 +462,9 @@ internal class ServerSync(
             val db = database.openHelper.writableDatabase
             for (t in SyncSchema.tables) {
                 val keyCols = t.keys.joinToString(", ") { "`$it`" }
-                val rows = db.query("SELECT $keyCols FROM `${t.name}`").use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to if (t.keys.size > 1) c.getString(1) else null) } }
+                // Baris yang sudah punya peristiwa sendiri (mis. penjualan sesaat setelah login) tidak ikut dipindahkan.
+                val own = t.keys.withIndex().joinToString(" AND ") { (i, k) -> "o.k${i + 1} = `${t.name}`.`$k`" }
+                val rows = db.query("SELECT $keyCols FROM `${t.name}` WHERE NOT EXISTS (SELECT 1 FROM SyncOutbox o WHERE o.tbl = '${t.name}' AND o.ev IS NOT NULL AND $own)").use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to if (t.keys.size > 1) c.getString(1) else null) } }
                 rows.chunked(100).forEach { chunk ->
                     db.execSQL("INSERT INTO SyncEvent(id, kind, user, createdAt, offline, open) VALUES (?, 'migrasi', ?, ?, 1, 0)",
                         arrayOf<Any?>(java.util.UUID.randomUUID().toString(), user, System.currentTimeMillis()))
@@ -515,7 +524,7 @@ internal class ServerSync(
                     val temps = printed.mapNotNull { k ->
                         db.query("SELECT tempNumber FROM `${k.tbl}` WHERE id = ?", arrayOf(k.k1)).use { if (it.moveToFirst()) it.getString(0) else null }
                     }
-                    applyOfficial(db, r.optJSONArray("baris"), excludeEvent = e.seq)
+                    applyOfficial(db, r.optJSONArray("baris"), excludeEvent = e.seq, keepMissing = e.kind == "migrasi")
                     if (rejected) {
                         val reason = r.optString("alasan").ifBlank { "Ditolak server." }
                         val label = kindLabel(e.kind) + if (temps.isEmpty()) "" else " ${temps.joinToString()}"
@@ -653,13 +662,14 @@ internal class ServerSync(
         prefs.edit().putLong(KEY_SINCE, since).apply()
     }
 
-    /** Baris resmi dari jawaban kirim (null = tidak ada di server). */
-    private fun applyOfficial(db: SupportSQLiteDatabase, rows: JSONArray?, excludeEvent: Long) {
+    /** Baris resmi dari jawaban kirim (null = tidak ada di server). [keepMissing]: data lama yang tidak diterima server tetap disimpan di HP. */
+    private fun applyOfficial(db: SupportSQLiteDatabase, rows: JSONArray?, excludeEvent: Long, keepMissing: Boolean) {
         if (rows == null) return
         db.query("PRAGMA defer_foreign_keys = ON").close()
         val list = (0 until rows.length()).map { rows.getJSONObject(it) }
         val present = list.filter { !it.isNull("r") }.map { JSONObject().put("t", it.getString("t")).put("rev", it.optLong("rev")).put("r", it.getJSONObject("r")) }
         applyRows(db, present, HashMap(), excludeEvent)
+        if (keepMissing) return
         for (x in list.filter { it.isNull("r") }.reversed()) {
             val k = x.getJSONArray("k")
             applyDelete(db, x.getString("t"), k.get(0).toString(), if (k.length() > 1) k.get(1).toString() else null, excludeEvent)

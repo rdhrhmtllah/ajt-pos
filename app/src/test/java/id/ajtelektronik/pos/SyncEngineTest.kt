@@ -159,6 +159,29 @@ class SyncEngineTest {
         assertTrue("nomor servis: ${ticket.number}", ticket.number!!.matches(Regex("SV-\\d{5,}")))
         assertEquals(ticket.number, b.db.repairs().ticket(ticketId)!!.displayNumber)
 
+        // HP baru: antrean gaya lama tidak membuat sinkron macet walau jalur lama ditutup, dan data yang tidak
+        // diterima sebagai data lama (dibuat setelah pindah) tetap ada di HP, tidak dihapus.
+        val c = Client("c", server, key)
+        c.sync.useServerForTest(server, c.token)
+        c.sync.login(user, pass)
+        c.sync.currentUser = user
+        val raw = c.db.openHelper.writableDatabase
+        SyncSchema.install(raw)
+        val category = "Uji antrean " + java.util.UUID.randomUUID().toString().take(8)
+        raw.execSQL("INSERT INTO Category(name) VALUES (?)", arrayOf<Any?>(category))
+        raw.execSQL("INSERT INTO SyncApplying(x) VALUES (1)")
+        val local = numbered.copy(id = java.util.UUID.randomUUID().toString(), createdAt = System.currentTimeMillis() + 86_400_000L, number = null, voidedAt = null)
+        c.db.dao().insertSale(local)
+        raw.execSQL("DELETE FROM SyncApplying")
+        c.sync.syncOnce()
+        assertTrue(c.sync.status.ready)
+        assertNotNull("data yang tidak diterima server tidak boleh hilang dari HP", c.db.dao().sale(local.id))
+        assertNull(c.db.dao().sale(local.id)!!.number)
+        b.sync.syncOnce()
+        assertNull(b.db.dao().sale(local.id))
+        b.db.openHelper.readableDatabase.query("SELECT 1 FROM Category WHERE name = ?", arrayOf(category)).use { assertTrue("antrean lama sampai ke HP lain", it.moveToFirst()) }
+        c.db.close()
+
         assertNull(b.sync.status.lastError)
         assertEquals(0, a.sync.status.pending + b.sync.status.pending)
         a.db.close(); b.db.close()
