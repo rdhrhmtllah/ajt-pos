@@ -26,6 +26,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/admin/transaksi", get(transaksi))
         .route("/api/admin/transaksi/{id}", get(transaksi_detail))
         .route("/api/admin/cari-nomor", get(cari_nomor))
+        .route("/api/admin/kas", get(kas))
         .route("/api/admin/stok", get(stok))
         .route("/api/admin/stok/{id}", get(stok_detail))
         .route("/api/admin/servis", get(servis))
@@ -178,12 +179,14 @@ fn next_month(y: i64, m: u32) -> (i64, u32) {
 async fn with_lines(db: &impl tokio_postgres::GenericClient, sales: Vec<qy::SaleRow>) -> Result<Vec<Value>, tokio_postgres::Error> {
     let ids: Vec<String> = sales.iter().map(|s| s.id.clone()).collect();
     let mut lines = qy::lines_for(db, &ids).await?;
+    let mut returns = qy::returns_for(db, &ids).await?;
     Ok(sales
         .into_iter()
         .map(|s| {
             let l = lines.remove(&s.id).unwrap_or_default();
             let mut v = serde_json::to_value(&s).unwrap_or_default();
             v["lines"] = serde_json::to_value(l).unwrap_or_default();
+            v["returns"] = Value::Array(returns.remove(&s.id).unwrap_or_default());
             v
         })
         .collect())
@@ -293,6 +296,20 @@ async fn cari_nomor(State(app): S, headers: HeaderMap, Query(q): Params) -> R {
     let db = app.pool.get().await?;
     let sales = qy::sales_by_number(&**db, term, CAP).await?;
     ok(json!({"sales": with_lines(&**db, sales).await?, "tickets": qy::tickets_by_number(&**db, term, CAP).await?}))
+}
+
+// ---------- kas ----------
+
+/// Laci uang toko: saldo menurut sistem, ringkasan per hari (termasuk yang belum dihitung), dan uang di luar penjualan biasa.
+async fn kas(State(app): S, headers: HeaderMap) -> R {
+    let _m = need!(me(&app, &headers).await);
+    let db = app.pool.get().await?;
+    let now = now_ms();
+    let start = fmt::wib_day(now) - 30;
+    let mut v = crate::kas::state(&**db, start, now).await?;
+    v["entries"] = Value::Array(crate::kas::entries(&**db, fmt::day_start_ms(start), 300).await?);
+    v["now"] = json!(now);
+    ok(v)
 }
 
 // ---------- stok ----------
@@ -413,9 +430,9 @@ async fn laporan_csv(State(app): S, headers: HeaderMap, Query(q): Params) -> R {
     let _m = need!(me(&app, &headers).await);
     let db = app.pool.get().await?;
     let (start, end, y, m) = month_range(param(&q, "bulan"));
-    let mut out = String::from("tanggal,transaksi,penjualan,diskon,modal,laba_kotor,pendapatan_servis\n");
+    let mut out = String::from("tanggal,transaksi,penjualan,diskon,modal,laba_kotor,pendapatan_servis,retur\n");
     for d in qy::daily(&**db, start, end).await? {
-        out.push_str(&format!("{},{},{},{},{},{},{}\n", d.day, d.t.count, d.t.sales, d.t.discount, d.t.cost, d.t.profit, d.t.service));
+        out.push_str(&format!("{},{},{},{},{},{},{},{}\n", d.day, d.t.count, d.t.sales, d.t.discount, d.t.cost, d.t.profit, d.t.service, d.t.returned));
     }
     Ok((
         [

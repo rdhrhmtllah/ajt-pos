@@ -63,7 +63,7 @@ pub const TABLES: &[TableDef] = &[
         name: "Ticket",
         pk: &["id"],
         cols: &["id", "customer", "phone", "address", "device", "complaint", "createdAt", "stage", "technician", "estimate", "approved",
-            "price", "cancelled", "cash", "pickedAt", "revision", "paymentMethod", "stageChangedAt", "number", "tempNumber", "tempPrinted"],
+            "price", "cancelled", "cash", "pickedAt", "revision", "paymentMethod", "stageChangedAt", "number", "tempNumber", "tempPrinted", "warrantyOf"],
         ints: &["createdAt", "estimate", "approved", "price", "cancelled", "cash", "pickedAt", "revision", "stageChangedAt", "tempPrinted"],
     },
     TableDef {
@@ -71,6 +71,28 @@ pub const TABLES: &[TableDef] = &[
         pk: &["ticketId", "productId"],
         cols: &["ticketId", "productId", "quantity", "consumed", "unitCost"],
         ints: &["quantity", "consumed", "unitCost"],
+    },
+    // Uang di luar penjualan dan pengambilan servis (lihat kas.rs). amount positif = masuk, negatif = keluar. Hanya ditambah.
+    TableDef {
+        name: "CashEntry",
+        pk: &["id"],
+        cols: &["id", "kind", "amount", "method", "referenceId", "note", "operatorId", "operatorName", "createdAt"],
+        ints: &["amount", "createdAt"],
+    },
+    // Hitungan uang fisik di laci toko. `expected` = hitungan sistem yang dilihat petugas saat itu.
+    TableDef {
+        name: "CashCount",
+        pk: &["id"],
+        cols: &["id", "counted", "expected", "note", "operatorId", "operatorName", "createdAt"],
+        ints: &["counted", "expected", "createdAt"],
+    },
+    // Retur per baris nota. resellable = 1 kembali ke stok, 0 rusak (tidak menambah stok).
+    TableDef {
+        name: "SaleReturn",
+        pk: &["id"],
+        cols: &["id", "groupId", "saleId", "saleLineId", "productId", "productName", "quantity", "amount", "resellable", "reason", "operatorId",
+            "operatorName", "createdAt"],
+        ints: &["quantity", "amount", "resellable", "createdAt"],
     },
     TableDef { name: "Category", pk: &["name"], cols: &["name"], ints: &[] },
     TableDef { name: "UnitDef", pk: &["code"], cols: &["code", "allowsDecimal"], ints: &["allowsDecimal"] },
@@ -84,8 +106,8 @@ pub const TABLES: &[TableDef] = &[
     TableDef {
         name: "StoreProfile",
         pk: &["id"],
-        cols: &["id", "storeName", "address", "phone", "website", "footer", "receiptStyle", "showLogo", "openHours", "serviceWarranty"],
-        ints: &["id", "showLogo"],
+        cols: &["id", "storeName", "address", "phone", "website", "footer", "receiptStyle", "showLogo", "openHours", "serviceWarranty", "returnDays"],
+        ints: &["id", "showLogo", "returnDays"],
     },
 ];
 
@@ -137,6 +159,10 @@ CREATE INDEX IF NOT EXISTS idx_move_product ON "StockMovement" ("productId", "cr
 CREATE INDEX IF NOT EXISTS idx_receipt_product ON "StockReceipt" ("productId", "createdAt");
 CREATE INDEX IF NOT EXISTS idx_audit_created ON "AuditEvent" ("createdAt");
 CREATE INDEX IF NOT EXISTS idx_ticket_created ON "Ticket" ("createdAt");
+CREATE INDEX IF NOT EXISTS idx_cash_created ON "CashEntry" ("createdAt");
+CREATE INDEX IF NOT EXISTS idx_cash_ref ON "CashEntry" ("referenceId");
+CREATE INDEX IF NOT EXISTS idx_count_created ON "CashCount" ("createdAt");
+CREATE INDEX IF NOT EXISTS idx_return_sale ON "SaleReturn" ("saleId");
 CREATE INDEX IF NOT EXISTS idx_part_product ON "RepairPart" ("productId");
 "#,
     );

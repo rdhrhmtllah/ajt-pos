@@ -21,7 +21,7 @@ pub const LOCK: i64 = 7_231_001;
 /// Tabel yang ditarik HP, berurutan agar kunci asing di HP terpenuhi (induk dulu).
 pub const PULL_TABLES: &[&str] = &[
     "Operator", "StoreProfile", "Category", "UnitDef", "Product", "StockReceipt", "StockMovement", "Sale", "SaleLine", "Ticket",
-    "RepairPart", "AuditEvent",
+    "RepairPart", "CashEntry", "CashCount", "SaleReturn", "AuditEvent",
 ];
 
 /// Kolom yang hanya diisi server; nilai kiriman HP untuk kolom ini dibuang.
@@ -397,7 +397,9 @@ fn needed(t: &str, op: &str, set: &Map<String, Value>, cur: Option<&Map<String, 
                 return Err(Reject("Catatan stok tidak bisa diubah atau dihapus.".into()));
             }
             let kind = text(set, "kind").to_uppercase();
-            if kind.contains("BATAL JUAL") {
+            if kind == "RETUR" {
+                vec!["retur"]
+            } else if kind.contains("BATAL JUAL") {
                 vec!["batal_nota"]
             } else if kind.contains("JUAL") {
                 vec!["jual"]
@@ -431,6 +433,10 @@ fn needed(t: &str, op: &str, set: &Map<String, Value>, cur: Option<&Map<String, 
             v
         }
         "RepairPart" => vec!["servis_kelola"],
+        "CashEntry" | "CashCount" | "SaleReturn" if op != "i" => return Err(Reject("Catatan kas dan retur tidak bisa diubah atau dihapus.".into())),
+        "SaleReturn" => vec!["retur"],
+        "CashCount" => vec!["kas"],
+        "CashEntry" => vec![crate::kas::permission(&text(set, "kind")).ok_or_else(|| Reject("Jenis catatan kas tidak dikenal.".into()))?],
         "AuditEvent" if op == "i" => vec![],
         "AuditEvent" => return Err(Reject("Catatan aktivitas tidak bisa diubah.".into())),
         "Operator" | "StoreProfile" | "ReceiptSettings" => return Err(Reject("Data ini diatur dari web admin.".into())),
@@ -856,6 +862,9 @@ pub async fn push(db: &mut deadpool_postgres::Object, device: &str, events: Vec<
                 for c in ev.changes.iter().filter(|c| c.t == "StockReceipt" && c.op == "i" && text(&c.set, "productId") == p) {
                     recompute_cost(&tx, &p, int(&c.set, "quantity").unwrap_or(0), int(&c.set, "amountPaid").unwrap_or(0)).await?;
                 }
+            }
+            if ev.kind != "migrasi" {
+                crate::kas::check(&tx, &ev).await?;
             }
             Ok(applied)
         }

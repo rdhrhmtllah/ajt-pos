@@ -12,6 +12,8 @@ pub const PERMISSIONS: &[(&str, &str)] = &[
     ("jual", "Jualan di kasir"),
     ("diskon", "Memberi diskon"),
     ("batal_nota", "Membatalkan nota"),
+    ("retur", "Retur barang dan pengembalian uang servis"),
+    ("kas", "Mencatat uang masuk/keluar dan menghitung laci"),
     ("stok_masuk", "Mencatat stok masuk"),
     ("stok_koreksi", "Koreksi stok dan stok awal"),
     ("barang_kelola", "Menambah dan mengubah barang, harga, kategori, satuan"),
@@ -106,6 +108,14 @@ INSERT INTO roles (id, name, permissions, policy, builtin, sort) VALUES
   ('teknisi_kasir', 'Teknisi + Kasir', ARRAY['jual','diskon','batal_nota','stok_masuk','servis_terima','servis_kelola','servis_ambil','riwayat_lihat'],
      '{"diskonMaksPersen": 10, "batalHariSama": true, "batalMilikSendiri": true}', true, 5)
 ON CONFLICT (id) DO NOTHING;
+-- Izin retur dan kas (2026-12-27): sekali saja, diberikan ke semua peran yang boleh jualan. Setelah itu diatur dari web admin.
+CREATE TABLE IF NOT EXISTS ajt_migrations (name TEXT PRIMARY KEY, at BIGINT NOT NULL);
+DO $f$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM ajt_migrations WHERE name = 'izin-kas-retur') THEN
+    UPDATE roles SET permissions = permissions || ARRAY['retur','kas'] WHERE 'jual' = ANY(permissions) AND NOT ('kas' = ANY(permissions));
+    INSERT INTO ajt_migrations (name, at) VALUES ('izin-kas-retur', (extract(epoch from now()) * 1000)::bigint);
+  END IF;
+END $f$;
 -- Akun web admin yang sudah ada sebelum peran dikenal adalah pemilik (keputusan Tuan 2026-12-27). Sekali saja:
 -- akun baru tanpa peran tidak punya izin apa pun sampai diberi peran dari web admin.
 CREATE TABLE IF NOT EXISTS ajt_migrations (name TEXT PRIMARY KEY, at BIGINT NOT NULL);

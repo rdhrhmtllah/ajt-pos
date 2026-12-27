@@ -9,6 +9,9 @@ use tokio_postgres::{Error, GenericClient, Row};
 /// Modal per baris, dibulatkan HALF_UP (sama dengan lineTotal di aplikasi).
 const LINE_COST: &str = r#"(("l"."quantity" * "l"."averageCost" + 50) / 100)"#;
 
+/// Modal barang retur yang kembali ke stok (barang rusak tetap menjadi biaya).
+const RETURN_COST: &str = r#"(CASE WHEN r.resellable = 1 THEN (r.quantity * l."averageCost" + 50) / 100 ELSE 0 END)"#;
+
 #[derive(Serialize, Default, Clone)]
 pub struct Totals {
     pub sales: i64,
@@ -17,6 +20,8 @@ pub struct Totals {
     pub cost: i64,
     pub service: i64,
     pub profit: i64,
+    /// Nilai barang yang diretur pada rentang ini; sudah dikurangkan dari `sales` (dan modalnya dari `cost` bila layak jual).
+    pub returned: i64,
 }
 
 pub async fn totals(db: &impl GenericClient, from: i64, to: i64) -> Result<Totals, Error> {
@@ -28,10 +33,16 @@ pub async fn totals(db: &impl GenericClient, from: i64, to: i64) -> Result<Total
           (SELECT COALESCE(SUM({LINE_COST}),0)::bigint FROM "SaleLine" l JOIN "Sale" s ON s.id = l."saleId"
              WHERE s."voidedAt" IS NULL AND s."createdAt" >= $1 AND s."createdAt" < $2),
           (SELECT COALESCE(SUM(price),0)::bigint FROM "Ticket" WHERE stage = 'COLLECTED' AND cancelled = 0
-             AND "pickedAt" >= $1 AND "pickedAt" < $2)"#
+             AND "pickedAt" >= $1 AND "pickedAt" < $2)
+          + (SELECT COALESCE(SUM(amount),0)::bigint FROM "CashEntry" WHERE kind = 'RETUR_SERVIS' AND "createdAt" >= $1 AND "createdAt" < $2),
+          (SELECT COALESCE(SUM(r.amount),0)::bigint FROM "SaleReturn" r WHERE r."createdAt" >= $1 AND r."createdAt" < $2),
+          (SELECT COALESCE(SUM({RETURN_COST}),0)::bigint FROM "SaleReturn" r JOIN "SaleLine" l ON l.id = r."saleLineId"
+             WHERE r."createdAt" >= $1 AND r."createdAt" < $2)"#
     );
     let r = db.query_one(&sql, &[&from, &to]).await?;
-    let mut t = Totals { sales: r.get(0), count: r.get(1), discount: r.get(2), cost: r.get(3), service: r.get(4), profit: 0 };
+    let mut t = Totals { sales: r.get(0), count: r.get(1), discount: r.get(2), cost: r.get(3), service: r.get(4), profit: 0, returned: r.get(5) };
+    t.sales -= t.returned;
+    t.cost -= r.get::<_, i64>(6);
     t.profit = t.sales - t.cost;
     Ok(t)
 }
@@ -53,9 +64,14 @@ pub async fn daily(db: &impl GenericClient, from_day: i64, to_day: i64) -> Resul
                (SELECT COALESCE(SUM({LINE_COST}),0) FROM "SaleLine" l WHERE l."saleId" = s.id) AS cost
              FROM "Sale" s WHERE s."voidedAt" IS NULL AND s."createdAt" >= $1 AND s."createdAt" < $2),
            v AS (SELECT floor(("pickedAt" + $3) / {DAY_MS}.0)::bigint AS d, price FROM "Ticket"
-             WHERE stage = 'COLLECTED' AND cancelled = 0 AND "pickedAt" >= $1 AND "pickedAt" < $2)
-           SELECT d, SUM(total)::bigint, COUNT(*), SUM(discount)::bigint, SUM(cost)::bigint, 0::bigint FROM s GROUP BY d
-           UNION ALL SELECT d, 0, 0, 0, 0, COALESCE(SUM(price),0)::bigint FROM v GROUP BY d"#
+             WHERE stage = 'COLLECTED' AND cancelled = 0 AND "pickedAt" >= $1 AND "pickedAt" < $2
+             UNION ALL SELECT floor(("createdAt" + $3) / {DAY_MS}.0)::bigint, amount FROM "CashEntry"
+             WHERE kind = 'RETUR_SERVIS' AND "createdAt" >= $1 AND "createdAt" < $2),
+           b AS (SELECT floor((r."createdAt" + $3) / {DAY_MS}.0)::bigint AS d, r.amount, {RETURN_COST} AS cost
+             FROM "SaleReturn" r LEFT JOIN "SaleLine" l ON l.id = r."saleLineId" WHERE r."createdAt" >= $1 AND r."createdAt" < $2)
+           SELECT d, SUM(total)::bigint, COUNT(*), SUM(discount)::bigint, SUM(cost)::bigint, 0::bigint, 0::bigint FROM s GROUP BY d
+           UNION ALL SELECT d, 0, 0, 0, 0, COALESCE(SUM(price),0)::bigint, 0 FROM v GROUP BY d
+           UNION ALL SELECT d, -SUM(amount)::bigint, 0, 0, -SUM(COALESCE(cost,0))::bigint, 0, SUM(amount)::bigint FROM b GROUP BY d"#
     );
     let rows = db.query(&sql, &[&from, &to, &off]).await?;
     let mut out: Vec<DayRow> = (from_day..to_day).map(|d| DayRow { day: fmt::iso_day(d), t: Totals::default() }).collect();
@@ -67,6 +83,7 @@ pub async fn daily(db: &impl GenericClient, from_day: i64, to_day: i64) -> Resul
             row.t.discount += r.get::<_, i64>(3);
             row.t.cost += r.get::<_, i64>(4);
             row.t.service += r.get::<_, i64>(5);
+            row.t.returned += r.get::<_, i64>(6);
         }
     }
     for r in &mut out {
@@ -289,6 +306,25 @@ pub async fn sale(db: &impl GenericClient, id: &str) -> Result<Option<SaleRow>, 
     Ok(db.query_opt(&format!("{} WHERE s.id = $1", sale_sql()), &[&id]).await?.as_ref().map(sale_row))
 }
 
+/// Retur untuk sekumpulan nota, dikelompokkan per id penjualan.
+pub async fn returns_for(db: &impl GenericClient, ids: &[String]) -> Result<std::collections::HashMap<String, Vec<serde_json::Value>>, Error> {
+    let mut out: std::collections::HashMap<String, Vec<serde_json::Value>> = std::collections::HashMap::new();
+    for r in db
+        .query(
+            r#"SELECT r."saleId", COALESCE(r."createdAt",0), COALESCE(r."productName",''), COALESCE(r.quantity,0), COALESCE(l.unit,''), COALESCE(r.amount,0),
+                      COALESCE(r.resellable,0) = 1, COALESCE(r.reason,''), COALESCE(r."operatorName",'')
+               FROM "SaleReturn" r LEFT JOIN "SaleLine" l ON l.id = r."saleLineId" WHERE r."saleId" = ANY($1) ORDER BY r."createdAt", r.id"#,
+            &[&ids],
+        )
+        .await?
+    {
+        out.entry(r.get(0)).or_default().push(serde_json::json!({
+            "at": r.get::<_, i64>(1), "name": r.get::<_, String>(2), "quantity": r.get::<_, i64>(3), "unit": r.get::<_, String>(4),
+            "amount": r.get::<_, i64>(5), "resellable": r.get::<_, bool>(6), "reason": r.get::<_, String>(7), "operator": r.get::<_, String>(8)}));
+    }
+    Ok(out)
+}
+
 #[derive(Serialize)]
 pub struct LineRow {
     pub product_id: String,
@@ -358,12 +394,19 @@ pub struct TicketRow {
     pub cancelled: bool,
     pub number: String,
     pub temp_number: String,
+    /// DP yang masih dipegang toko, uang servis yang sudah dikembalikan, dan nomor servis asal bila ini klaim garansi.
+    pub dp: i64,
+    pub refunded: i64,
+    pub warranty_of: String,
 }
 
 const TICKET: &str = r#"SELECT id, COALESCE(customer,''), COALESCE(phone,''), COALESCE(address,''), COALESCE(device,''),
     COALESCE(complaint,''), COALESCE(stage,''), COALESCE(technician,''), COALESCE("paymentMethod",''), COALESCE("createdAt",0),
     estimate, approved, price, cash, "pickedAt", "stageChangedAt", COALESCE(cancelled,0) <> 0,
-    COALESCE(number, id), CASE WHEN "tempPrinted" = 1 THEN COALESCE("tempNumber",'') ELSE '' END FROM "Ticket""#;
+    COALESCE(number, id), CASE WHEN "tempPrinted" = 1 THEN COALESCE("tempNumber",'') ELSE '' END,
+    COALESCE((SELECT SUM(e.amount) FROM "CashEntry" e WHERE e."referenceId" = "Ticket".id AND e.kind IN ('DP','DP_KEMBALI')),0)::bigint,
+    COALESCE((SELECT -SUM(e.amount) FROM "CashEntry" e WHERE e."referenceId" = "Ticket".id AND e.kind = 'RETUR_SERVIS'),0)::bigint,
+    COALESCE((SELECT COALESCE(w.number, w.id) FROM "Ticket" w WHERE w.id = "Ticket"."warrantyOf"),'') FROM "Ticket""#;
 
 fn ticket_row(r: &Row) -> TicketRow {
     TicketRow {
@@ -386,6 +429,9 @@ fn ticket_row(r: &Row) -> TicketRow {
         cancelled: r.get(16),
         number: r.get(17),
         temp_number: r.get(18),
+        dp: r.get(19),
+        refunded: r.get(20),
+        warranty_of: r.get(21),
     }
 }
 
@@ -632,6 +678,7 @@ pub struct Store {
     pub show_logo: bool,
     pub open_hours: String,
     pub service_warranty: String,
+    pub return_days: i64,
 }
 
 /// Setelan toko bersama (diatur dari web admin, ditarik semua HP).
@@ -640,7 +687,7 @@ pub async fn store(db: &impl GenericClient) -> Result<Store, Error> {
         .query_opt(
             r#"SELECT COALESCE("storeName",''), COALESCE(address,''), COALESCE(phone,''), COALESCE(footer,''), COALESCE(website,''),
                       COALESCE("receiptStyle",'STANDARD'), COALESCE("showLogo",1) <> 0,
-                      COALESCE("openHours",''), COALESCE("serviceWarranty",'') FROM "StoreProfile" WHERE id = 1"#,
+                      COALESCE("openHours",''), COALESCE("serviceWarranty",''), COALESCE("returnDays",7) FROM "StoreProfile" WHERE id = 1"#,
             &[],
         )
         .await?;
@@ -657,6 +704,7 @@ pub async fn store(db: &impl GenericClient) -> Result<Store, Error> {
                 show_logo: r.get(6),
                 open_hours: r.get(7),
                 service_warranty: r.get(8),
+                return_days: r.get(9),
             }
         }
         None => Store {
@@ -669,6 +717,7 @@ pub async fn store(db: &impl GenericClient) -> Result<Store, Error> {
             show_logo: true,
             open_hours: String::new(),
             service_warranty: String::new(),
+            return_days: crate::kas::RETURN_DAYS,
         },
     })
 }

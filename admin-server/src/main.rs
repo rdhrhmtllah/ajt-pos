@@ -8,6 +8,7 @@ mod auth;
 mod db;
 mod fmt;
 mod hp;
+mod kas;
 mod pusat;
 mod queries;
 mod web;

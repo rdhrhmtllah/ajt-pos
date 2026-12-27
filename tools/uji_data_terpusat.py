@@ -381,6 +381,94 @@ def main():
     a.pull()
     check("HP baru dengan akun pemilik boleh memindahkan data lama", (p2,) in a.state["Product"])
 
+    # 9b) Kas toko: cara bayar, DP, uang keluar, retur, dan hitungan laci. Semua angka dibandingkan dengan saldo sistem di web.
+    print("Kas, DP, dan retur")
+    saldo = lambda: admin.get("/api/admin/kas")[1]["expected"]
+    def kas(user, kind, amount, ref=None, note=None, method="Tunai"):
+        return ins("CashEntry", {"id": str(uuid.uuid4()), "kind": kind, "amount": amount, "method": method, "referenceId": ref, "note": note,
+                                 "operatorId": user, "operatorName": user, "createdAt": now()})
+    ok1 = lambda hp, user, ch, **kw: hp.send([ev(user, ch, **kw)])[0]
+    x = ok1(a, "kasir1", [ins("CashCount", {"id": str(uuid.uuid4()), "counted": 100000, "expected": 0, "note": None, "operatorId": "kasir1", "operatorName": "kasir1", "createdAt": now()})])
+    check("hitungan laci menjadi saldo awal", x["status"] == "diterima" and saldo() == 100000, (x, saldo()))
+    time.sleep(0.01)
+    s_tunai, ch = sale_changes("kasir1", big, qty=300, price=1000)
+    ch[0]["set"].update({"discount": 300, "discountReason": "uji", "total": 2700, "cashReceived": 2700})
+    line = ch[1]["set"]["id"]
+    ok1(a, "kasir1", ch)
+    s_qris, cq = sale_changes("kasir1", big, qty=500, price=1000)
+    cq[0]["set"]["paymentMethod"] = "QRIS"
+    x = ok1(b, "kasir1", cq)
+    check("tunai masuk laci, QRIS tidak", x["status"] == "diterima" and saldo() == 102700, saldo())
+    x = ok1(a, "kasir1", [kas("kasir1", "KELUAR", -5000)])
+    check("uang keluar tanpa keterangan ditolak", x["status"] == "ditolak" and "keterangan" in x["alasan"], x)
+    x = ok1(a, "kasir1", [kas("kasir1", "KELUAR", -5000, note="beli galon")])
+    check("uang keluar tercatat", x["status"] == "diterima" and saldo() == 97700, (x, saldo()))
+    check("arah uang yang salah ditolak", ok1(a, "kasir1", [kas("kasir1", "KELUAR", 5000, note="x")])["status"] == "ditolak")
+    check("teknisi tidak boleh mencatat kas", ok1(b, "teknisi1", [kas("teknisi1", "KELUAR", -1, note="x")])["status"] == "ditolak")
+
+    def retur(sale, line, qty, amount, good=True, reason="Tidak cocok", refund=None, stock=None):
+        out = [ins("SaleReturn", {"id": str(uuid.uuid4()), "groupId": str(uuid.uuid4()), "saleId": sale, "saleLineId": line, "productId": big, "productName": "Barang uji",
+                                  "quantity": qty, "amount": amount, "resellable": 1 if good else 0, "reason": reason, "operatorId": "kasir1", "operatorName": "kasir1", "createdAt": now()}),
+               kas("kasir1", "RETUR", -(amount if refund is None else refund), sale)]
+        if stock if stock is not None else good:
+            out.append(ins("StockMovement", {"id": str(uuid.uuid4()), "productId": big, "quantityDelta": qty, "kind": "RETUR", "referenceId": sale, "operatorId": "kasir1", "createdAt": now()}))
+        return out
+    def stok():
+        a.pull()
+        return sum(m["quantityDelta"] for m in a.state["StockMovement"].values() if m["productId"] == big)
+    s0 = stok()
+    check("retur tanpa alasan ditolak", ok1(a, "kasir1", retur(s_tunai, line, 100, 900, reason=" "))["status"] == "ditolak")
+    check("uang retur melebihi yang dibayar (diskon) ditolak", ok1(a, "kasir1", retur(s_tunai, line, 100, 1000))["status"] == "ditolak")
+    check("uang keluar tidak sama dengan nilai retur ditolak", ok1(a, "kasir1", retur(s_tunai, line, 100, 900, refund=2000))["status"] == "ditolak")
+    check("barang rusak tidak boleh menambah stok", ok1(a, "kasir1", retur(s_tunai, line, 100, 900, good=False, stock=True))["status"] == "ditolak")
+    x = ok1(a, "kasir1", retur(s_tunai, line, 100, 900))
+    check("retur sebagian diterima tanpa PIN, stok kembali", x["status"] == "diterima" and stok() == s0 + 100 and saldo() == 96800, (x, saldo()))
+    x = ok1(b, "kasir1", retur(s_tunai, line, 100, 900, good=False))
+    check("retur barang rusak dari HP lain: uang kembali, stok tetap", x["status"] == "diterima" and stok() == s0 + 100 and saldo() == 95900, (x, saldo()))
+    x = ok1(b, "kasir1", retur(s_tunai, line, 200, 1800))
+    check("retur melebihi yang dibeli ditolak", x["status"] == "ditolak" and "melebihi" in x["alasan"], x)
+    a.pull()
+    x = ok1(a, "kasir1", [{"t": "Sale", "op": "u", "k": [s_tunai], "base": a.rev[("Sale", (s_tunai,))], "set": {"voidedAt": now(), "voidReason": "x", "voidedBy": "kasir1"}, "was": {"voidedAt": None}}])
+    check("nota yang sudah diretur tidak bisa dibatalkan", x["status"] == "ditolak" and "retur" in x["alasan"], x)
+    s_lama, cl = sale_changes("kasir1", big, qty=100, price=1000)
+    cl[0]["set"].update({"createdAt": now() - 8 * 86400000, "paymentMethod": "QRIS"})
+    ok1(a, "kasir1", cl)
+    x = ok1(a, "kasir1", retur(s_lama, cl[1]["set"]["id"], 100, 1000))
+    check("retur lewat 7 hari ditolak", x["status"] == "ditolak" and "Batas retur 7 hari" in x["alasan"], x)
+    st, r = admin.get(f"/api/admin/transaksi/{s_tunai}")
+    check("web: rincian nota memuat retur dan alasannya", len(r["sale"]["returns"]) == 2 and r["sale"]["returns"][0]["reason"] == "Tidak cocok", r)
+
+    tk = str(uuid.uuid4())
+    base = saldo()
+    x = ok1(a, "kasir1", [ins("Ticket", {"id": tk, "customer": "Pelanggan DP", "phone": "0800", "address": "", "device": "Radio", "complaint": "mati", "createdAt": now(),
+        "stage": "READY", "price": 150000, "technician": "", "cancelled": 0, "revision": 0}), kas("kasir1", "DP", 50000, tk)])
+    check("DP diterima bersama servis, masuk laci hari itu", x["status"] == "diterima" and saldo() == base + 50000, (x, saldo()))
+    st, r = admin.get(f"/api/admin/servis/{tk}")
+    check("web: servis menampilkan DP", r["ticket"]["dp"] == 50000, r)
+    check("DP kembali melebihi yang diterima ditolak", ok1(a, "kasir1", [kas("kasir1", "DP_KEMBALI", -60000, tk)])["status"] == "ditolak")
+    check("uang servis tidak bisa dikembalikan sebelum diambil", ok1(a, "kasir1", [kas("kasir1", "RETUR_SERVIS", -1000, tk, "x")])["status"] == "ditolak")
+    a.pull()
+    x = ok1(a, "kasir1", [{"t": "Ticket", "op": "u", "k": [tk], "base": a.rev[("Ticket", (tk,))], "set": {"stage": "COLLECTED", "cash": 100000, "pickedAt": now(), "paymentMethod": "Tunai"},
+                           "was": {"stage": "READY", "cash": None, "pickedAt": None, "paymentMethod": None}}])
+    check("saat diambil hanya sisa bayar yang masuk laci", x["status"] == "diterima" and saldo() == base + 150000, (x, saldo()))
+    x = ok1(a, "kasir1", [kas("kasir1", "RETUR_SERVIS", -20000, tk, "masih bunyi")])
+    check("pengembalian uang servis", x["status"] == "diterima" and saldo() == base + 130000, (x, saldo()))
+    check("pengembalian servis melebihi harga ditolak", ok1(a, "kasir1", [kas("kasir1", "RETUR_SERVIS", -140000, tk, "x")])["status"] == "ditolak")
+    tb = str(uuid.uuid4())
+    ok1(a, "kasir1", [ins("Ticket", {"id": tb, "customer": "Pelanggan batal", "phone": "0800", "address": "", "device": "TV", "complaint": "mati", "createdAt": now(), "stage": "READY",
+        "price": 0, "technician": "", "cancelled": 0, "revision": 0, "warrantyOf": tk}), kas("kasir1", "DP", 30000, tb)])
+    x = ok1(a, "kasir1", [kas("kasir1", "DP_KEMBALI", -30000, tb)])
+    st, r = admin.get(f"/api/admin/servis/{tb}")
+    check("DP dikembalikan penuh dan klaim garansi menunjuk servis asal", x["status"] == "diterima" and r["ticket"]["dp"] == 0 and r["ticket"]["warranty_of"].startswith("SV-") and saldo() == base + 130000, (x, r["ticket"]))
+    akhir = saldo()
+    x = ok1(b, "kasir1", [ins("CashCount", {"id": str(uuid.uuid4()), "counted": akhir - 2000, "expected": akhir, "note": "kurang", "operatorId": "kasir1", "operatorName": "kasir1", "createdAt": now()})])
+    st, r = admin.get("/api/admin/kas")
+    check("selisih laci tercatat atas nama petugas", r["days"][0]["count"]["difference"] == -2000 and r["days"][0]["count"]["operator"] == "kasir1" and r["expected"] == akhir - 2000, r["days"][0])
+    check("web: uang di luar penjualan tercatat berurutan", {"KELUAR", "DP", "DP_KEMBALI", "RETUR", "RETUR_SERVIS"} <= {e["kind"] for e in r["entries"]}, [e["kind"] for e in r["entries"]][:9])
+    a.pull()
+    any_entry = next(iter(a.state["CashEntry"]))
+    check("catatan kas tidak bisa dihapus", ok1(a, "pemilik-uji", [{"t": "CashEntry", "op": "d", "k": [any_entry[0]], "base": a.rev[("CashEntry", any_entry)]}])["status"] == "ditolak")
+
     # 10) Dua klien melihat data yang sama.
     a.pull(); b.pull()
     same = all(a.state[t] == b.state[t] for t in set(a.state) | set(b.state))

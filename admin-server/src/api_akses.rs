@@ -290,6 +290,11 @@ async fn simpan_toko(State(app): S, headers: HeaderMap, body: Bytes) -> R {
         open_hours: String,
         #[serde(default)]
         service_warranty: String,
+        #[serde(default = "return_days")]
+        return_days: i64,
+    }
+    fn return_days() -> i64 {
+        crate::kas::RETURN_DAYS
     }
     fn yes() -> bool {
         true
@@ -301,18 +306,21 @@ async fn simpan_toko(State(app): S, headers: HeaderMap, body: Bytes) -> R {
     if name.is_empty() {
         return bad("Isi nama toko.");
     }
+    if !(0..=365).contains(&b.return_days) {
+        return bad("Batas retur 0–365 hari.");
+    }
     let style = if b.receipt_style == "COMPACT" { "COMPACT" } else { "STANDARD" };
     let db = app.pool.get().await?;
     db.execute(
         r#"INSERT INTO "StoreProfile" (id, "storeName", address, phone, website, footer, "receiptStyle", "showLogo", "_device", "_syncedAt",
-             "openHours", "serviceWarranty")
-           VALUES (1, $1, $2, $3, $4, $5, $6, $7, 'web', $8, $9, $10)
+             "openHours", "serviceWarranty", "returnDays")
+           VALUES (1, $1, $2, $3, $4, $5, $6, $7, 'web', $8, $9, $10, $11)
            ON CONFLICT (id) DO UPDATE SET "storeName" = EXCLUDED."storeName", address = EXCLUDED.address, phone = EXCLUDED.phone,
              website = EXCLUDED.website, footer = EXCLUDED.footer, "receiptStyle" = EXCLUDED."receiptStyle", "showLogo" = EXCLUDED."showLogo",
              "_device" = 'web', "_syncedAt" = EXCLUDED."_syncedAt", "openHours" = EXCLUDED."openHours",
-             "serviceWarranty" = EXCLUDED."serviceWarranty""#,
+             "serviceWarranty" = EXCLUDED."serviceWarranty", "returnDays" = EXCLUDED."returnDays""#,
         &[&name, &clip(&b.address, 160), &clip(&b.phone, 40), &clip(&b.website, 80), &clip(&b.footer, 160), &style, &(b.show_logo as i64), &now_ms(),
-          &clip(&b.open_hours, 80), &clip(&b.service_warranty, 80)],
+          &clip(&b.open_hours, 80), &clip(&b.service_warranty, 80), &b.return_days],
     )
     .await?;
     ok(json!({"ok": true, "message": "Setelan toko disimpan. HP kasir memakainya saat tersambung."}))
