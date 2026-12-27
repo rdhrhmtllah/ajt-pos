@@ -529,7 +529,7 @@ internal class ServerSync(
                     }
                     applyOfficial(db, r.optJSONArray("baris"), excludeEvent = e.seq, keepMissing = e.kind == "migrasi")
                     if (rejected) {
-                        val reason = r.optString("alasan").ifBlank { "Ditolak server." }
+                        val reason = r.text("alasan").ifBlank { "Ditolak server." }
                         val label = kindLabel(e.kind) + if (temps.isEmpty()) "" else " ${temps.joinToString()}"
                         notice(db, "$label tidak disimpan: $reason", e.id)
                     } else {
@@ -814,8 +814,8 @@ internal class ServerSync(
         db.execSQL("INSERT OR IGNORE INTO ReceiptSettings(id, paperColumns, autoPrint, cutPaper, storeName, address, phone, footer, openHours, serviceWarranty) " +
             "VALUES (1, 32, 0, 0, '', '', '', '', '', '')")
         db.execSQL("UPDATE ReceiptSettings SET storeName = ?, address = ?, phone = ?, footer = ?, openHours = ?, serviceWarranty = ?, returnDays = ? WHERE id = 1",
-            arrayOf<Any?>(row.optString("storeName").ifBlank { DEFAULT_RECEIPT_NAME }, row.optString("address"), row.optString("phone"),
-                row.optString("footer"), row.optString("openHours"), row.optString("serviceWarranty"), row.optLong("returnDays", DEFAULT_RETURN_DAYS)))
+            arrayOf<Any?>(row.text("storeName").ifBlank { DEFAULT_RECEIPT_NAME }, row.text("address"), row.text("phone"),
+                row.text("footer"), row.text("openHours"), row.text("serviceWarranty"), row.optLong("returnDays", DEFAULT_RETURN_DAYS)))
         prefs.edit().putBoolean(KEY_SHARED_PROFILE, true).apply()
     }
 
@@ -1037,3 +1037,6 @@ internal sealed interface NumberResult {
     data object Pending : NumberResult
     data class Rejected(val reason: String) : NumberResult
 }
+
+/** Teks dari JSON server. optString bawaan Android mengubah null menjadi tulisan "null". */
+internal fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)

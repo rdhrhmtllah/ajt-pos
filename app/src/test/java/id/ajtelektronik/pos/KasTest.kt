@@ -47,6 +47,14 @@ class KasTest {
         return repairs.ticket(id)!!
     }
 
+    /** Setelan toko yang belum diisi dikirim server sebagai null; dulu tercetak "null" di kepala struk. */
+    @Test fun emptyServerFieldsAreNotPrintedAsNull() {
+        val row = org.json.JSONObject("""{"openHours":null,"phone":"0812"}""")
+        assertEquals("", row.text("openHours"))
+        assertEquals("", row.text("tidakAda"))
+        assertEquals("0812", row.text("phone"))
+    }
+
     @Test fun onlyCashSalesEnterTheDrawer() = runBlocking {
         val item = product()
         store.checkout(listOf(CartLine(item, 100)), 0, "", 5_000, "", id(), staff)

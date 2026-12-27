@@ -174,12 +174,6 @@ private fun NewTicket(model: StoreViewModel, claim: Ticket?, close: () -> Unit, 
     FormDialog(model, if (claim == null) "Terima barang servis" else "Klaim garansi", "Simpan tiket", close, {
         model.createTicket(id, name, phone, address, device, complaint, deposit, method, claim?.id) { select(id) }
     }, enabled = listOf(name, phone, address, device, complaint).all { it.isNotBlank() }, kind = FormKind.Screen) {
-        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-            Column(Modifier.fillMaxWidth().padding(Space.md), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Tulis nomor ini di label barang", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text(id, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-        }
         if (claim != null) InlineBanner("Klaim garansi dari servis ${claim.displayNumber}. Isi harga Rp0 bila perbaikannya gratis.", tone = Tone.Info)
         SectionHeader("Pelanggan")
         Field("Nama pelanggan", name) { name = it }
@@ -189,8 +183,9 @@ private fun NewTicket(model: StoreViewModel, claim: Ticket?, close: () -> Unit, 
         Field("Barang", device) { device = it }
         Field("Keluhan", complaint) { complaint = it }
         SectionHeader("DP (boleh kosong)")
+        // Cara bayar di atas isian: di bawahnya akan tertutup papan ketik, dan DP QRIS bisa tercatat tunai.
+        MethodPicker(method, !model.busy) { method = it }
         RupiahField("Uang muka", deposit, enabled = !model.busy) { deposit = it }
-        if ((deposit.toLongOrNull() ?: 0) > 0) MethodPicker(method, !model.busy) { method = it }
     }
 }
 
@@ -273,6 +268,8 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, claim: () -> Unit, cl
                 Text(ageText(t), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             StageStepper(t)
+            // Nomor resmi baru ada setelah tiket disimpan, jadi label ditulis dari sini, bukan dari formulir.
+            if (t.stage == Stage.RECEIVED.name) InlineBanner("Tulis nomor ${t.displayNumber} di label barang.", tone = Tone.Info)
             InfoBlock("Pelanggan") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

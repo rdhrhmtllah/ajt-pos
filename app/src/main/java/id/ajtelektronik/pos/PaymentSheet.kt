@@ -326,7 +326,7 @@ private fun ReceiptPanel(model: StoreViewModel, receipt: SaleReceipt, finish: ((
         }
         if (onReturn != null) OutlinedButton(onClick = onReturn, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Retur barang") }
         if (onVoid != null) TextButton(onClick = onVoid, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Batalkan nota (butuh PIN pemilik)", color = MaterialTheme.colorScheme.error)
+            Text(if (model.voidAllowed(receipt.sale)) "Batalkan nota" else "Batalkan nota (butuh PIN atasan)", color = MaterialTheme.colorScheme.error)
         }
     }
 }
