@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 9,
-    "identityHash": "0fd87ff37ebe6de80abba5d659ede8ba",
+    "identityHash": "8f638a1a819b00cf5eef9bc93be68271",
     "entities": [
       {
         "tableName": "Operator",
@@ -273,7 +273,7 @@
       },
       {
         "tableName": "Sale",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `operatorId` TEXT NOT NULL, `operatorName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `subtotal` INTEGER NOT NULL, `discount` INTEGER NOT NULL, `discountReason` TEXT, `total` INTEGER NOT NULL, `cashReceived` INTEGER NOT NULL, `paymentMethod` TEXT NOT NULL, `voidedAt` INTEGER, `voidReason` TEXT, `voidedBy` TEXT, `number` TEXT, `tempNumber` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `operatorId` TEXT NOT NULL, `operatorName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `subtotal` INTEGER NOT NULL, `discount` INTEGER NOT NULL, `discountReason` TEXT, `total` INTEGER NOT NULL, `cashReceived` INTEGER NOT NULL, `paymentMethod` TEXT NOT NULL, `voidedAt` INTEGER, `voidReason` TEXT, `voidedBy` TEXT, `number` TEXT, `tempNumber` TEXT, `tempPrinted` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -358,6 +358,11 @@
             "fieldPath": "tempNumber",
             "columnName": "tempNumber",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "tempPrinted",
+            "columnName": "tempPrinted",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -527,7 +532,7 @@
       },
       {
         "tableName": "Ticket",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `customer` TEXT NOT NULL, `phone` TEXT NOT NULL, `address` TEXT NOT NULL, `device` TEXT NOT NULL, `complaint` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `stage` TEXT NOT NULL, `technician` TEXT NOT NULL, `estimate` INTEGER, `approved` INTEGER, `price` INTEGER, `cancelled` INTEGER NOT NULL, `cash` INTEGER, `pickedAt` INTEGER, `revision` INTEGER NOT NULL, `paymentMethod` TEXT, `stageChangedAt` INTEGER, `number` TEXT, `tempNumber` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `customer` TEXT NOT NULL, `phone` TEXT NOT NULL, `address` TEXT NOT NULL, `device` TEXT NOT NULL, `complaint` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `stage` TEXT NOT NULL, `technician` TEXT NOT NULL, `estimate` INTEGER, `approved` INTEGER, `price` INTEGER, `cancelled` INTEGER NOT NULL, `cash` INTEGER, `pickedAt` INTEGER, `revision` INTEGER NOT NULL, `paymentMethod` TEXT, `stageChangedAt` INTEGER, `number` TEXT, `tempNumber` TEXT, `tempPrinted` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -639,6 +644,11 @@
             "fieldPath": "tempNumber",
             "columnName": "tempNumber",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "tempPrinted",
+            "columnName": "tempPrinted",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -883,7 +893,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0fd87ff37ebe6de80abba5d659ede8ba')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8f638a1a819b00cf5eef9bc93be68271')"
     ]
   }
 }

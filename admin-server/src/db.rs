@@ -44,8 +44,8 @@ pub const TABLES: &[TableDef] = &[
         name: "Sale",
         pk: &["id"],
         cols: &["id", "operatorId", "operatorName", "createdAt", "subtotal", "discount", "discountReason", "total", "cashReceived",
-            "paymentMethod", "voidedAt", "voidReason", "voidedBy", "number", "tempNumber"],
-        ints: &["createdAt", "subtotal", "discount", "total", "cashReceived", "voidedAt"],
+            "paymentMethod", "voidedAt", "voidReason", "voidedBy", "number", "tempNumber", "tempPrinted"],
+        ints: &["createdAt", "subtotal", "discount", "total", "cashReceived", "voidedAt", "tempPrinted"],
     },
     TableDef {
         name: "SaleLine",
@@ -63,8 +63,8 @@ pub const TABLES: &[TableDef] = &[
         name: "Ticket",
         pk: &["id"],
         cols: &["id", "customer", "phone", "address", "device", "complaint", "createdAt", "stage", "technician", "estimate", "approved",
-            "price", "cancelled", "cash", "pickedAt", "revision", "paymentMethod", "stageChangedAt", "number", "tempNumber"],
-        ints: &["createdAt", "estimate", "approved", "price", "cancelled", "cash", "pickedAt", "revision", "stageChangedAt"],
+            "price", "cancelled", "cash", "pickedAt", "revision", "paymentMethod", "stageChangedAt", "number", "tempNumber", "tempPrinted"],
+        ints: &["createdAt", "estimate", "approved", "price", "cancelled", "cash", "pickedAt", "revision", "stageChangedAt", "tempPrinted"],
     },
     TableDef {
         name: "RepairPart",

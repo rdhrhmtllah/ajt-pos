@@ -24,6 +24,8 @@ data class Ticket(
     val number: String? = null,
     /** Nomor sementara dari HP ini (S-<kode HP>-<urut>) sampai nomor resmi terbit. */
     val tempNumber: String? = null,
+    /** 1 bila [tempNumber] sudah dipakai di struk atau diberikan ke pelanggan. Ikut sinkron. */
+    val tempPrinted: Long? = null,
 ) {
     /** Nomor yang ditampilkan dan dicetak: resmi bila ada, sementara bila belum sinkron. */
     val displayNumber: String get() = number ?: tempNumber ?: id
@@ -133,8 +135,10 @@ val migration8To9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE Sale ADD COLUMN number TEXT")
         db.execSQL("ALTER TABLE Sale ADD COLUMN tempNumber TEXT")
+        db.execSQL("ALTER TABLE Sale ADD COLUMN tempPrinted INTEGER")
         db.execSQL("ALTER TABLE Ticket ADD COLUMN number TEXT")
         db.execSQL("ALTER TABLE Ticket ADD COLUMN tempNumber TEXT")
+        db.execSQL("ALTER TABLE Ticket ADD COLUMN tempPrinted INTEGER")
     }
 }
 

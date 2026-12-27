@@ -81,6 +81,7 @@ class StoreRepository(
     val operatorCount = dao.operatorCount()
     val staffNames = dao.staffNames()
     fun salesPage(limit: Int) = dao.salesPage(limit)
+    fun salesByNumber(query: String, limit: Int) = dao.salesByNumber(query.trim(), limit)
     fun auditPage(limit: Int) = dao.auditPage(limit)
     suspend fun countSales(from: Long, to: Long) = dao.countSales(from, to)
     fun dayTotals(from: Long, to: Long) = dao.dayTotals(from, to)

@@ -112,6 +112,24 @@ def sale_changes(user, product, qty=100, price=1000, discount=0, temp=None):
     return sid, [ins("Sale", sale), ins("SaleLine", line), ins("StockMovement", move)]
 
 
+class Admin:
+    """Sesi web admin (cookie)."""
+
+    def __init__(self, user, pw):
+        req = urllib.request.Request(BASE + "/api/admin/masuk", data=json.dumps({"nama": user, "sandi": pw}).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            self.cookie = r.headers["Set-Cookie"].split(";")[0]
+
+    def get(self, path):
+        req = urllib.request.Request(BASE + path, headers={"Cookie": self.cookie})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            return e.code, {"error": e.read().decode(errors="replace")[:200]}
+
+
 def main():
     print("Server:", BASE)
     a, b = Hp("Klien uji A"), Hp("Klien uji B")
@@ -233,6 +251,43 @@ def main():
           "createdAt": now(), "stage": "RECEIVED", "technician": "", "cancelled": 0, "revision": 0, "tempNumber": f"S-{b.code}-0002"}
     x = b.send([ev("teknisi1", [ins("Ticket", t1)])])[0]
     check("tiket baru dapat nomor SV-", x["status"] == "diterima" and x["nomor"][0]["number"].startswith("SV-"), x)
+
+    # 7b) Nomor di struk sementara tetap bisa dilacak setelah nomor resmi terbit.
+    print("Pelacakan nomor sementara")
+    admin = Admin("pemilik-uji", "sandi-uji-pemilik")
+    tag = uuid.uuid4().hex[:6].upper()
+    printed, online, late = f"S-{b.code}-{tag}1", f"S-{b.code}-{tag}2", f"S-{b.code}-{tag}3"
+    sid, ch = sale_changes("kasir1", big, temp=printed)
+    ch[0]["set"]["tempPrinted"] = 1
+    x = b.send([ev("kasir1", ch, offline=True, kind="jual")])[0]
+    number = x["nomor"][0]["number"]
+    st, r = admin.get("/api/admin/cari-nomor?q=" + printed.lower())
+    hit = r.get("sales", [])
+    check("web: nota ditemukan dari nomor sementara", st == 200 and [s["id"] for s in hit] == [sid] and hit[0]["number"] == number and hit[0]["temp_number"] == printed and len(hit[0]["lines"]) == 1, (st, r))
+    st, r = admin.get("/api/admin/cari-nomor?q=" + number)
+    check("web: nota ditemukan dari nomor resmi", st == 200 and r["sales"][0]["id"] == sid, (st, r))
+    a.pull()
+    check("HP lain menerima nomor sementara dan penanda struk tercetak", a.state["Sale"][(sid,)].get("tempPrinted") == 1 and a.state["Sale"][(sid,)]["tempNumber"] == printed)
+    sid2, ch = sale_changes("kasir1", big, temp=online)
+    b.send([ev("kasir1", ch, kind="jual")])
+    st, r = admin.get(f"/api/admin/transaksi/{sid2}")
+    check("web: nota online tidak disebut nota sementara", st == 200 and r["sale"]["temp_number"] == "", (st, r))
+    # Struk sementara tercetak saat kiriman sedang berjalan: penanda menyusul, juga untuk tiket dari akun tanpa izin kelola.
+    sid3, ch = sale_changes("kasir1", big, temp=late)
+    b.send([ev("kasir1", ch, kind="jual")])
+    tid = str(uuid.uuid4())
+    b.send([ev("kasir1", [ins("Ticket", {"id": tid, "customer": "Pelanggan Uji", "phone": "0800", "address": "", "device": "HP Uji", "complaint": "mati",
+        "createdAt": now(), "stage": "RECEIVED", "technician": "", "cancelled": 0, "revision": 0, "tempNumber": late + "T"})])])
+    b.pull()
+    mark = lambda t, k: ev("kasir1", [{"t": t, "op": "u", "k": [k], "base": b.rev[(t, (k,))], "set": {"tempPrinted": 1}, "was": {"tempPrinted": None}}], offline=True, kind="struk")
+    xs = b.send([mark("Sale", sid3), mark("Ticket", tid)])
+    st, r = admin.get("/api/admin/cari-nomor?q=" + late)
+    check("penanda struk menyusul diterima", all(x["status"] == "diterima" for x in xs) and [s["temp_number"] for s in r.get("sales", [])] == [late], (xs, r))
+    check("web: tiket servis ditemukan dari nomor sementara", [t["id"] for t in r.get("tickets", [])] == [tid] and r["tickets"][0]["temp_number"] == late + "T", r)
+    st, r = admin.get("/api/admin/cari-nomor?q=%25%25%25")
+    check("web: tanda % bukan pencocok semua", st == 200 and r["sales"] == [] and r["tickets"] == [], (st, r))
+    st, _ = call("GET", "/api/admin/cari-nomor?q=" + printed)
+    check("web: pencarian butuh login", st == 401, st)
 
     # 8) Aplikasi lama (sinkron v1) tetap diterima dan notanya bernomor.
     old = str(uuid.uuid4())

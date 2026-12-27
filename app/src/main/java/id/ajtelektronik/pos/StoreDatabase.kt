@@ -100,6 +100,8 @@ data class Sale(
     val number: String? = null,
     /** Nomor sementara dari HP ini (S-<kode HP>-<urut>), dipakai di struk bila nomor resmi belum ada. */
     val tempNumber: String? = null,
+    /** 1 bila struk pernah dicetak dengan [tempNumber]. Ikut sinkron, jadi semua HP dan web tahu nomor yang dipegang pelanggan. */
+    val tempPrinted: Long? = null,
 )
 
 @Entity(
@@ -215,6 +217,10 @@ interface StoreDao {
 
     @Query("SELECT * FROM Sale ORDER BY createdAt DESC, id DESC LIMIT :limit")
     fun salesPage(limit: Int): Flow<List<Sale>>
+    /** Nota menurut nomor di struk: resmi (PJ-…) atau sementara (S-…), dari semua tanggal. */
+    @Query("""SELECT * FROM Sale WHERE instr(lower(COALESCE(number, '')), lower(:query)) > 0
+        OR instr(lower(COALESCE(tempNumber, '')), lower(:query)) > 0 ORDER BY createdAt DESC, id DESC LIMIT :limit""")
+    fun salesByNumber(query: String, limit: Int): Flow<List<Sale>>
     @Query("SELECT COUNT(*) FROM Sale WHERE createdAt >= :from AND createdAt < :to")
     suspend fun countSales(from: Long, to: Long): Int
     @Query("SELECT COUNT(*) FROM Sale WHERE createdAt >= :from AND (createdAt < :time OR (createdAt = :time AND id < :id))")

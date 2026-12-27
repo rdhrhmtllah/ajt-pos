@@ -212,7 +212,7 @@ pub struct SaleRow {
     pub items: i64,
     pub profit: i64,
     pub change: i64,
-    /// Nomor nota resmi dari server (PJ-YYMM-NNNN) dan nomor sementara bila nota dibuat saat HP offline.
+    /// Nomor nota resmi dari server (PJ-YYMM-NNNN), dan nomor sementara bila struk sempat tercetak dengan nomor itu.
     pub number: String,
     pub temp_number: String,
 }
@@ -223,7 +223,8 @@ fn sale_sql() -> String {
            COALESCE(s."voidReason",''), COALESCE(s."voidedBy",''), COALESCE(s."createdAt",0), COALESCE(s.subtotal,0),
            COALESCE(s.discount,0), COALESCE(s.total,0), COALESCE(s."cashReceived",0),
            COALESCE((SELECT SUM({LINE_COST}) FROM "SaleLine" l WHERE l."saleId" = s.id), 0)::bigint, s."voidedAt",
-           (SELECT COUNT(*) FROM "SaleLine" l WHERE l."saleId" = s.id), COALESCE(s.number,''), COALESCE(s."tempNumber",'') FROM "Sale" s"#
+           (SELECT COUNT(*) FROM "SaleLine" l WHERE l."saleId" = s.id), COALESCE(s.number,''),
+           CASE WHEN s."tempPrinted" = 1 THEN COALESCE(s."tempNumber",'') ELSE '' END FROM "Sale" s"#
     )
 }
 
@@ -258,6 +259,30 @@ pub async fn sales(db: &impl GenericClient, from: i64, to: i64, operator: &str, 
         sale_sql()
     );
     Ok(db.query(&sql, &[&from, &to, &operator, &limit]).await?.iter().map(sale_row).collect())
+}
+
+/// Pola ILIKE "memuat [q]" dengan % dan _ dianggap huruf biasa.
+fn like(q: &str) -> String {
+    format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
+}
+
+/// Nota yang nomor resmi atau nomor sementaranya memuat [q], dari semua tanggal. Yang persis sama di urutan pertama.
+pub async fn sales_by_number(db: &impl GenericClient, q: &str, limit: i64) -> Result<Vec<SaleRow>, Error> {
+    let sql = format!(
+        r#"{} WHERE s.number ILIKE $1 OR s."tempNumber" ILIKE $1
+           ORDER BY (lower(s.number) = lower($2) OR lower(COALESCE(s."tempNumber",'')) = lower($2)) DESC, s."createdAt" DESC, s.id LIMIT $3"#,
+        sale_sql()
+    );
+    Ok(db.query(&sql, &[&like(q), &q, &limit]).await?.iter().map(sale_row).collect())
+}
+
+/// Tiket servis menurut nomor, termasuk yang sudah diambil. Lihat [sales_by_number].
+pub async fn tickets_by_number(db: &impl GenericClient, q: &str, limit: i64) -> Result<Vec<TicketRow>, Error> {
+    let sql = format!(
+        r#"{TICKET} WHERE number ILIKE $1 OR "tempNumber" ILIKE $1 OR id ILIKE $1
+           ORDER BY (lower(COALESCE(number, id)) = lower($2) OR lower(COALESCE("tempNumber",'')) = lower($2)) DESC, "createdAt" DESC, id LIMIT $3"#
+    );
+    Ok(db.query(&sql, &[&like(q), &q, &limit]).await?.iter().map(ticket_row).collect())
 }
 
 pub async fn sale(db: &impl GenericClient, id: &str) -> Result<Option<SaleRow>, Error> {
@@ -338,7 +363,7 @@ pub struct TicketRow {
 const TICKET: &str = r#"SELECT id, COALESCE(customer,''), COALESCE(phone,''), COALESCE(address,''), COALESCE(device,''),
     COALESCE(complaint,''), COALESCE(stage,''), COALESCE(technician,''), COALESCE("paymentMethod",''), COALESCE("createdAt",0),
     estimate, approved, price, cash, "pickedAt", "stageChangedAt", COALESCE(cancelled,0) <> 0,
-    COALESCE(number, id), COALESCE("tempNumber",'') FROM "Ticket""#;
+    COALESCE(number, id), CASE WHEN "tempPrinted" = 1 THEN COALESCE("tempNumber",'') ELSE '' END FROM "Ticket""#;
 
 fn ticket_row(r: &Row) -> TicketRow {
     TicketRow {

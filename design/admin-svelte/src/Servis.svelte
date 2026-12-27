@@ -21,7 +21,17 @@
   const tickets = $derived((data?.tickets ?? []).map((t) => ({ ...t, age: daysSince(t.stage_changed_at ?? t.created_at, now) })))
   const list = $derived.by(() => {
     const n = search.trim().toLowerCase()
-    return tickets.filter((t) => !n || `${t.customer} ${t.device} ${t.phone}`.toLowerCase().includes(n))
+    return tickets.filter((t) => !n || `${t.customer} ${t.device} ${t.phone} ${t.number} ${t.temp_number}`.toLowerCase().includes(n))
+  })
+  // Papan hanya memuat perangkat yang masih di toko; servis yang sudah diambil dicari menurut nomor di server.
+  let collected = $state([])
+  $effect(() => {
+    const q = search.trim()
+    if (q.length < 3 || !/\d/.test(q)) { collected = []; return }
+    const t = setTimeout(() => get(`cari-nomor?q=${encodeURIComponent(q)}`).then(
+      (d) => { if (search.trim() === q) collected = d.tickets.filter((x) => x.stage === 'COLLECTED') },
+      () => { if (search.trim() === q) collected = [] }), 250)
+    return () => clearTimeout(t)
   })
   const lanes = $derived(open.filter((s) => !filter || s.key === filter).map((s) => ({ ...s, items: list.filter((t) => t.stage === s.key).toSorted((a, b) => b.age - a.age) })))
   const sumBy = (s) => tickets.filter((t) => t.stage === s).reduce((a, t) => a + (t.price ?? t.approved ?? t.estimate ?? 0), 0)
@@ -39,7 +49,7 @@
   })
   const choose = (t) => { selId = t.id; detail = null; history.replaceState(null, '', `#servis/${encodeURIComponent(t.id)}`) }
   const close = () => { selId = null; history.replaceState(null, '', '#servis') }
-  const sel = $derived(detail?.ticket ?? tickets.find((t) => t.id === selId))
+  const sel = $derived(detail?.ticket ?? tickets.find((t) => t.id === selId) ?? collected.find((t) => t.id === selId))
 </script>
 
 {#if !data}
@@ -57,8 +67,20 @@
     <button class="chip" aria-pressed={filter === ''} onclick={() => (filter = '')}>{#if !filter}<Icon name="check" size={18} />{/if}Semua{' '}<span class="n">{tickets.length}</span></button>
     {#each open as s}<button class="chip" aria-pressed={filter === s.key} onclick={() => (filter = filter === s.key ? '' : s.key)}>{#if filter === s.key}<Icon name="check" size={18} />{/if}{s.label}{' '}<span class="n">{tickets.filter((t) => t.stage === s.key).length}</span></button>{/each}
   </div>
-  <label class="field search"><Icon name="search" /><input type="search" placeholder="Cari pelanggan, perangkat, nomor HP" bind:value={search} /></label>
+  <label class="field search"><Icon name="search" /><input type="search" placeholder="Cari pelanggan, perangkat, nomor HP, nomor servis" bind:value={search} /></label>
 </div>
+
+{#if collected.length}
+  <section class="card card-pad found" aria-label="Servis yang sudah diambil">
+    <h2 class="section-title">Sudah diambil</h2>
+    {#each collected as t (t.id)}
+      <button class="ticket card" aria-current={selId === t.id} onclick={() => choose(t)}>
+        <span class="row"><b>{t.device || 'Perangkat'}</b><span class="muted t-body-s">{t.number}{t.temp_number ? ` (${t.temp_number})` : ''}</span></span>
+        <span class="row foot"><span>{t.customer}</span><span class="muted">{money(t)}</span></span>
+      </button>
+    {/each}
+  </section>
+{/if}
 
 <div class="board" class:one={lanes.length === 1} style="--n:{lanes.length}">
   {#each lanes as l (l.key)}
@@ -113,6 +135,7 @@
 {/if}
 
 <style>
+  .found { display: grid; gap: var(--s3); margin-bottom: var(--s4) }
   .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: var(--s4) }
   .summary div { padding: var(--s4) var(--s5); display: flex; flex-direction: column; gap: 2px; min-width: 0 }
   .summary div + div { border-left: 1px solid var(--outline-variant) }

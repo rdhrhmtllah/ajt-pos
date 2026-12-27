@@ -119,6 +119,11 @@ class ReceiptRendererTest {
         val ticketTemp = ReceiptRenderer.render(header, PaperWidth.MM58,
             ReceiptContent.Service(ticket.copy(id = "AJT-X", tempNumber = "S-Z2-0008"), false, "Rani")).preview()
         assertTrue(ticketTemp, ticketTemp.contains("S-Z2-0008") && ticketTemp.replace(Regex("\\s+"), " ").contains("nomor resmi menyusul"))
+
+        val ticketFinal = ticket.copy(id = "AJT-X", number = "SV-00042", tempNumber = "S-Z2-0008")
+        fun service(t: Ticket) = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Service(t, true, "Rani")).preview().replace(Regex("\\s+"), " ")
+        assertTrue(service(ticketFinal.copy(tempPrinted = 1)).contains("Pengganti nomor sementara S-Z2-0008"))
+        assertFalse(service(ticketFinal).contains("S-Z2-0008"))
     }
 
     @Test fun combinedReceiptHasBothSectionsAndOneTotal() {

@@ -56,9 +56,10 @@ class SyncEngineTest {
         val staff = Staff("Uji Robolectric", user)
 
         // Penjualan di A: nomor resmi PJ dari server, nomor sementara S-<kode HP>-NNNN tersimpan.
-        val all = a.store.inventory.first()
-        val names = all.groupingBy { it.name.trim().lowercase() }.eachCount()
-        val picked = all.first { names[it.name.trim().lowercase()] == 1 && (it.barcode == null || all.count { o -> o.barcode == it.barcode } == 1) && it.unitOfSale == UnitOfSale.PCS && it.purchaseUnit == null && it.minimum % 100 == 0L }
+        // Barang dibuat uji ini sendiri supaya tidak bergantung pada isi database uji.
+        val name = "Uji Robolectric " + java.util.UUID.randomUUID().toString().take(8)
+        a.store.saveProduct(null, ProductDraft(name, "Uji", UnitOfSale.PCS, "15000", "10000"), "", staff)
+        val picked = a.store.inventory.first().first { it.name == name }
         // Stok masuk di A dulu (juga menguji peristiwa stok masuk), lalu jual 1.
         a.store.receiveStock(picked.id, "5", false, (maxOf(picked.averageCost, 1) * 5).toString(), "Uji", staff,
             java.util.UUID.randomUUID().toString(), confirmed = true)
@@ -107,9 +108,46 @@ class SyncEngineTest {
         val final = a.db.dao().sale(offline.id)!!
         assertTrue(final.number!!.startsWith("PJ-"))
         assertEquals(offline.tempNumber, final.tempNumber)
-        assertTrue(a.sync.wasTemporary(offline.id))
+        assertEquals(1L, final.tempPrinted)
         b.sync.syncOnce()
-        assertEquals(final.number, b.db.dao().sale(offline.id)!!.number)
+        val other = b.db.dao().sale(offline.id)!!
+        assertEquals(final.number, other.number)
+        assertEquals("HP lain tahu struk sementara pernah dicetak", 1L, other.tempPrinted)
+        // Nomor di struk pelanggan ditemukan di HP mana pun: nomor sementara maupun resmi.
+        assertEquals(listOf(offline.id), b.store.salesByNumber(offline.tempNumber!!.lowercase(), 10).first().map { it.id })
+        assertEquals(offline.id, b.store.salesByNumber(final.number!!, 10).first().first().id)
+        assertTrue(b.store.salesByNumber("S-%", 10).first().isEmpty())
+
+        // Struk sementara tercetak setelah server telanjur menerima nota: penandanya menyusul.
+        val (late, _) = a.store.checkout(listOf(CartLine(a.db.dao().item(item.id)!!, 100)), 0, "", item.price, "",
+            java.util.UUID.randomUUID().toString(), staff)
+        a.sync.syncOnce()
+        assertNull(a.db.dao().sale(late.id)!!.tempPrinted)
+        a.sync.markOffline("Sale", late.id)
+        a.sync.syncOnce()
+        b.sync.syncOnce()
+        assertEquals(1L, a.db.dao().sale(late.id)!!.tempPrinted)
+        assertEquals(1L, b.db.dao().sale(late.id)!!.tempPrinted)
+
+        // Server menolak kiriman online (stok habis dijual B), tetapi struk sementara sudah tercetak: nota tetap diterima, tidak hilang.
+        val left = a.db.dao().item(item.id)!!.available
+        val aItem = a.db.dao().item(item.id)!!
+        val (sold, _) = b.store.checkout(listOf(CartLine(b.db.dao().item(item.id)!!, left)), 0, "", item.price * left / 100, "",
+            java.util.UUID.randomUUID().toString(), staff)
+        b.sync.syncOnce()
+        val (raced, _) = a.store.checkout(listOf(CartLine(aItem, 100)), 0, "", item.price, "", java.util.UUID.randomUUID().toString(), staff)
+        a.db.openHelper.writableDatabase.execSQL("INSERT INTO SyncApplying(x) VALUES (1)")
+        a.db.openHelper.writableDatabase.execSQL("UPDATE Sale SET tempPrinted = 1 WHERE id = ?", arrayOf<Any?>(raced.id))
+        a.db.openHelper.writableDatabase.execSQL("DELETE FROM SyncApplying")
+        a.sync.syncOnce()
+        val kept = a.db.dao().sale(raced.id)
+        assertNotNull("nota yang struknya sudah tercetak tidak boleh hilang", kept)
+        assertTrue(kept!!.number!!.startsWith("PJ-"))
+        assertEquals(1L, kept.tempPrinted)
+        b.sync.syncOnce()
+        assertEquals(kept.number, b.db.dao().sale(raced.id)!!.number)
+        for (id in listOf(sold.id, raced.id, late.id)) { b.store.voidSale(id, "Uji sinkron", "", staff); b.sync.syncOnce() }
+        a.sync.syncOnce()
 
         // Tiket servis: nomor SV dari server, tampil sama di B.
         val repairs = RepairRepository(b.db, b.store)

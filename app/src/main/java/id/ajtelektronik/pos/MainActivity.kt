@@ -438,6 +438,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         done(saved)
     }
     fun salesPage(limit: Int) = store.salesPage(limit)
+    fun salesByNumber(query: String, limit: Int) = store.salesByNumber(query, limit)
     fun auditPage(limit: Int) = store.auditPage(limit)
     suspend fun saleSequence(sale: Sale): Int {
         val day = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate()
@@ -744,7 +745,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             val day = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate()
             "$day #${saleSequence(sale).toString().padStart(3, '0')}"
         }
-        val replaces = sale.tempNumber?.takeIf { sale.number != null && serverSync?.wasTemporary(sale.id) == true }
+        val replaces = sale.tempNumber?.takeIf { sale.number != null && sale.tempPrinted == 1L }
         val opened = SaleReceipt(sale, lines ?: store.saleLines(sale.id), number, justPaid, replaces)
         receipt = opened
         if (justPaid && sale.voidedAt == null) autoPrint(PrintRequest.sale(opened))

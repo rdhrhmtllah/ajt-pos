@@ -25,6 +25,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/admin/ringkasan", get(ringkasan))
         .route("/api/admin/transaksi", get(transaksi))
         .route("/api/admin/transaksi/{id}", get(transaksi_detail))
+        .route("/api/admin/cari-nomor", get(cari_nomor))
         .route("/api/admin/stok", get(stok))
         .route("/api/admin/stok/{id}", get(stok_detail))
         .route("/api/admin/servis", get(servis))
@@ -279,6 +280,19 @@ async fn transaksi_detail(State(app): S, headers: HeaderMap, Path(id): Path<Stri
     let Some(s) = qy::sale(&**db, &id).await? else { return Ok(jerr(StatusCode::NOT_FOUND, "Transaksi tidak ditemukan.")) };
     let mut v = with_lines(&**db, vec![s]).await?;
     ok(json!({"sale": v.pop()}))
+}
+
+/// Lacak nomor di struk pelanggan: nomor resmi (PJ-/SV-) atau sementara (S-), tanpa batas tanggal.
+async fn cari_nomor(State(app): S, headers: HeaderMap, Query(q): Params) -> R {
+    let _m = need!(me(&app, &headers).await);
+    let term = param(&q, "q").trim();
+    if term.chars().count() < 3 {
+        return ok(json!({"sales": [], "tickets": []}));
+    }
+    const CAP: i64 = 20;
+    let db = app.pool.get().await?;
+    let sales = qy::sales_by_number(&**db, term, CAP).await?;
+    ok(json!({"sales": with_lines(&**db, sales).await?, "tickets": qy::tickets_by_number(&**db, term, CAP).await?}))
 }
 
 // ---------- stok ----------

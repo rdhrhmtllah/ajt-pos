@@ -19,6 +19,10 @@ Keputusan Tuan 2026-12-27 15:29 dan 15:34 WIB (lewat Joko, tugas T16).
   BEFORE INSERT dari tabel `counters` (UPDATE ... RETURNING, terkunci baris) + indeks UNIQUE. Tidak mungkin kembar.
 - HP offline: nomor sementara `S-<kode HP>-<urut>` (kode HP 2 huruf dari server saat terdaftar; urut lokal tidak pernah reset).
   Disimpan permanen di `tempNumber`. Struk offline: "NOTA SEMENTARA". Cetak ulang setelah final: nomor PJ + "Pengganti nota sementara S-..".
+- `tempPrinted = 1` hanya bila struk benar-benar tercetak dengan nomor sementara. Ikut sinkron, jadi cetak ulang dari HP mana pun dan web
+  menyebut nomor yang dipegang pelanggan. Bila tercetak saat kiriman sedang berjalan, penandanya menyusul (peristiwa `struk`), dan kiriman
+  yang ditolak dikirim ulang sekali sebagai peristiwa offline supaya notanya tidak hilang.
+- Pelacakan: web `GET /api/admin/cari-nomor?q=` (PJ-/SV-/S-, semua tanggal, termasuk servis yang sudah diambil); HP di Laporan > Nota dan Servis.
 - Tiket lama (`AJT-XXXX-XXXX`, dari aplikasi 0.8.x): nomornya = kodenya.
 
 ## Tabrakan (dua HP mengubah data yang sama)

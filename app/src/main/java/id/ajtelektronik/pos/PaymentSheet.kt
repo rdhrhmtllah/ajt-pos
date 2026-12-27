@@ -262,6 +262,9 @@ private fun ReceiptPanel(model: StoreViewModel, receipt: SaleReceipt, finish: ((
             if (!receipt.justPaid) Text(if (sale.voidedAt != null) "Nota dibatalkan" else "Rincian penjualan",
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Nota ${receipt.number}", style = MaterialTheme.typography.titleSmall)
+            receipt.replaces?.let {
+                Text("Pengganti nota sementara $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} WIB · ${sale.paymentMethod}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Petugas ${sale.operatorName} · ${receipt.lines.size} jenis barang",

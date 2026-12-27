@@ -467,6 +467,9 @@ internal class ServerSync(
         }
     }
 
+    /** Peristiwa yang sudah dikirim ulang karena struknya tercetak (lihat sendAll); penolakan berikutnya berlaku. */
+    private val resent = HashSet<String>()
+
     private class PendingEvent(val seq: Long, val id: String, val kind: String, val user: String, val approver: String?, val createdAt: Long, val offline: Boolean)
 
     private fun sendAll(server: String, token: String) {
@@ -499,10 +502,30 @@ internal class ServerSync(
             for (e in sent) {
                 val r = byId[e.id] ?: continue
                 database.runInTransaction {
+                    val printed = printedKeys(db, e.seq)
+                    val rejected = r.optString("status") == "ditolak"
+                    // Struk sementara tercetak saat kiriman ini berjalan, jadi server menilainya sebagai penjualan online.
+                    // Pelanggan sudah memegang struknya: kirim ulang sekali sebagai peristiwa offline.
+                    if (rejected && printed.isNotEmpty() && e.id !in resent) {
+                        val id = java.util.UUID.randomUUID().toString()
+                        resent += id
+                        db.execSQL("UPDATE SyncEvent SET id = ?, offline = 1 WHERE seq = ?", arrayOf<Any?>(id, e.seq))
+                        return@runInTransaction
+                    }
+                    val temps = printed.mapNotNull { k ->
+                        db.query("SELECT tempNumber FROM `${k.tbl}` WHERE id = ?", arrayOf(k.k1)).use { if (it.moveToFirst()) it.getString(0) else null }
+                    }
                     applyOfficial(db, r.optJSONArray("baris"), excludeEvent = e.seq)
-                    if (r.optString("status") == "ditolak") {
+                    if (rejected) {
                         val reason = r.optString("alasan").ifBlank { "Ditolak server." }
-                        notice(db, "${kindLabel(e.kind)} tidak disimpan: $reason", e.id)
+                        val label = kindLabel(e.kind) + if (temps.isEmpty()) "" else " ${temps.joinToString()}"
+                        notice(db, "$label tidak disimpan: $reason", e.id)
+                    } else {
+                        // Penanda struk belum ikut di kiriman tadi: susulkan.
+                        for (k in printed) {
+                            val kept = db.query("SELECT 1 FROM `${k.tbl}` WHERE id = ? AND tempPrinted IS NULL", arrayOf(k.k1)).use { it.moveToFirst() }
+                            if (kept) queuePrinted(db, k.tbl, k.k1, e.user)
+                        }
                     }
                     db.execSQL("DELETE FROM SyncOutbox WHERE ev = ${e.seq}")
                     db.execSQL("DELETE FROM SyncEvent WHERE seq = ${e.seq}")
@@ -578,6 +601,7 @@ internal class ServerSync(
         "barang" -> "Perubahan barang"
         "servis" -> "Perubahan servis"
         "migrasi" -> "Pengiriman data lama"
+        "struk" -> "Penanda struk sementara"
         else -> "Perubahan"
     }
 
@@ -814,18 +838,47 @@ internal class ServerSync(
         return result ?: NumberResult.Pending
     }
 
-    /** Struk sementara sudah dicetak untuk peristiwa ini: tandai offline agar server menerimanya walau stok ternyata kurang. */
-    fun markOffline(table: String, id: String) {
-        val temp = prefs.getStringSet(KEY_TEMP_PRINTED, emptySet()).orEmpty()
-        prefs.edit().putStringSet(KEY_TEMP_PRINTED, (temp + "$table:$id").toList().takeLast(2000).toSet()).apply()
-        runCatching {
-            database.openHelper.writableDatabase.execSQL(
-                "UPDATE SyncEvent SET offline = 1 WHERE seq IN (SELECT ev FROM SyncOutbox WHERE tbl = ? AND k1 = ?)", arrayOf<Any?>(table, id))
+    /**
+     * Struk bernomor sementara sudah dicetak untuk nota/tiket ini. Peristiwanya ditandai offline agar server menerimanya walau stok
+     * ternyata kurang, dan `tempPrinted` dicatat supaya nomor di tangan pelanggan bisa dilacak dari semua HP dan web.
+     */
+    suspend fun markOffline(table: String, id: String) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                database.runInTransaction {
+                    val db = database.openHelper.writableDatabase
+                    val waiting = db.query("SELECT 1 FROM SyncOutbox WHERE tbl = ? AND k1 = ? AND ev IS NOT NULL LIMIT 1", arrayOf(table, id)).use { it.moveToFirst() }
+                    if (waiting) {
+                        // Belum terkirim, atau sedang dikirim (lihat sendAll): ikut peristiwa yang ada.
+                        db.execSQL("UPDATE SyncEvent SET offline = 1 WHERE seq IN (SELECT ev FROM SyncOutbox WHERE tbl = ? AND k1 = ?)", arrayOf<Any?>(table, id))
+                        db.execSQL("INSERT INTO SyncApplying(x) VALUES (1)")
+                        try {
+                            db.execSQL("UPDATE `$table` SET tempPrinted = 1 WHERE id = ?", arrayOf<Any?>(id))
+                        } finally {
+                            db.execSQL("DELETE FROM SyncApplying")
+                        }
+                    } else {
+                        currentUser?.let { queuePrinted(db, table, id, it) }
+                    }
+                }
+            }
         }
+        kick()
     }
 
-    /** Nota/tiket ini sempat dicetak dengan nomor sementara di HP ini. */
-    fun wasTemporary(id: String, table: String = "Sale") = "$table:$id" in prefs.getStringSet(KEY_TEMP_PRINTED, emptySet()).orEmpty()
+    /** Kirim penanda `tempPrinted` sebagai peristiwa tersendiri (nota/tiketnya sudah diterima server). */
+    private fun queuePrinted(db: SupportSQLiteDatabase, table: String, id: String, user: String) {
+        db.execSQL("INSERT INTO SyncEvent(id, kind, user, createdAt, offline, open) VALUES (?, 'struk', ?, ?, 1, 1)",
+            arrayOf<Any?>(java.util.UUID.randomUUID().toString(), user, System.currentTimeMillis()))
+        db.execSQL("UPDATE `$table` SET tempPrinted = 1 WHERE id = ?", arrayOf<Any?>(id))
+        db.execSQL("UPDATE SyncEvent SET open = 0 WHERE open = 1")
+    }
+
+    /** Nota/tiket di peristiwa ini yang struknya sudah dicetak dengan nomor sementara. */
+    private fun printedKeys(db: SupportSQLiteDatabase, seq: Long): List<Key> = eventKeys(db, seq).filter { k ->
+        (k.tbl == "Sale" || k.tbl == "Ticket") &&
+            db.query("SELECT 1 FROM `${k.tbl}` WHERE id = ? AND tempPrinted = 1", arrayOf(k.k1)).use { it.moveToFirst() }
+    }
 
     private fun pendingEvents(): Int = runCatching {
         database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM SyncEvent WHERE open = 0").use { if (it.moveToFirst()) it.getInt(0) else 0 }
@@ -913,7 +966,6 @@ internal class ServerSync(
         private const val KEY_DEVICE_CODE = "kode-hp"
         private const val KEY_TEMP_SEQ = "urut-sementara"
         private const val KEY_SHARED_PROFILE = "setelan-toko-pusat"
-        private const val KEY_TEMP_PRINTED = "nota-sementara"
         private const val PULL_EVERY_MS = 30_000L
         private val RETRY_STEPS = longArrayOf(5_000, 15_000, 30_000, 60_000, 120_000, 300_000)
 

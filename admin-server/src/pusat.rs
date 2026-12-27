@@ -351,6 +351,10 @@ fn int(m: &Map<String, Value>, k: &str) -> Option<i64> {
 /// Izin yang dibutuhkan satu perubahan, ditentukan dari isinya (bukan dari label HP).
 fn needed(t: &str, op: &str, set: &Map<String, Value>, cur: Option<&Map<String, Value>>) -> Result<Vec<&'static str>, Fail> {
     let has = |c: &str| set.contains_key(c);
+    // Penanda bahwa struk bernomor sementara sudah dicetak: catatan dari HP pembuatnya, bukan perubahan nota atau tiket.
+    if matches!(t, "Sale" | "Ticket") && op == "u" && !set.is_empty() && set.keys().all(|c| c == "tempPrinted") {
+        return Ok(vec![]);
+    }
     Ok(match t {
         "Sale" if op == "i" => {
             let mut v = vec!["jual"];

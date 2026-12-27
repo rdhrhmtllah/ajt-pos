@@ -206,6 +206,7 @@ internal object ReceiptRenderer {
         text(ticket.device, bold = true)
         details(listOf("No. servis" to ticket.displayNumber, "Keluhan" to ticket.complaint))
         if (!ticket.numberFinal) text("Nomor servis sementara; nomor resmi menyusul.")
+        else if (ticket.number != null && ticket.tempPrinted == 1L) ticket.tempNumber?.let { text("Pengganti nomor sementara $it") }
         if (!content.pickup) {
             ticket.estimate?.let { pair("Estimasi biaya", number(it)) }
             return

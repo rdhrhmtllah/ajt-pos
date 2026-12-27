@@ -29,7 +29,7 @@
   // Detail: dari daftar bila ada, kalau tidak ambil langsung (mis. dibuka dari Ringkasan).
   let selId = $state(id || null)
   let fetched = $state(null)
-  const sel = $derived(data?.sales.find((s) => s.id === selId) ?? (fetched?.id === selId ? fetched : null))
+  const sel = $derived(data?.sales.find((s) => s.id === selId) ?? byNumber.sales.find((s) => s.id === selId) ?? (fetched?.id === selId ? fetched : null))
   let sheetError = $state('')
   $effect(() => {
     const want = selId
@@ -39,6 +39,18 @@
   const open = (s) => { selId = s.id; sheetError = ''; history.replaceState(null, '', `#transaksi/${s.id}`) }
   const close = () => { selId = null; sheetError = ''; history.replaceState(null, '', '#transaksi') }
 
+  // Nomor di struk pelanggan (PJ-… atau S-…) dicari di server, dari semua tanggal.
+  let byNumber = $state({ q: '', sales: [], error: '' })
+  $effect(() => {
+    const q = search.trim()
+    if (q.length < 3 || !/\d/.test(q)) { byNumber = { q: '', sales: [], error: '' }; return }
+    const t = setTimeout(() => get(`cari-nomor?q=${encodeURIComponent(q)}`).then(
+      (d) => { if (search.trim() === q) byNumber = { q, sales: d.sales, error: '' } },
+      (e) => { if (search.trim() === q) byNumber = { q, sales: [], error: e.message } }), 250)
+    return () => clearTimeout(t)
+  })
+  const isNumber = $derived(/^(pj|s)-/i.test(byNumber.q))
+
   const rows = $derived.by(() => {
     if (!data) return []
     const n = search.trim().toLowerCase()
@@ -46,6 +58,8 @@
     const v = { time: (s) => s.created_at, total: (s) => s.total, profit: (s) => (s.voided_at ? -1 : s.profit) }[sort.key]
     return list.toSorted((a, b) => (v(a) - v(b)) * sort.dir)
   })
+  // Yang dicari memang nomor nota: ringkasan dan daftar rentang (kosong) tidak ditampilkan.
+  const onlyNumber = $derived(isNumber || (byNumber.sales.length > 0 && !rows.length))
   const valid = $derived(rows.filter((s) => !s.voided_at))
   const sum = $derived(valid.reduce((a, s) => ({ total: a.total + s.total, profit: a.profit + s.profit }), { total: 0, profit: 0 }))
   const pay = $derived(Object.entries(valid.reduce((m, s) => ((m[s.payment_method || 'Tunai'] = (m[s.payment_method || 'Tunai'] || 0) + s.total), m), {})).sort((a, b) => b[1] - a[1]))
@@ -67,7 +81,7 @@
   <div class="seg" role="radiogroup" aria-label="Rentang">
     {#each RANGES as [k, l]}<button role="radio" aria-checked={range === k} onclick={() => (range = k)}>{#if range === k}<Icon name="check" size={18} />{/if}{l}</button>{/each}
   </div>
-  <label class="field search"><Icon name="search" /><input type="search" placeholder="Cari barang yang terjual" bind:value={search} /></label>
+  <label class="field search"><Icon name="search" /><input type="search" placeholder="Cari barang atau nomor nota" bind:value={search} /></label>
   <label class="field sel"><select bind:value={op} aria-label="Petugas"><option value="">Semua petugas</option>{#each data?.operators ?? [] as o}<option>{o}</option>{/each}</select></label>
   <label class="check"><input type="checkbox" bind:checked={showVoid} />Tampilkan yang dibatalkan</label>
 </div>
@@ -75,14 +89,31 @@
 {#if !data}
   <Status {error} onretry={load} />
 {:else}
+{#if !onlyNumber}
 <section class="card summary" aria-label="Ringkasan rentang" class:stale={loadedFor !== range}>
   <div><span>Penjualan</span><b>{rp(sum.total)}</b></div>
   <div><span>Transaksi</span><b>{valid.length}{#if rows.length > valid.length}<small>{' '}+ {rows.length - valid.length} batal</small>{/if}</b></div>
   <div><span>Rata-rata</span><b>{rp(valid.length ? sum.total / valid.length : 0)}</b></div>
   <div><span>Laba kotor</span><b>{rp(sum.profit)}{' '}<small class="tone-success">{pct(sum.profit, sum.total)}</small></b></div>
 </section>
-{#if data.capped}<p class="muted t-body-s cap">Menampilkan 2.000 transaksi terbaru di rentang ini.</p>{/if}
+{/if}
+{#if byNumber.sales.length || byNumber.error || isNumber}
+  <section class="card dl found" style="--cols: 180px minmax(0, 1fr) 120px" aria-label="Nota menurut nomor" aria-live="polite">
+    <div class="dl-head"><span>Nota dengan nomor ini</span><span></span><span class="r">Total</span></div>
+    {#each byNumber.sales as s (s.id)}
+      <button class="dl-row" aria-current={selId === s.id} onclick={() => open(s)}>
+        <span class="muted m-sub">{when(s.created_at, now)}</span>
+        <span class="m-main"><span class="strong" class:void={s.voided_at}>{s.number || 'Menunggu nomor'}{s.temp_number ? ` (${s.temp_number})` : ''}</span>{#if s.voided_at}<span class="badge danger tag">Batal</span>{/if}<small>{lineItems(s)} · {s.operator}</small></span>
+        <span class="r m-num strong" class:void={s.voided_at}>{rp(s.total)}</span>
+      </button>
+    {:else}
+      <div class="dl-empty">{#if byNumber.error}<b>Pencarian nomor gagal</b>{byNumber.error}{:else}<b>Nomor {byNumber.q} tidak ditemukan</b>Kalau struknya dari HP yang sedang offline, nota muncul setelah HP itu tersambung.{/if}</div>
+    {/each}
+  </section>
+{/if}
+{#if data.capped && !onlyNumber}<p class="muted t-body-s cap">Menampilkan 2.000 transaksi terbaru di rentang ini.</p>{/if}
 
+{#if !onlyNumber}
 <div class="layout">
   <section class="card dl" style="--cols: 112px minmax(0, 1fr) 120px 140px" aria-label="Daftar transaksi">
     <div class="dl-head"><span>{@render sortBtn('time', 'Waktu')}</span><span>Barang</span><span class="r">{@render sortBtn('total', 'Total')}</span><span class="r">{@render sortBtn('profit', 'Laba')}</span></div>
@@ -118,13 +149,14 @@
   </aside>
 </div>
 {/if}
+{/if}
 
 {#if selId && (sel || sheetError)}
   <Sheet title={sel ? rp(sel.total) : 'Transaksi'} subtitle={sel ? `${sel.number || 'Menunggu nomor'} · ${when(sel.created_at, now)} · ${sel.operator} · ${sel.payment_method || 'Tunai'}` : ''} onclose={close}>
     {#if !sel}<p class="muted">{sheetError}</p>
     {:else}
       {#if sel.voided_at}<p class="void-note"><Icon name="cancel" size={20} />Dibatalkan {sel.voided_by ? `oleh ${sel.voided_by}` : ''}{sel.void_reason ? `: ${sel.void_reason}` : ''}. Tidak dihitung di penjualan.</p>{/if}
-      {#if sel.temp_number}<p class="muted t-body-s">Dibuat saat HP offline dengan nota sementara {sel.temp_number}. Nomor resmi {sel.number}.</p>{/if}
+      {#if sel.temp_number}<p class="muted t-body-s">Struk pelanggan tercetak dengan nomor sementara {sel.temp_number}. Nomor resmi {sel.number}.</p>{/if}
       <dl class="facts">
         <div><dt>Subtotal</dt><dd>{rp(sel.subtotal)}</dd></div>
         <div><dt>Diskon</dt><dd>{sel.discount ? `−${rp(sel.discount)}` : '—'}</dd></div>
@@ -144,6 +176,7 @@
 {/if}
 
 <style>
+  .found { margin-bottom: var(--s4) }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-bottom: var(--s4) }
   .search { flex: 1 1 240px; max-width: 400px } .sel { width: 180px }
   .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: var(--s4); transition: opacity var(--dur) var(--ease) }

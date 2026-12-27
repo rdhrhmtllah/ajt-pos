@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -166,10 +167,25 @@ private fun Summary(model: StoreViewModel, openRepairs: () -> Unit, openStock: (
 
 @Composable
 private fun SalesList(model: StoreViewModel) {
-    var limit by rememberSaveable { mutableStateOf(60) }
-    val page by remember(limit) { model.salesPage(limit + 1) }.collectAsStateWithLifecycle(null)
+    var query by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        SearchRow(query, { query = it }, "Cari nomor nota (PJ- atau S-)", Modifier.padding(horizontal = Space.lg))
+        SalesResults(model, query.trim())
+    }
+}
+
+@Composable
+private fun SalesResults(model: StoreViewModel, query: String) {
+    var limit by rememberSaveable(query) { mutableStateOf(60) }
+    val page by remember(query, limit) {
+        if (query.isEmpty()) model.salesPage(limit + 1) else model.salesByNumber(query, limit + 1)
+    }.collectAsStateWithLifecycle(null)
     val loaded = page
     if (loaded == null) { Column(Modifier.padding(Space.lg)) { LoadingList(5) }; return }
+    if (loaded.isEmpty() && query.isNotEmpty()) {
+        EmptyState(Icons.Default.Search, "Nota tidak ditemukan", "Periksa lagi nomor di struk, misalnya PJ-2612-0042 atau S-K7-0012.")
+        return
+    }
     if (loaded.isEmpty()) {
         EmptyState(Icons.Default.DateRange, "Belum ada penjualan", "Nota akan muncul di sini setelah kasir menyelesaikan pembayaran.")
         return
@@ -193,14 +209,16 @@ private fun SalesList(model: StoreViewModel) {
         grouped.forEach { (date, list) ->
             item(key = "h-$date") {
                 val valid = list.filter { it.voidedAt == null }
-                SectionHeader(dayHeading.format(date), trailing = if (date == oldestDay && loaded.size > limit) "${valid.size}+ nota"
+                SectionHeader(dayHeading.format(date), trailing = if (query.isNotEmpty()) "${list.size} nota ditemukan" else if (date == oldestDay && loaded.size > limit) "${valid.size}+ nota"
                     else "${valid.size} nota · ${moneyLabel(valid.sumOf { it.total })}")
             }
             items(list, key = { it.id }) { sale ->
                 OutlinedPanel(Modifier.fillMaxWidth(), onClick = { model.showReceipt(sale) }) {
                     Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        AmountRow("Nota #%03d".format(numbers[sale.id] ?: 0), moneyLabel(sale.total), struck = sale.voidedAt != null)
+                        AmountRow("Nota ${sale.number ?: sale.tempNumber ?: "#%03d".format(numbers[sale.id] ?: 0)}", moneyLabel(sale.total), struck = sale.voidedAt != null)
                         if (sale.voidedAt != null) StatusChip(Tone.Danger, "Batal", Icons.Default.Close)
+                        if (sale.number != null && sale.tempPrinted == 1L && sale.tempNumber != null) Text("Struk sementara ${sale.tempNumber}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} · ${sale.operatorName}" +
                             (if (sale.discount > 0) " · potongan ${moneyLabel(sale.discount)}" else ""),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
