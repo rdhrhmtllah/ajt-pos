@@ -241,6 +241,9 @@ async fn api_sync(State(app): S, headers: HeaderMap, body: Bytes) -> R {
     let Ok(req) = serde_json::from_slice::<SyncRequest>(&body) else {
         return Ok(jerr(StatusCode::BAD_REQUEST, "Isi kiriman tidak valid."));
     };
+    if !crate::pusat::legacy_allowed(&**db, &device).await? {
+        return Ok(jerr(StatusCode::FORBIDDEN, "Versi aplikasi ini sudah tidak bisa mengirim data. Perbarui aplikasi, lalu login."));
+    }
     let now = now_ms();
     let tx = db.transaction().await?;
     match db::apply_changes(&tx, &device, now, &req.changes).await {

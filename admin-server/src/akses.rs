@@ -109,6 +109,8 @@ ON CONFLICT (id) DO NOTHING;
 -- Akun web admin yang sudah ada sebelum peran dikenal adalah pemilik (keputusan Tuan 2026-12-27). Sekali saja:
 -- akun baru tanpa peran tidak punya izin apa pun sampai diberi peran dari web admin.
 CREATE TABLE IF NOT EXISTS ajt_migrations (name TEXT PRIMARY KEY, at BIGINT NOT NULL);
+-- Saat data terpusat pertama dipasang: HP yang terdaftar setelahnya tidak boleh memakai jalur sinkron lama (lihat pusat.rs).
+INSERT INTO ajt_migrations (name, at) VALUES ('tutup-sinkron-lama', (extract(epoch from now()) * 1000)::bigint) ON CONFLICT DO NOTHING;
 DO $f$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM ajt_migrations WHERE name = 'peran-awal') THEN
     UPDATE users SET role = 'pemilik' WHERE role IS NULL;

@@ -70,6 +70,9 @@ Keputusan Tuan 2026-12-27 15:29 dan 15:34 WIB (lewat Joko, tugas T16).
   bertugas tidak berizin; server memeriksa izin penyetuju.
 - Setelan toko bersama (nama, alamat, WA, jam buka, penutup, garansi) datang dari web admin dan dikunci di HP. Printer, kertas, dan
   logo tetap per HP.
+- Batas jalur lama: `/api/v1/sync` hanya untuk HP yang terdaftar sebelum data terpusat dipasang dan belum pernah mengirim peristiwa v2
+  (selain itu 403). Peristiwa `migrasi` hanya menambah data dari sebelum login pertama di HP itu, maks 7 hari sejak login pertama; HP yang
+  terdaftar belakangan butuh akun berizin mengatur akun. Baris di luar itu dilewati, dicatat di log, dan tetap disimpan di HP.
 - Migrasi data lama: saat pertama login, antrean lama (0.8.x) dikirim lewat /api/v1/sync, lalu seluruh data lama HP dikirim sebagai
   peristiwa `migrasi` yang hanya menambah baris yang belum ada di server (tidak menimpa, tanpa cek stok). Setelah tarik pertama, data
   yang hanya ada di HP tidak dihapus; HP memberi tahu jumlahnya.

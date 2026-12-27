@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, device TEXT NOT NULL, username TEXT, kind TEXT, created_at BIGINT, received_at BIGINT NOT NULL,
   offline BOOLEAN NOT NULL DEFAULT false, status TEXT NOT NULL, reason TEXT, result JSONB);
 CREATE INDEX IF NOT EXISTS events_received ON events (received_at);
+CREATE INDEX IF NOT EXISTS events_device ON events (device);
 CREATE TABLE IF NOT EXISTS stock_flags (
   id BIGSERIAL PRIMARY KEY, product_id TEXT NOT NULL, event_id TEXT NOT NULL, device TEXT NOT NULL, username TEXT,
   available_after BIGINT NOT NULL, created_at BIGINT NOT NULL, resolved_at BIGINT, resolved_by TEXT, note TEXT);
@@ -190,6 +191,31 @@ pub async fn device_code(db: &impl tokio_postgres::GenericClient, device: &str) 
         }
     }
     Ok(device.chars().take(4).collect())
+}
+
+// ---------- HP lama ----------
+
+/// HP terdaftar sebelum data terpusat dipasang.
+async fn old_device(db: &impl tokio_postgres::GenericClient, device: &str) -> Result<bool, tokio_postgres::Error> {
+    Ok(db
+        .query_opt("SELECT 1 FROM devices d, ajt_migrations m WHERE d.id = $1 AND m.name = 'tutup-sinkron-lama' AND d.created_at < m.at", &[&device])
+        .await?
+        .is_some())
+}
+
+/// Jalur sinkron v1 tidak mengenal akun dan izin, jadi hanya untuk HP lama yang belum pernah mengirim peristiwa v2.
+pub async fn legacy_allowed(db: &impl tokio_postgres::GenericClient, device: &str) -> Result<bool, tokio_postgres::Error> {
+    Ok(old_device(db, device).await? && db.query_opt("SELECT 1 FROM events WHERE device = $1 LIMIT 1", &[&device]).await?.is_none())
+}
+
+const MIGRATION_DAYS: i64 = 7;
+
+/// Batas waktu data yang boleh dipindahkan HP ini tanpa cek izin: saat akun pertama kali login di HP itu. None bila tidak boleh:
+/// sudah lewat [MIGRATION_DAYS] hari, atau HP baru yang dipakai akun tanpa izin mengatur akun.
+async fn migration_until(db: &impl tokio_postgres::GenericClient, device: &str, user: &Access, now: i64) -> Result<Option<i64>, tokio_postgres::Error> {
+    let first: Option<i64> = db.query_one("SELECT MIN(created_at) FROM mobile_sessions WHERE device = $1", &[&device]).await?.get(0);
+    let Some(first) = first.filter(|t| now - t <= MIGRATION_DAYS * 86_400_000) else { return Ok(None) };
+    Ok((user.can("admin_kelola") || old_device(db, device).await?).then_some(first))
 }
 
 // ---------- tarik ----------
@@ -423,6 +449,9 @@ struct Applied {
     stock_products: HashSet<String>,
     numbers: Vec<Value>,
     cost_conflicts: Vec<String>,
+    /// Peristiwa migrasi: hanya data yang dibuat sebelum waktu ini (lihat migration_until), dan jumlah baris yang dilewati.
+    migrate_until: Option<i64>,
+    skipped: usize,
 }
 
 /// Terapkan satu perubahan. Tabrakan per kolom: nilai server sudah diubah pihak lain sejak dilihat HP dan berbeda dari nilai baru.
@@ -454,7 +483,8 @@ async fn apply_change(
     set.retain(|col, _| t.cols.contains(&col.as_str()) && !t.pk.contains(&col.as_str()));
     let cur = current(tx, t, &key, true).await?;
     // Migrasi data lama dari HP saat pertama pindah ke data terpusat: hanya menambah baris yang belum ada di server,
-    // tidak pernah menimpa atau menghapus. Tanpa cek izin agar data toko yang hanya ada di HP itu tidak hilang.
+    // tidak pernah menimpa atau menghapus. Tanpa cek izin agar data toko yang hanya ada di HP itu tidak hilang, jadi dibatasi:
+    // hanya saat HP pindah dan hanya data dari sebelum pindah. Baris di luar itu dilewati; HP tetap menyimpannya.
     if ev.kind == "migrasi" {
         if c.op != "i" {
             return Err(Reject("Migrasi hanya boleh menambah data.".into()));
@@ -463,6 +493,10 @@ async fn apply_change(
             return Ok(());
         }
         if cur.is_none() {
+            if !migratable(tx, t.name, &set, &c.k, device, out.migrate_until).await? {
+                out.skipped += 1;
+                return Ok(());
+            }
             let mut row = set.clone();
             for (j, p) in t.pk.iter().enumerate() {
                 row.insert((*p).into(), c.k[j].clone());
@@ -564,6 +598,23 @@ async fn apply_change(
     }
     out.keys.push((t, key));
     Ok(())
+}
+
+/// Bolehkah baris yang belum ada di server ini ditambahkan sebagai data lama HP?
+async fn migratable(tx: &Transaction<'_>, t: &str, set: &Map<String, Value>, k: &[Value], device: &str, until: Option<i64>) -> Result<bool, tokio_postgres::Error> {
+    let Some(until) = until else { return Ok(false) };
+    // Baris anak ikut induknya: induknya harus ada dan berasal dari HP ini.
+    let parent = match t {
+        "SaleLine" => Some(("Sale", text(set, "saleId"))),
+        "RepairPart" => Some(("Ticket", k.first().and_then(|v| v.as_str()).unwrap_or("").to_string())),
+        _ => None,
+    };
+    if let Some((table, id)) = parent {
+        let sql = format!("SELECT 1 FROM {} WHERE id = $1 AND \"_device\" = $2 AND \"createdAt\" < $3", q(table));
+        return Ok(tx.query_opt(&sql, &[&id, &device, &until]).await?.is_some());
+    }
+    let dated = db::table(t).map(|d| d.cols.contains(&"createdAt")).unwrap_or(false);
+    Ok(!dated || int(set, "createdAt").map(|at| at < until).unwrap_or(false))
 }
 
 fn conflict_label(t: &str) -> &'static str {
@@ -733,6 +784,17 @@ async fn official_rows(tx: &Transaction<'_>, ev: &Event) -> Result<Vec<Value>, t
     Ok(out)
 }
 
+/// Catatan server tentang satu peristiwa, di log aktivitas web admin.
+async fn audit(tx: &Transaction<'_>, id: &str, ev: &Event, device: &str, now: i64, description: &str) -> Result<(), tokio_postgres::Error> {
+    tx.execute(
+        r#"INSERT INTO "AuditEvent" (id, "operatorId", "operatorName", "referenceId", description, "createdAt", "_device", "_syncedAt")
+           VALUES ($1, $2, $2, $3, $4, $5, $6, $5)"#,
+        &[&id, &ev.user, &ev.id, &description, &now, &device],
+    )
+    .await?;
+    Ok(())
+}
+
 /// Terapkan kiriman peristiwa dari satu HP, berurutan. Jawaban per peristiwa.
 pub async fn push(db: &mut deadpool_postgres::Object, device: &str, events: Vec<Event>, now: i64) -> Result<Vec<Value>, PushError> {
     let mut results = Vec::new();
@@ -783,6 +845,9 @@ pub async fn push(db: &mut deadpool_postgres::Object, device: &str, events: Vec<
                 return Err(Reject(format!("Penyetuju {} belum login di HP ini atau sudah dinonaktifkan.", ev.approver)));
             }
             let mut applied = Applied::default();
+            if ev.kind == "migrasi" {
+                applied.migrate_until = migration_until(&*tx, device, acc, now).await?;
+            }
             for c in &ev.changes {
                 apply_change(&tx, device, acc, appr.as_ref(), &ev, c, now, &mut applied).await?;
             }
@@ -835,6 +900,10 @@ pub async fn push(db: &mut deadpool_postgres::Object, device: &str, events: Vec<
                     )
                     .await?;
                 }
+                if applied.skipped > 0 {
+                    audit(&tx, &format!("lewati-{}", ev.id), &ev, device, now,
+                        &format!("{} data lama dari HP ini tidak dipindahkan: dibuat setelah HP pindah, atau HP tidak berhak memindahkan data", applied.skipped)).await?;
+                }
                 let result = json!({"nomor": applied.numbers, "stokMinus": flags.iter().map(|(p, a)| json!({"productId": p, "tersedia": a})).collect::<Vec<_>>()});
                 tx.execute(
                     "INSERT INTO events (id, device, username, kind, created_at, received_at, offline, status, result) VALUES ($1,$2,$3,$4,$5,$6,$7,'diterima',$8)",
@@ -861,12 +930,8 @@ pub async fn push(db: &mut deadpool_postgres::Object, device: &str, events: Vec<
                 )
                 .await?;
                 // Catat di log aktivitas agar terlihat di web admin.
-                tx.execute(
-                    r#"INSERT INTO "AuditEvent" (id, "operatorId", "operatorName", "referenceId", description, "createdAt", "_device", "_syncedAt")
-                       VALUES ($1, $2, $2, $3, $4, $5, $6, $5)"#,
-                    &[&format!("tolak-{}", ev.id), &ev.user, &ev.id, &format!("Server menolak {}: {reason}", if ev.kind.is_empty() { "perubahan" } else { &ev.kind }), &now, &device],
-                )
-                .await?;
+                audit(&tx, &format!("tolak-{}", ev.id), &ev, device, now,
+                    &format!("Server menolak {}: {reason}", if ev.kind.is_empty() { "perubahan" } else { &ev.kind })).await?;
                 let rows = official_rows(&tx, &ev).await?;
                 tx.commit().await?;
                 results.push(json!({"id": ev.id, "status": "ditolak", "alasan": reason, "baris": rows}));

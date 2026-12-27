@@ -3,12 +3,13 @@
 
 Membuktikan: nomor nota/servis dari server tanpa kembar saat dipakai bersamaan, dua klien melihat data yang sama,
 tabrakan tidak saling menimpa diam-diam, stok tidak bisa terjual dua kali saat online, izin peran ditegakkan,
-kirim ulang aman, dan aplikasi lama (sinkron v1) tetap diterima.
+kirim ulang aman, dan jalur aplikasi lama (sinkron v1) serta pindah data tidak bisa dipakai melewati izin.
 """
-import json, sys, threading, time, uuid, urllib.request, urllib.error, collections
+import json, subprocess, sys, threading, time, uuid, urllib.request, urllib.error, collections
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:18798"
 KEY = open(sys.argv[2]).read().strip() if len(sys.argv) > 2 else ""
+DB = sys.argv[3] if len(sys.argv) > 3 else "ajt_pos_uji"
 ok_count = 0
 fail = []
 
@@ -48,6 +49,7 @@ class Hp:
         st, r = call("POST", "/api/v1/daftar", {"key": KEY, "name": name})
         assert st == 200, r
         self.token = r["token"]
+        self.id = r["deviceId"]
         self.name = name
         self.since = 0
         self.state = collections.defaultdict(dict)  # tabel -> kunci -> baris
@@ -110,6 +112,13 @@ def sale_changes(user, product, qty=100, price=1000, discount=0, temp=None):
     move = {"id": str(uuid.uuid4()), "productId": product, "quantityDelta": -qty, "kind": "JUAL", "referenceId": sid,
             "operatorId": user, "createdAt": now()}
     return sid, [ins("Sale", sale), ins("SaleLine", line), ins("StockMovement", move)]
+
+
+def jadikan_hp_lama(hp):
+    """HP terdaftar sebelum data terpusat dipasang (hanya di database uji: argumen ke-3, nama harus berakhiran _uji)."""
+    assert DB.endswith("_uji"), "hanya untuk database uji"
+    subprocess.run(["docker", "exec", "ajt-pos-db", "psql", "-U", "ajt", "-d", DB, "-qc",
+                    f"UPDATE devices SET created_at = 0 WHERE id = '{hp.id}'"], check=True)
 
 
 class Admin:
@@ -314,22 +323,63 @@ def main():
     st, _ = call("GET", "/api/admin/cari-nomor?q=" + printed)
     check("web: pencarian butuh login", st == 401, st)
 
-    # 8) Aplikasi lama (sinkron v1) tetap diterima dan notanya bernomor.
+    # 8) Jalur sinkron lama (v1): hanya HP lama yang belum pindah. Tidak bisa dipakai melewati login dan izin.
+    print("Jalur sinkron lama")
     old = str(uuid.uuid4())
-    st, r = call("POST", "/api/v1/sync", {"seq": 1, "changes": [{"t": "Sale", "op": "u", "k": [old], "r": {
-        "id": old, "operatorId": "x", "operatorName": "HP lama", "createdAt": now(), "subtotal": 1, "discount": 0, "total": 1,
-        "cashReceived": 1, "paymentMethod": "TUNAI"}}]}, a.token)
-    check("sinkron v1 (aplikasi 0.8.x) tetap diterima", st == 200, r)
+    v1sale = lambda i: {"seq": 1, "changes": [{"t": "Sale", "op": "u", "k": [i], "r": {
+        "id": i, "operatorId": "x", "operatorName": "HP lama", "createdAt": now(), "subtotal": 1, "discount": 0, "total": 1,
+        "cashReceived": 1, "paymentMethod": "TUNAI"}}]}
+    baru, lama = Hp("Klien uji HP baru"), Hp("Klien uji HP lama")
+    jadikan_hp_lama(lama)
+    st, r = call("POST", "/api/v1/sync", v1sale(str(uuid.uuid4())), baru.token)
+    check("HP baru tanpa login ditolak di jalur lama", st == 403 and "Perbarui" in r.get("error", ""), (st, r))
+    st, r = call("POST", "/api/v1/sync", v1sale(old), lama.token)
+    check("HP lama (aplikasi 0.8.x) tetap bisa mengirim", st == 200, (st, r))
+    lama.login("kasir1", "sandi-uji-kasir-1")
+    st, r = call("POST", "/api/v1/sync", v1sale(old), lama.token)
+    check("antrean lama masih diterima sesaat setelah login", st == 200, (st, r))
 
-    # 9) Migrasi data lama HP: hanya menambah yang belum ada, tidak menimpa.
+    # 9) Pindah data lama HP: hanya menambah data dari sebelum pindah, tidak menimpa, tidak bisa untuk data baru.
+    print("Pindah data lama")
     a.pull()
-    newp = str(uuid.uuid4())
+    LAMA = 1700000000000
+    def barang(name):
+        i = str(uuid.uuid4())
+        return i, ins("Product", {"id": i, "name": name + " " + i[:6], "category": "Uji", "unit": "PCS", "price": 5, "averageCost": 1, "minimum": 0,
+                                  "barcode": None, "purchaseUnit": None, "purchaseFactor": None})
+    def nota(at):
+        i, ch = sale_changes("kasir1", big)
+        ch = ch[:2]
+        ch[0]["set"]["createdAt"] = at
+        return i, ch
     stale = dict(a.state["Product"][(big,)]); stale["price"] = 1
-    x = b.send([ev("teknisi1", [ins("Product", stale), ins("Product", {"id": newp, "name": "Barang lama HP", "category": "Uji", "unit": "PCS",
-        "price": 5, "averageCost": 1, "minimum": 0, "barcode": None, "purchaseUnit": None, "purchaseFactor": None})], kind="migrasi")])[0]
+    newp, cp = barang("Barang lama HP")
+    s_old, ch_old = nota(LAMA)
+    s_new, ch_new = nota(now() + 3600_000)
+    # HP memindahkan nota lama beserta barisnya, dan satu nota bertanggal setelah pindah.
+    x = lama.send([ev("kasir1", [ins("Product", stale), cp, ch_old[0], ch_new[0], ch_old[1], ch_new[1]], kind="migrasi")])[0]
     a.pull()
-    check("migrasi: barang lama HP ditambahkan", x["status"] == "diterima" and (newp,) in a.state["Product"], x)
-    check("migrasi: tidak menimpa data server", a.state["Product"][(big,)]["price"] == 1200, a.state["Product"][(big,)])
+    lines = {r["saleId"] for r in a.state["SaleLine"].values()}
+    check("data lama HP lama ditambahkan", x["status"] == "diterima" and (newp,) in a.state["Product"] and (s_old,) in a.state["Sale"] and s_old in lines, x)
+    check("tidak menimpa data server", a.state["Product"][(big,)]["price"] == 1200, a.state["Product"][(big,)])
+    check("nota baru tidak bisa masuk lewat jalur pindah data", (s_new,) not in a.state["Sale"] and s_new not in lines)
+    check("yang dilewati tercatat di log pemilik", any("data lama" in r["description"] and r["_"] for r in
+          [dict(v, _=v["referenceId"] == x["id"]) for v in a.state["AuditEvent"].values()]))
+    extra = dict(ch_old[1]["set"], id=str(uuid.uuid4()), saleId=sid)
+    lama.send([ev("kasir1", [ins("SaleLine", extra)], kind="migrasi")])
+    a.pull()
+    check("tidak bisa menambah baris ke nota HP lain", (extra["id"],) not in a.state["SaleLine"])
+    st, r = call("POST", "/api/v1/sync", v1sale(old), lama.token)
+    check("jalur lama tertutup setelah HP pindah", st == 403, (st, r))
+    p1, c1 = barang("Selundupan")
+    s1, n1 = nota(LAMA)
+    b.send([ev("teknisi1", [c1, *n1], kind="migrasi")])
+    a.pull()
+    check("HP baru dengan akun biasa tidak bisa memakai jalur pindah data", (p1,) not in a.state["Product"] and (s1,) not in a.state["Sale"])
+    p2, c2 = barang("Barang HP baru pemilik")
+    b.send([ev("pemilik-uji", [c2], kind="migrasi")])
+    a.pull()
+    check("HP baru dengan akun pemilik boleh memindahkan data lama", (p2,) in a.state["Product"])
 
     # 10) Dua klien melihat data yang sama.
     a.pull(); b.pull()
