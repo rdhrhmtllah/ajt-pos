@@ -20,6 +20,8 @@ pub struct App {
     pub web_dir: PathBuf,
     /// Folder APK pembaruan: terbaru.json + berkas APK yang disebutnya (lihat terbitkan-apk.sh).
     pub apk_dir: PathBuf,
+    /// Kunci pendaftaran otomatis HP (kosong = pendaftaran otomatis mati, hanya kode pairing).
+    pub enroll_key: String,
 }
 
 pub type S = State<Arc<App>>;
@@ -54,6 +56,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{page}", get(old_page))
         .merge(crate::api::routes())
         .route("/api/v1/pair", post(api_pair))
+        .route("/api/v1/daftar", post(api_enroll))
         .route("/api/v1/sync", post(api_sync))
         .route("/api/v1/status", get(api_status))
         .route("/api/v1/aplikasi/terbaru", get(api_app_latest))
@@ -181,6 +184,36 @@ async fn api_pair(State(app): S, body: Bytes) -> R {
         Err(auth::PairError::Locked) => Ok(jerr(StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak percobaan. Tunggu beberapa menit.")),
         Err(auth::PairError::Db(e)) => {
             eprintln!("pair: {e}");
+            Ok(jerr(StatusCode::INTERNAL_SERVER_ERROR, "Server gagal mendaftarkan perangkat."))
+        }
+    }
+}
+
+async fn api_enroll(State(app): S, body: Bytes) -> R {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        #[serde(default)]
+        key: String,
+        #[serde(default)]
+        name: String,
+    }
+    if app.enroll_key.is_empty() {
+        return Ok(jerr(StatusCode::FORBIDDEN, "Pendaftaran otomatis tidak aktif. Pakai kode pairing dari web admin."));
+    }
+    if body.len() > 4096 {
+        return Ok(jerr(StatusCode::PAYLOAD_TOO_LARGE, "Permintaan terlalu besar."));
+    }
+    let Ok(b) = serde_json::from_slice::<Body>(&body) else { return Ok(jerr(StatusCode::BAD_REQUEST, "Permintaan tidak valid.")) };
+    let mut db = app.pool.get().await?;
+    match auth::enroll_device(&mut db, &app.enroll_key, &b.key, &b.name).await {
+        Ok((id, token)) => {
+            eprintln!("perangkat baru (otomatis) {id} ({:?})", b.name);
+            Ok(Json(json!({"deviceId": id, "token": token})).into_response())
+        }
+        Err(auth::PairError::BadCode) => Ok(jerr(StatusCode::FORBIDDEN, "Aplikasi ini tidak dikenali server. Pakai kode pairing dari web admin.")),
+        Err(auth::PairError::Locked) => Ok(jerr(StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak pendaftaran. Tunggu sebentar lalu coba lagi.")),
+        Err(auth::PairError::Db(e)) => {
+            eprintln!("daftar: {e}");
             Ok(jerr(StatusCode::INTERNAL_SERVER_ERROR, "Server gagal mendaftarkan perangkat."))
         }
     }

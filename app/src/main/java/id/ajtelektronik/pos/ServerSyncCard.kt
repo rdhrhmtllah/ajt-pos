@@ -35,9 +35,12 @@ internal fun ServerSyncCard(sync: ServerSync, ownerMode: Boolean) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmUnpair by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(false) }
     OutlinedPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             when {
+                !s.paired && s.enrolling -> StatusChip(Tone.Info, "Menghubungkan…")
+                !s.paired && s.canEnroll && s.lastError != null -> StatusChip(Tone.Warning, "Belum tersambung")
                 !s.paired -> StatusChip(Tone.Neutral, "Belum terhubung")
                 s.lastError != null -> StatusChip(Tone.Warning, if (s.pending > 0) "${s.pending} perubahan menunggu" else "Ada kendala")
                 s.pending > 0 || s.sending -> StatusChip(Tone.Info, "Mengirim ${s.pending} perubahan")
@@ -63,6 +66,21 @@ internal fun ServerSyncCard(sync: ServerSync, ownerMode: Boolean) {
                         TextButton(onClick = { confirmUnpair = false }) { Text("Batal") }
                         Button(onClick = { confirmUnpair = false; scope.launch { sync.unpair() } }) { Text("Putuskan") }
                     }
+                }
+            } else if (s.canEnroll && !manual) {
+                Text("HP ini terhubung otomatis ke server pusat, tanpa kode pairing. Seluruh data di HP dikirim sekali, setelah itu setiap transaksi langsung terkirim.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                s.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    OutlinedButton(onClick = { sync.enrollIfNeeded() }, enabled = !s.enrolling, modifier = Modifier.heightIn(min = Space.tap)) { Text("Coba lagi") }
+                    if (ownerMode) TextButton(onClick = { manual = true }, modifier = Modifier.heightIn(min = Space.tap)) { Text("Pakai kode pairing") }
+                }
+            } else if (sync.hasEnrollKey && !manual && ownerMode) {
+                Text("HP ini sengaja diputuskan dari server pusat. Data tetap tersimpan di HP.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    Button(onClick = { sync.reconnect() }, modifier = Modifier.heightIn(min = Space.tap)) { Text("Hubungkan lagi") }
+                    TextButton(onClick = { manual = true }, modifier = Modifier.heightIn(min = Space.tap)) { Text("Pakai kode pairing") }
                 }
             } else if (!ownerMode) {
                 Text("Data saat ini hanya tersimpan di HP ini. Buka mode pemilik untuk menghubungkan ke server pusat.",

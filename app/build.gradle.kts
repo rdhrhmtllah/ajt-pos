@@ -17,9 +17,15 @@ android {
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 23
-        versionName = "0.8.8"
+        versionCode = 24
+        versionName = "0.8.9"
     }
+
+    // Kunci pendaftaran otomatis ke server pusat (enroll.properties: key=...). Tidak di-commit; tanpa berkas ini HP memakai kode pairing.
+    val enrollFile = rootProject.file("enroll.properties")
+    val enroll = Properties().apply { if (enrollFile.exists()) enrollFile.inputStream().use(::load) }
+    defaultConfig.buildConfigField("String", "ENROLL_KEY", "\"" + enroll.getProperty("key", "").trim() + "\"")
+    buildFeatures { buildConfig = true }
 
     val keystoreFile = rootProject.file("keystore.properties")
     val keystore = Properties().apply { if (keystoreFile.exists()) keystoreFile.inputStream().use(::load) }

@@ -204,6 +204,37 @@ pub async fn pair_device(db: &mut deadpool_postgres::Object, code: &str, name: &
     Ok((id, token))
 }
 
+/// Pendaftaran otomatis HP kasir dengan kunci pendaftaran yang tertanam di APK (tanpa kode pairing).
+/// Kunci salah dikunci seperti kode pairing; paling banyak 20 HP baru per jam agar kunci yang bocor tidak bisa dipakai membanjiri.
+pub async fn enroll_device(db: &mut deadpool_postgres::Object, expected: &str, key: &str, name: &str) -> Result<(String, String), PairError> {
+    if locked(&***db, "daftar").await {
+        return Err(PairError::Locked);
+    }
+    let ok = !expected.is_empty() && bool::from(expected.as_bytes().ct_eq(key.trim().as_bytes()));
+    if !ok {
+        note_failure(&***db, "daftar", 10, LOCKOUT_MS).await;
+        return Err(PairError::BadCode);
+    }
+    let recent: i64 = db
+        .query_one("SELECT COUNT(*) FROM devices WHERE created_at > $1", &[&(now_ms() - 3_600_000)])
+        .await?
+        .get(0);
+    if recent >= 20 {
+        return Err(PairError::Locked);
+    }
+    let mut name: String = name.trim().chars().take(60).collect();
+    if name.is_empty() {
+        name = "HP kasir".into();
+    }
+    let (id, token) = (random_token(9), random_token(32));
+    db.execute(
+        "INSERT INTO devices (id, name, token_hash, created_at) VALUES ($1, $2, $3, $4)",
+        &[&id, &name, &hash_token(&token), &now_ms()],
+    )
+    .await?;
+    Ok((id, token))
+}
+
 pub async fn device_for_token(db: &impl GenericClient, token: &str) -> Option<String> {
     if token.is_empty() {
         return None;

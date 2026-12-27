@@ -18,6 +18,7 @@ fn usage() -> ! {
   ajt-admin serve [ALAMAT]        default 127.0.0.1:18797; dibuka ke tailnet lewat tailscale serve
                                   AJT_WEB_DIR = folder hasil build web admin (bawaan: ../web dari bin/)
                                   AJT_APK_DIR = folder APK pembaruan HP (bawaan: ../apk dari bin/)
+                                  AJT_ENROLL_KEY_FILE = kunci pendaftaran otomatis HP (bawaan: ~/.config/ajt-pos-admin/enroll.key)
   ajt-admin user add NAMA         sandi dibaca dari stdin (minimal 10 karakter)
   ajt-admin user list
   ajt-admin pair-code             buat kode pairing HP (berlaku 10 menit)"
@@ -62,7 +63,13 @@ async fn main() {
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|| web_dir.parent().map(|d| d.join("apk")).unwrap_or_else(|| "apk".into()));
             eprintln!("aplikasi web dari {}, APK dari {}", web_dir.display(), apk_dir.display());
-            let app = Arc::new(web::App { pool, web_dir, apk_dir });
+            // Kunci pendaftaran otomatis HP: satu baris di AJT_ENROLL_KEY_FILE (bawaan ~/.config/ajt-pos-admin/enroll.key).
+            let key_file = std::env::var_os("AJT_ENROLL_KEY_FILE").map(std::path::PathBuf::from).unwrap_or_else(|| {
+                std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config/ajt-pos-admin/enroll.key")
+            });
+            let enroll_key = std::fs::read_to_string(&key_file).map(|s| s.trim().to_string()).unwrap_or_default();
+            eprintln!("pendaftaran otomatis HP: {}", if enroll_key.is_empty() { "mati" } else { "aktif" });
+            let app = Arc::new(web::App { pool, web_dir, apk_dir, enroll_key });
             let listener = tokio::net::TcpListener::bind(&addr).await.unwrap_or_else(|e| {
                 eprintln!("tidak bisa mendengar di {addr}: {e}");
                 std::process::exit(1)

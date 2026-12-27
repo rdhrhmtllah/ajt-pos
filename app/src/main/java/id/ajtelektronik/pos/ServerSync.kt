@@ -83,6 +83,10 @@ internal data class SyncStatus(
     val sending: Boolean = false,
     val lastSuccessAt: Long = 0,
     val lastError: String? = null,
+    /** Sedang mendaftar otomatis ke server (HP baru, tanpa kode pairing). */
+    val enrolling: Boolean = false,
+    /** Bisa mendaftar otomatis: APK membawa kunci pendaftaran dan HP tidak sengaja diputuskan. */
+    val canEnroll: Boolean = false,
 )
 
 /**
@@ -112,6 +116,62 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
             })
         }
         kick()
+        enrollIfNeeded()
+    }
+
+    /** HP baru langsung terhubung ke server pusat tanpa kode pairing, bila APK membawa kunci pendaftaran. */
+    fun enrollIfNeeded() {
+        if (!autoEnroll()) return
+        scope.launch {
+            var attempt = 0
+            while (autoEnroll()) {
+                val result = runCatching { enroll() }
+                if (result.isSuccess) return@launch
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                status = status.copy(enrolling = false, lastError = describe(error))
+                // Kunci ditolak (APK lama/kunci diganti): berhenti, pemilik bisa memakai kode pairing.
+                if (error is ServerError && error.status == 403) return@launch
+                delay(RETRY_STEPS[attempt.coerceAtMost(RETRY_STEPS.lastIndex)])
+                attempt++
+            }
+        }
+    }
+
+    /** Setelah sengaja diputuskan: izinkan lagi pendaftaran otomatis (tombol Hubungkan lagi). */
+    fun reconnect() {
+        prefs.edit().remove(KEY_MANUAL_OFF).apply()
+        refreshStatus()
+        enrollIfNeeded()
+    }
+
+    val hasEnrollKey get() = BuildConfig.ENROLL_KEY.isNotBlank()
+
+    private fun autoEnroll() = BuildConfig.ENROLL_KEY.isNotBlank() && prefs.getString(KEY_TOKEN, null) == null && !prefs.getBoolean(KEY_MANUAL_OFF, false)
+
+    private suspend fun enroll() = lock.withLock {
+        withContext(Dispatchers.IO) {
+            if (!autoEnroll()) return@withContext
+            status = status.copy(enrolling = true, lastError = null)
+            val name = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()
+            val response = post("$DEFAULT_SERVER/api/v1/daftar", JSONObject().put("key", BuildConfig.ENROLL_KEY).put("name", name), null)
+            connect(DEFAULT_SERVER, response)
+        }
+        kick()
+    }
+
+    /** Simpan token, pasang antrean, dan antrekan seluruh data lama sekali. */
+    private suspend fun connect(server: String, response: JSONObject) {
+        val token = response.optString("token").takeIf { it.isNotBlank() } ?: error("Server tidak mengirim token.")
+        database.withTransaction {
+            val db = database.openHelper.writableDatabase
+            SyncSchema.uninstall(db)
+            SyncSchema.install(db)
+            SyncSchema.enqueueAll(db)
+        }
+        prefs.edit().putString(KEY_SERVER, server).putString(KEY_TOKEN, token).remove(KEY_LAST_OK).remove(KEY_MANUAL_OFF).apply()
+        status = SyncStatus(paired = true, server = server)
+        refreshStatus()
     }
 
     /** Minta pengiriman segera (perubahan baru, jaringan kembali, atau tombol Kirim sekarang). */
@@ -207,16 +267,7 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
         withContext(Dispatchers.IO) {
             val server = normalizeServer(serverInput)
             val response = post("$server/api/v1/pair", JSONObject().put("code", code.trim()).put("name", deviceName), null)
-            val token = response.optString("token").takeIf { it.isNotBlank() } ?: error("Server tidak mengirim token.")
-            database.withTransaction {
-                val db = database.openHelper.writableDatabase
-                SyncSchema.uninstall(db)
-                SyncSchema.install(db)
-                SyncSchema.enqueueAll(db)
-            }
-            prefs.edit().putString(KEY_SERVER, server).putString(KEY_TOKEN, token).remove(KEY_LAST_OK).apply()
-            status = SyncStatus(paired = true, server = server)
-            refreshStatus()
+            connect(server, response)
         }
         kick()
     }
@@ -226,7 +277,8 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
         withContext(Dispatchers.IO) {
             retryJob?.cancel()
             database.withTransaction { SyncSchema.uninstall(database.openHelper.writableDatabase) }
-            prefs.edit().remove(KEY_TOKEN).remove(KEY_LAST_OK).apply()
+            // Diputuskan dengan sengaja: jangan langsung mendaftar otomatis lagi.
+            prefs.edit().remove(KEY_TOKEN).remove(KEY_LAST_OK).putBoolean(KEY_MANUAL_OFF, true).apply()
             status = SyncStatus(server = prefs.getString(KEY_SERVER, "") ?: "")
         }
     }
@@ -237,11 +289,11 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
             database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM SyncOutbox").use { if (it.moveToFirst()) it.getInt(0) else 0 }
         }.getOrDefault(0)
         status = status.copy(paired = paired, server = prefs.getString(KEY_SERVER, null) ?: DEFAULT_SERVER, pending = pending,
-            lastSuccessAt = prefs.getLong(KEY_LAST_OK, 0))
+            lastSuccessAt = prefs.getLong(KEY_LAST_OK, 0), canEnroll = autoEnroll())
     }
 
     private class Unauthorized(message: String) : Exception(message)
-    private class ServerError(message: String) : Exception(message)
+    private class ServerError(message: String, val status: Int = 0) : Exception(message)
 
     private fun post(url: String, body: JSONObject, token: String?): JSONObject {
         val conn = URL(url).openConnection() as HttpURLConnection
@@ -260,7 +312,7 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
             return when {
                 code in 200..299 -> json
                 code == 401 -> throw Unauthorized(message)
-                else -> throw ServerError(message)
+                else -> throw ServerError(message, code)
             }
         } finally {
             conn.disconnect()
@@ -281,6 +333,7 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
         private const val KEY_SERVER = "server"
         private const val KEY_TOKEN = "token"
         private const val KEY_LAST_OK = "terakhir-ok"
+        private const val KEY_MANUAL_OFF = "diputus-manual"
         private val RETRY_STEPS = longArrayOf(5_000, 15_000, 30_000, 60_000, 120_000, 300_000)
 
         fun prefsFor(context: Context) = context.getSharedPreferences("server-pusat", Context.MODE_PRIVATE)
