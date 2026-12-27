@@ -129,6 +129,16 @@ class Admin:
         except urllib.error.HTTPError as e:
             return e.code, {"error": e.read().decode(errors="replace")[:200]}
 
+    def post(self, path, body):
+        csrf = self.get("/api/admin/sesi")[1]["csrf"]
+        req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Cookie": self.cookie, "x-csrf": csrf})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            return e.code, {"error": e.read().decode(errors="replace")[:200]}
+
 
 def main():
     print("Server:", BASE)
@@ -229,6 +239,22 @@ def main():
     x = a.send([ev("kasir1", [{"t": "StoreProfile", "op": "u", "k": [1], "base": 0, "set": {"storeName": "X"}, "was": {}}])])[0]
     check("setelan toko tidak bisa diubah dari HP", x["status"] == "ditolak" and "web admin" in x["alasan"], x)
 
+    # 4b) Satu akun merangkap teknisi dan kasir lewat peran bawaan.
+    admin = Admin("pemilik-uji", "sandi-uji-pemilik")
+    st, r = admin.post("/api/admin/pengguna", {"nama": "rangkap-uji", "tampil": "Rangkap Uji", "peran": "teknisi_kasir", "sandi": "sandi-uji-rangkap", "ulang": "sandi-uji-rangkap"})
+    check("peran Teknisi + Kasir bisa diberikan ke satu akun", st == 200, (st, r))
+    st, r = b.login("rangkap-uji", "sandi-uji-rangkap")
+    x = b.send([ev("rangkap-uji", sale_changes("rangkap-uji", big)[1], kind="jual")])[0] if st == 200 else r
+    check("akun rangkap boleh jualan", x.get("status") == "diterima", x)
+    rt = {"id": str(uuid.uuid4()), "customer": "Pelanggan Uji", "phone": "0800", "address": "", "device": "HP Uji", "complaint": "mati",
+          "createdAt": now(), "stage": "RECEIVED", "technician": "", "cancelled": 0, "revision": 0}
+    if st == 200:
+        b.send([ev("rangkap-uji", [ins("Ticket", rt)])])
+        b.pull()
+        x = b.send([ev("rangkap-uji", [{"t": "Ticket", "op": "u", "k": [rt["id"]], "base": b.rev[("Ticket", (rt["id"],))],
+                                        "set": {"stage": "WORKING", "technician": "Rangkap Uji"}, "was": {"stage": "RECEIVED", "technician": ""}}])])[0]
+    check("akun rangkap boleh mengerjakan servis", x.get("status") == "diterima", x)
+
     # 5) Batal nota ganda: A membatalkan, B membatalkan nota yang sama.
     print("Batal nota dari dua HP")
     sid, ch = sale_changes("kasir1", big)
@@ -254,7 +280,6 @@ def main():
 
     # 7b) Nomor di struk sementara tetap bisa dilacak setelah nomor resmi terbit.
     print("Pelacakan nomor sementara")
-    admin = Admin("pemilik-uji", "sandi-uji-pemilik")
     tag = uuid.uuid4().hex[:6].upper()
     printed, online, late = f"S-{b.code}-{tag}1", f"S-{b.code}-{tag}2", f"S-{b.code}-{tag}3"
     sid, ch = sale_changes("kasir1", big, temp=printed)

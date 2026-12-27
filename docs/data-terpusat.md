@@ -36,7 +36,7 @@ Keputusan Tuan 2026-12-27 15:29 dan 15:34 WIB (lewat Joko, tugas T16).
 
 ## Akun dan hak akses
 
-- Satu akun untuk web dan HP (`users`). Peran (`roles`): Pemilik, Kepala Toko, Kasir, Teknisi; bisa diubah/ditambah dari web.
+- Satu akun untuk web dan HP (`users`). Peran (`roles`): Pemilik, Kepala Toko, Kasir, Teknisi, Teknisi + Kasir (satu orang merangkap); bisa diubah/ditambah dari web.
 - RBAC: daftar izin per peran. ABAC: kebijakan per peran (diskon maks %, batal hanya hari yang sama, batal hanya milik sendiri,
   HP tertentu, jam kerja).
 - Izin dihitung server dari isi perubahan (bukan dari label HP). Peristiwa yang melanggar ditolak.

@@ -102,7 +102,9 @@ INSERT INTO roles (id, name, permissions, policy, builtin, sort) VALUES
      'servis_kelola','servis_ambil','riwayat_lihat','laporan_lihat','web_admin'], '{}', true, 2),
   ('kasir', 'Kasir', ARRAY['jual','diskon','batal_nota','stok_masuk','servis_terima','servis_ambil','riwayat_lihat'],
      '{"diskonMaksPersen": 10, "batalHariSama": true, "batalMilikSendiri": true}', true, 3),
-  ('teknisi', 'Teknisi', ARRAY['servis_terima','servis_kelola','riwayat_lihat'], '{}', true, 4)
+  ('teknisi', 'Teknisi', ARRAY['servis_terima','servis_kelola','riwayat_lihat'], '{}', true, 4),
+  ('teknisi_kasir', 'Teknisi + Kasir', ARRAY['jual','diskon','batal_nota','stok_masuk','servis_terima','servis_kelola','servis_ambil','riwayat_lihat'],
+     '{"diskonMaksPersen": 10, "batalHariSama": true, "batalMilikSendiri": true}', true, 5)
 ON CONFLICT (id) DO NOTHING;
 -- Akun web admin yang sudah ada sebelum peran dikenal adalah pemilik (keputusan Tuan 2026-12-27). Sekali saja:
 -- akun baru tanpa peran tidak punya izin apa pun sampai diberi peran dari web admin.
