@@ -22,6 +22,8 @@ data class ReceiptSettings(
     val footer: String = "",
     @ColumnInfo(defaultValue = "") val openHours: String = "",
     @ColumnInfo(defaultValue = "") val serviceWarranty: String = "",
+    /** Batas retur barang (hari), diatur di web admin. */
+    @ColumnInfo(defaultValue = "7") val returnDays: Long = DEFAULT_RETURN_DAYS,
 ) {
     internal val width get() = if (paperColumns == 48) PaperWidth.MM80 else PaperWidth.MM58
     internal val header get() = ReceiptHeader(storeName, address, phone, footer, openHours, serviceWarranty)
@@ -50,13 +52,13 @@ internal data class PrintRequest(
     companion object {
         fun sale(receipt: SaleReceipt): PrintRequest {
             val sale = receipt.sale
-            return PrintRequest(ReceiptContent.SaleNote(sale, receipt.lines, receipt.number, receipt.replaces), sale.id,
+            return PrintRequest(ReceiptContent.SaleNote(sale, receipt.lines, receipt.number, receipt.replaces, receipt.returns), sale.id,
                 "receipt:sale:${sale.id}")
         }
 
-        fun service(ticket: Ticket, pickup: Boolean, staff: String): PrintRequest {
+        fun service(ticket: Ticket, pickup: Boolean, staff: String, deposit: Long = 0): PrintRequest {
             val kind = if (pickup) "pickup" else "intake"
-            return PrintRequest(ReceiptContent.Service(ticket, pickup, staff), ticket.id,
+            return PrintRequest(ReceiptContent.Service(ticket, pickup, staff, deposit), ticket.id,
                 "receipt:service:$kind:${ticket.id}")
         }
     }

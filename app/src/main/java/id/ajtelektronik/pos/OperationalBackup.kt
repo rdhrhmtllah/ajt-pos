@@ -15,7 +15,9 @@ import javax.crypto.spec.SecretKeySpec
 internal class OperationalBackup(private val db: StoreDatabase, private val store: StoreRepository = StoreRepository(db)) {
     private class BackupPinMismatch : RuntimeException()
     private val tables = listOf("Operator", "Product", "StockReceipt", "Sale", "SaleLine",
-        "StockMovement", "AuditEvent", "Ticket", "RepairPart", "Category", "UnitDef", "ReceiptSettings")
+        "StockMovement", "AuditEvent", "Ticket", "RepairPart", "Category", "UnitDef", "ReceiptSettings", "CashEntry", "CashCount", "SaleReturn")
+    /** Tabel kas baru ada sejak skema 9. */
+    private val cashTables = setOf("CashEntry", "CashCount", "SaleReturn")
     /** Tabel master yang baru ada sejak skema 6; cadangan lama tidak memuatnya dan diisi ulang dari data barang. */
     private val masterTables = setOf("Category", "UnitDef")
     private val magic = "AJTPOS02".toByteArray(Charsets.US_ASCII)
@@ -40,7 +42,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         output.write(salt)
         output.write(prefix)
         DataOutputStream(BufferedOutputStream(BackupFrames.encrypt(output, secret, prefix))).use { out ->
-            out.writeInt(8)
+            out.writeInt(9)
             out.writeUTF("0.7.0")
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
@@ -90,11 +92,11 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                 var schema = 4
                 if (framed) {
                     schema = data.readInt()
-                    require(schema in 3..8) { "Versi skema cadangan belum didukung." }
+                    require(schema in 3..9) { "Versi skema cadangan belum didukung." }
                     data.readUTF()
                 }
                 val incoming = tables.filter {
-                    (it !in masterTables || schema >= 6) && (it != "ReceiptSettings" || schema >= 7)
+                    (it !in masterTables || schema >= 6) && (it != "ReceiptSettings" || schema >= 7) && (it !in cashTables || schema >= 9)
                 }
                 importTables(data, ownerPin, incoming)
             }
@@ -136,12 +138,12 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                     require(count in 1..columns.size) { "Jumlah kolom cadangan berbeda." }
                     val incoming = List(count) { data.readUTF() }
                     val additions = when (table) {
-                        "Ticket" -> listOf("paymentMethod", "stageChangedAt")
-                        "Sale" -> listOf("voidedAt", "voidReason", "voidedBy")
+                        "Ticket" -> listOf("paymentMethod", "stageChangedAt", "number", "tempNumber", "tempPrinted", "warrantyOf")
+                        "Sale" -> listOf("voidedAt", "voidReason", "voidedBy", "number", "tempNumber", "tempPrinted")
                         "Operator" -> listOf("recoverySalt", "recoveryHash")
                         "RepairPart" -> listOf("unitCost")
                         "StockReceipt" -> listOf("priorCost", "reversalReason")
-                        "ReceiptSettings" -> listOf("openHours", "serviceWarranty")
+                        "ReceiptSettings" -> listOf("openHours", "serviceWarranty", "returnDays")
                         else -> emptyList()
                     }
                     val required = columns - additions.toSet()

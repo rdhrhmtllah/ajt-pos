@@ -25,7 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class SaleReceipt(val sale: Sale, val lines: List<SaleLine>, val number: String, val justPaid: Boolean = false, val replaces: String? = null)
+data class SaleReceipt(val sale: Sale, val lines: List<SaleLine>, val number: String, val justPaid: Boolean = false, val replaces: String? = null,
+                       val returns: List<SaleReturn> = emptyList(), val returnDays: Long = DEFAULT_RETURN_DAYS)
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<StoreViewModel>()
@@ -189,6 +190,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     val repairs = RepairRepository(database, store)
+    internal val cash = CashRepository(database, store)
     private val printer = testEnvironment?.printer ?: BluetoothReceiptPrinter(application)
     private val printerPrefs = application.getSharedPreferences(testEnvironment?.let { "${it.name}-printer" } ?: "printer-lokal", android.content.Context.MODE_PRIVATE)
     /** Cetak logo AJT di kepala struk. Setelan HP ini saja, karena bergantung pada printer yang dipasangkan. */
@@ -214,7 +216,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     internal fun printerAvailability() = printer.availability()
 
     internal fun saveReceiptSettings(settings: ReceiptSettings, done: () -> Unit) = runAction {
-        database.dao().saveReceiptSettings(settings.copy(storeName = settings.storeName.trim().ifBlank { DEFAULT_RECEIPT_NAME },
+        // Batas retur hanya diatur dari web admin; formulir di HP tidak memuatnya.
+        val days = database.dao().receiptSettings()?.returnDays ?: DEFAULT_RETURN_DAYS
+        database.dao().saveReceiptSettings(settings.copy(returnDays = days, storeName = settings.storeName.trim().ifBlank { DEFAULT_RECEIPT_NAME },
             address = settings.address.trim(), phone = settings.phone.trim(), footer = settings.footer.trim(),
             openHours = settings.openHours.trim(), serviceWarranty = settings.serviceWarranty.trim()))
         done()
@@ -283,9 +287,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun servicePrintRequest(ticket: Ticket, pickup: Boolean): PrintRequest {
-        val pattern = if (pickup) "${ticket.id} · Sudah diambil · tunai %" else "${ticket.id} · Menerima %"
+        val pattern = if (pickup) "${ticket.id} · Sudah diambil · %" else "${ticket.id} · Menerima %"
         val staff = database.dao().serviceReceiptStaff(ticket.id, pattern) ?: ticket.technician.ifBlank { "-" }
-        return PrintRequest.service(ticket, pickup, staff)
+        val deposit = database.cash().heldBefore(ticket.id, if (pickup) ticket.pickedAt ?: Long.MAX_VALUE else Long.MAX_VALUE)
+        return PrintRequest.service(ticket, pickup, staff, deposit)
     }
 
     fun repairAction(ticket: Ticket, action: RepairAction, pin: String, done: () -> Unit) = runAction {
@@ -303,9 +308,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createTicket(id: String, name: String, phone: String, address: String, device: String,
-                     complaint: String, done: () -> Unit) = runAction {
+                     complaint: String, deposit: String = "", depositMethod: String = CASH_METHOD, warrantyOf: String? = null,
+                     done: () -> Unit) = runAction {
         require(operatorName != null) { "Masuk terlebih dahulu." }
-        repairs.create(id, name, phone, address, device, complaint, staff())
+        repairs.create(id, name, phone, address, device, complaint, staff(), rupiah(deposit.ifBlank { "0" }), depositMethod, warrantyOf)
         val sync = serverSync
         val shown = if (sync == null) id else when (val r = sync.awaitNumber("Ticket", id, NUMBER_WAIT_MS)) {
             is NumberResult.Final -> r.number
@@ -713,10 +719,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         saveCart()
     }
 
-    fun checkout(discount: String, reason: String, cash: String, pin: String) = runAction {
+    fun checkout(discount: String, reason: String, cash: String, pin: String, method: String = CASH_METHOD) = runAction {
         val editor = drafts.edit().putString(cartKey(), cartState())
         require(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { editor.commit() }) { "Keranjang belum tersimpan. Coba lagi." }
-        val saved = store.checkout(cart, rupiah(discount.ifBlank { "0" }), reason, rupiah(cash), pin, saleRequest, staff())
+        val saved = store.checkout(cart, rupiah(discount.ifBlank { "0" }), reason, rupiah(cash.ifBlank { "0" }), pin, saleRequest, staff(), method)
         var sale = saved.first
         val sync = serverSync
         if (sync != null && sale.number == null) {
@@ -737,6 +743,52 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         openReceipt(sale, saved.second, justPaid = true)
     }
 
+    // ---------- kas, DP, retur ----------
+
+    fun countDrawer(amount: String, note: String, requestId: String, done: () -> Unit) = runAction {
+        val difference = cash.count(rupiah(amount), note, requestId, staff())
+        notice = if (difference == null) "Modal awal laci tercatat" else "Hitungan laci tersimpan: ${differenceLabel(difference)}"
+        done()
+    }
+
+    internal fun cashEntry(kind: CashKind, amount: String, note: String, requestId: String, done: () -> Unit) = runAction {
+        cash.entry(kind, rupiah(amount), note, requestId, staff())
+        notice = "${kind.label} ${moneyLabel(rupiah(amount))} tercatat"
+        done()
+    }
+
+    internal fun serviceMoney(ticket: Ticket, kind: CashKind, amount: String, reason: String, method: String, requestId: String,
+                              done: () -> Unit) = runAction {
+        when (kind) {
+            CashKind.DOWN_PAYMENT -> cash.deposit(ticket.id, rupiah(amount), method, requestId, staff())
+            CashKind.DOWN_PAYMENT_BACK -> cash.returnDeposit(ticket.id, method, requestId, staff())
+            else -> cash.refundService(ticket.id, rupiah(amount), reason, method, requestId, staff())
+        }
+        notice = "${kind.label} tercatat" + confirmed("CashEntry", requestId)
+        done()
+    }
+
+    internal fun returnSale(saleId: String, items: List<ReturnItem>, reason: String, method: String, requestId: String, done: () -> Unit) = runAction {
+        val refund = cash.returnSale(saleId, items, reason, method, requestId, staff())
+        val pending = confirmed("SaleReturn", database.cash().returnsOf(requestId).first().id)
+        notice = "Retur tersimpan. Kembalikan ${moneyLabel(refund)} ke pelanggan$pending"
+        database.dao().sale(saleId)?.let { openReceipt(it) }
+        done()
+    }
+
+    /** Uang baru boleh diserahkan setelah server setuju (barang yang sama bisa saja sudah diretur di HP lain). Offline: diteruskan. */
+    private suspend fun confirmed(table: String, id: String): String {
+        val sync = serverSync ?: return ""
+        return when (val r = sync.awaitSent(table, id, NUMBER_WAIT_MS)) {
+            is NumberResult.Final -> ""
+            NumberResult.Pending -> " · belum terkirim ke server"
+            is NumberResult.Rejected -> {
+                sync.markNoticesSeen()
+                throw IllegalArgumentException(r.reason)
+            }
+        }
+    }
+
     fun showReceipt(sale: Sale) = runAction { openReceipt(database.dao().sale(sale.id) ?: sale) }
 
     private suspend fun openReceipt(sale: Sale, lines: List<SaleLine>? = null, justPaid: Boolean = false) {
@@ -746,7 +798,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             "$day #${saleSequence(sale).toString().padStart(3, '0')}"
         }
         val replaces = sale.tempNumber?.takeIf { sale.number != null && sale.tempPrinted == 1L }
-        val opened = SaleReceipt(sale, lines ?: store.saleLines(sale.id), number, justPaid, replaces)
+        val opened = SaleReceipt(sale, lines ?: store.saleLines(sale.id), number, justPaid, replaces,
+            database.cash().returnsNow(sale.id), database.dao().receiptSettings()?.returnDays ?: DEFAULT_RETURN_DAYS)
         receipt = opened
         if (justPaid && sale.voidedAt == null) autoPrint(PrintRequest.sale(opened))
     }

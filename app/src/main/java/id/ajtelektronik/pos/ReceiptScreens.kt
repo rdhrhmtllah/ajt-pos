@@ -286,7 +286,9 @@ internal fun ServiceReceiptScreen(model: StoreViewModel, request: PrintRequest, 
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg),
                 verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 if (success) {
-                    AmountRow("Kembalian", moneyLabel(requireNotNull(content.ticket.cash) - requireNotNull(content.ticket.price)), emphasis = true)
+                    val price = requireNotNull(content.ticket.price)
+                    AmountRow("Kembalian", moneyLabel(requireNotNull(content.ticket.cash) - maxOf(price - content.deposit, 0)), emphasis = true)
+                    if (content.deposit > price) AmountRow("DP dikembalikan", moneyLabel(content.deposit - price), emphasis = true)
                 }
                 ReceiptPrintSection(model, request)
             }

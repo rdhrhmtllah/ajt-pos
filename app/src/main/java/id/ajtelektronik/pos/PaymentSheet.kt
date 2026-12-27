@@ -69,6 +69,8 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
     var reason by rememberSaveable { mutableStateOf("") }
     var editDiscount by rememberSaveable { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
+    var method by rememberSaveable { mutableStateOf(CASH_METHOD) }
+    val tunai = method == CASH_METHOD
     val focus = LocalFocusManager.current
     val busy = model.busy
     val discountValue = discount.ifBlank { "0" }.toLongOrNull()?.takeIf { it <= subtotal }
@@ -80,7 +82,7 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
         verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Pembayaran tunai", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Pembayaran", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("$itemCount jenis barang · Subtotal ${moneyLabel(subtotal)}", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -100,7 +102,9 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
                         style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 }
             }
-            if (total != null) {
+            MethodPicker(method, !busy) { focus.clearFocus(); method = it; model.clearError() }
+            if (!tunai && total != null) InlineBanner("Pastikan ${moneyLabel(total)} sudah masuk lewat $method sebelum menekan Bayar.", tone = Tone.Info)
+            if (tunai && total != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (listOf(total) + cashSuggestions(total)).forEach { amount ->
                         val choose = { focus.clearFocus(); cash = amount.toString(); model.clearError() }
@@ -116,15 +120,15 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
                     }
                 }
             }
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
+            if (tunai) Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.md), horizontalAlignment = Alignment.End) {
                     Text("Uang diterima", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Rp " + (if (cash.isEmpty()) "0" else groupedRupiahDigits(cash)), style = MaterialTheme.typography.headlineMedium,
                         maxLines = 1, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
             }
-            Numpad("000") { key -> if (!busy) { cash = appendRupiah(cash, key); model.clearError() } }
-            Surface(
+            if (tunai) Numpad("000") { key -> if (!busy) { cash = appendRupiah(cash, key); model.clearError() } }
+            if (tunai) Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = MaterialTheme.shapes.medium,
             ) {
@@ -159,8 +163,8 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
         }
         ErrorText(model.error)
         Button(
-            onClick = { focus.clearFocus(); model.checkout(discount, reason, cash, pin) },
-            enabled = !busy && total != null && paid != null && paid >= total && (discountValue == 0L || ((model.discountAllowed(discountValue ?: 0, subtotal) || pin.length == 6) && reason.isNotBlank())),
+            onClick = { focus.clearFocus(); model.checkout(discount, reason, if (tunai) cash else "", pin, method) },
+            enabled = !busy && total != null && (!tunai || paid != null && paid >= total) && (discountValue == 0L || ((model.discountAllowed(discountValue ?: 0, subtotal) || pin.length == 6) && reason.isNotBlank())),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             if (busy) {
@@ -208,12 +212,16 @@ internal object RupiahGrouping : VisualTransformation {
 @Composable
 internal fun ReceiptHistorySheet(model: StoreViewModel, receipt: SaleReceipt, close: () -> Unit) {
     var voiding by rememberSaveable { mutableStateOf(false) }
+    var returning by rememberSaveable { mutableStateOf(false) }
     val sale = receipt.sale
     val sameDay = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate() == java.time.LocalDate.now(storeZone)
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface) {
-        ReceiptPanel(model, receipt, close, onVoid = if (sale.voidedAt == null && sameDay) ({ model.clearError(); voiding = true }) else null)
+        ReceiptPanel(model, receipt, close, onVoid = if (sale.voidedAt == null && sameDay && receipt.returns.isEmpty()) ({ model.clearError(); voiding = true }) else null,
+            onReturn = if (model.can(Perm.RETURN) && sale.voidedAt == null && returnAllowed(sale, receipt.returnDays, System.currentTimeMillis()) &&
+                receipt.returns.sumOf { it.quantity } < receipt.lines.sumOf { it.quantity }) ({ model.clearError(); returning = true }) else null)
     }
+    if (returning) ReturnDialog(model, receipt) { returning = false }
     if (voiding) {
         var reason by rememberSaveable { mutableStateOf("") }
         var pin by remember { mutableStateOf("") }
@@ -242,7 +250,8 @@ internal fun PaymentReceiptScreen(model: StoreViewModel, receipt: SaleReceipt) {
 }
 
 @Composable
-private fun ReceiptPanel(model: StoreViewModel, receipt: SaleReceipt, finish: (() -> Unit)? = null, onVoid: (() -> Unit)? = null) {
+private fun ReceiptPanel(model: StoreViewModel, receipt: SaleReceipt, finish: (() -> Unit)? = null, onVoid: (() -> Unit)? = null,
+                         onReturn: (() -> Unit)? = null) {
     val sale = receipt.sale
     var expanded by rememberSaveable(sale.id) { mutableStateOf(!receipt.justPaid) }
     Column(
@@ -270,7 +279,7 @@ private fun ReceiptPanel(model: StoreViewModel, receipt: SaleReceipt, finish: ((
             Text("Petugas ${sale.operatorName} · ${receipt.lines.size} jenis barang",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }
-            if (sale.voidedAt == null) item {
+            if (sale.voidedAt == null && sale.paymentMethod.equals(CASH_METHOD, ignoreCase = true)) item {
                 Surface(color = Ajt.colors.success.container, shape = MaterialTheme.shapes.large) {
                     Column(Modifier.fillMaxWidth().padding(Space.md)) {
                         Text("Kembalian", style = MaterialTheme.typography.bodyMedium, color = Ajt.colors.success.onContainer)
@@ -285,6 +294,18 @@ private fun ReceiptPanel(model: StoreViewModel, receipt: SaleReceipt, finish: ((
             if (sale.discount > 0) item { AmountRow("Potongan", moneyLabel(sale.discount)) }
             if (sale.voidedAt != null) item {
                 InlineBanner("Nota dibatalkan ${dateFormat.format(Instant.ofEpochMilli(sale.voidedAt))} oleh ${sale.voidedBy.orEmpty()}: ${sale.voidReason.orEmpty()}")
+            }
+            if (receipt.returns.isNotEmpty()) item {
+                OutlinedPanel(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Text("Retur", style = MaterialTheme.typography.titleSmall)
+                        receipt.returns.forEach { r ->
+                            AmountRow("${r.productName} · ${quantityLabel(r.quantity)}", "−" + moneyLabel(r.amount))
+                            Text("${dateFormat.format(Instant.ofEpochMilli(r.createdAt))} · ${r.operatorName} · ${if (r.resellable) "kembali ke stok" else "rusak"} · ${r.reason}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
             item { ReceiptPrintSection(model, PrintRequest.sale(receipt), copyOnly = !receipt.justPaid) }
             if (receipt.justPaid) item {
@@ -303,6 +324,7 @@ private fun ReceiptPanel(model: StoreViewModel, receipt: SaleReceipt, finish: ((
         if (finish != null) Button(onClick = finish, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text("Tutup rincian")
         }
+        if (onReturn != null) OutlinedButton(onClick = onReturn, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Retur barang") }
         if (onVoid != null) TextButton(onClick = onVoid, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text("Batalkan nota (butuh PIN pemilik)", color = MaterialTheme.colorScheme.error)
         }

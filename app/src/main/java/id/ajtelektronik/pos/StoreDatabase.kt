@@ -146,15 +146,22 @@ data class AuditEvent(
     val createdAt: Long,
 )
 
-data class DayTotals(val total: Long, val n: Int, val discount: Long)
+/** [total] = penjualan bersih (sudah dikurangi [returned]); [returnedCost] = modal barang retur yang kembali ke stok. */
+data class DayTotals(val total: Long, val n: Int, val discount: Long, val returned: Long = 0, val returnedCost: Long = 0)
 
 @Dao
 interface StoreDao {
-    @Query("SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS n, COALESCE(SUM(discount),0) AS discount FROM Sale WHERE voidedAt IS NULL AND createdAt >= :from AND createdAt < :to")
+    @Query("""SELECT s.total - r.returned AS total, s.n AS n, s.discount AS discount, r.returned AS returned, r.returnedCost AS returnedCost FROM
+        (SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS n, COALESCE(SUM(discount),0) AS discount FROM Sale
+            WHERE voidedAt IS NULL AND createdAt >= :from AND createdAt < :to) s,
+        (SELECT COALESCE(SUM(x.amount),0) AS returned,
+            COALESCE(SUM(CASE WHEN x.resellable = 1 THEN (x.quantity * l.averageCost + 50) / 100 ELSE 0 END),0) AS returnedCost
+            FROM SaleReturn x LEFT JOIN SaleLine l ON l.id = x.saleLineId WHERE x.createdAt >= :from AND x.createdAt < :to) r""")
     fun dayTotals(from: Long, to: Long): Flow<DayTotals>
     @Query("SELECT l.* FROM SaleLine l JOIN Sale s ON s.id = l.saleId WHERE s.voidedAt IS NULL AND s.createdAt >= :from AND s.createdAt < :to")
     fun dayLines(from: Long, to: Long): Flow<List<SaleLine>>
-    @Query("SELECT COALESCE(SUM(price),0) FROM Ticket WHERE stage='COLLECTED' AND cancelled=0 AND pickedAt >= :from AND pickedAt < :to")
+    @Query("""SELECT (SELECT COALESCE(SUM(price),0) FROM Ticket WHERE stage='COLLECTED' AND cancelled=0 AND pickedAt >= :from AND pickedAt < :to)
+        + (SELECT COALESCE(SUM(amount),0) FROM CashEntry WHERE kind='RETUR_SERVIS' AND createdAt >= :from AND createdAt < :to)""")
     fun serviceIncome(from: Long, to: Long): Flow<Long>
 
     @Query("SELECT * FROM PinAttempts WHERE id=1")
@@ -286,10 +293,11 @@ interface StoreDao {
 @Database(
     entities = [Operator::class, Product::class, StockMovement::class, StockReceipt::class,
         Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class,
-        Category::class, UnitDef::class, ReceiptSettings::class],
+        Category::class, UnitDef::class, ReceiptSettings::class, CashEntry::class, CashCount::class, SaleReturn::class],
     version = 9,
 )
 abstract class StoreDatabase : RoomDatabase() {
     abstract fun repairs(): RepairDao
+    abstract fun cash(): CashDao
     abstract fun dao(): StoreDao
 }

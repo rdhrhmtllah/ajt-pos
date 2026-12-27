@@ -27,11 +27,13 @@ internal data class ReceiptHeader(
 
 internal sealed interface ReceiptContent {
     /** [replaces]: nomor nota sementara yang digantikan nota bernomor resmi ini (dicetak saat cetak ulang). */
-    data class SaleNote(val sale: Sale, val lines: List<SaleLine>, val number: String, val replaces: String? = null) : ReceiptContent {
+    data class SaleNote(val sale: Sale, val lines: List<SaleLine>, val number: String, val replaces: String? = null,
+                        val returns: List<SaleReturn> = emptyList()) : ReceiptContent {
         /** Nota dibuat saat server belum terjangkau: nomor resmi menyusul saat sinkron. */
         val temporary get() = sale.number == null && sale.tempNumber != null && number == sale.tempNumber
     }
-    data class Service(val ticket: Ticket, val pickup: Boolean, val staff: String) : ReceiptContent
+    /** [deposit]: DP yang sudah dibayar (dipotong dari tagihan saat pengambilan). */
+    data class Service(val ticket: Ticket, val pickup: Boolean, val staff: String, val deposit: Long = 0) : ReceiptContent
     /** Belanja dan pengambilan servis dibayar dalam satu struk. */
     data class Combined(val note: SaleNote, val service: Service) : ReceiptContent
     /** Cetak tes dari Setelan > Printer struk: contoh [kind] sepanjang [length]. Ditandai jelas sebagai contoh. */
@@ -138,7 +140,20 @@ internal object ReceiptRenderer {
         replaced(note)
         shopping(note)
         totals(sale.total, listOf(Payment(sale.paymentMethod, sale.cashReceived, sale.total)))
+        returned(note.returns)
         voided(sale)
+    }
+
+    private fun Layout.returned(returns: List<SaleReturn>) {
+        if (returns.isEmpty()) return
+        section("RETUR")
+        for (r in returns) {
+            text(r.productName)
+            pair("${quantityLabel(r.quantity)} dikembalikan", number(-r.amount), indent = 2)
+            text("${time(r.createdAt)} · ${r.reason}".replace(" · ", " - "))
+        }
+        dashed()
+        pair("Uang kembali", number(returns.sumOf { it.amount }), bold = true)
     }
 
     private fun Layout.temporaryMark(note: ReceiptContent.SaleNote) {
@@ -160,8 +175,8 @@ internal object ReceiptRenderer {
         info(listOf("Tanggal" to time(at), (if (content.pickup) "Kasir" else "Petugas") to content.staff, "Pelanggan" to ticket.customer))
         serviceSection(content)
         if (content.pickup) {
-            val price = requireNotNull(ticket.price)
-            totals(price, listOf(Payment(ticket.paymentMethod ?: CASH_METHOD, requireNotNull(ticket.cash), price)))
+            val due = maxOf(requireNotNull(ticket.price) - content.deposit, 0)
+            totals(due, listOf(Payment(ticket.paymentMethod ?: CASH_METHOD, requireNotNull(ticket.cash), due)))
         }
     }
 
@@ -175,7 +190,7 @@ internal object ReceiptRenderer {
         replaced(content.note)
         shopping(content.note)
         serviceSection(content.service)
-        val price = ticket.price ?: 0
+        val price = maxOf((ticket.price ?: 0) - content.service.deposit, 0)
         totals(sale.total + price, listOf(Payment(sale.paymentMethod, sale.cashReceived, sale.total),
             Payment(ticket.paymentMethod ?: CASH_METHOD, ticket.cash ?: price, price)))
         voided(sale)
@@ -209,13 +224,18 @@ internal object ReceiptRenderer {
         else if (ticket.number != null && ticket.tempPrinted == 1L) ticket.tempNumber?.let { text("Pengganti nomor sementara $it") }
         if (!content.pickup) {
             ticket.estimate?.let { pair("Estimasi biaya", number(it)) }
+            if (content.deposit > 0) pair("DP diterima", number(content.deposit), bold = true)
             return
         }
         val price = requireNotNull(ticket.price)
         gap()
         pair("Biaya servis", number(price))
+        if (content.deposit > 0) {
+            pair("DP sudah dibayar", number(-content.deposit))
+            if (content.deposit > price) pair("DP dikembalikan", number(content.deposit - price))
+        }
         dashed()
-        pair("Subtotal servis", number(price), bold = true)
+        pair("Subtotal servis", number(maxOf(price - content.deposit, 0)), bold = true)
     }
 
     private fun Layout.totals(total: Long, payments: List<Payment>) {

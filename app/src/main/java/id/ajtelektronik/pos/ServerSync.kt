@@ -49,6 +49,9 @@ internal object SyncSchema {
         Table("SaleLine", listOf("id")),
         Table("Ticket", listOf("id")),
         Table("RepairPart", listOf("ticketId", "productId")),
+        Table("CashEntry", listOf("id")),
+        Table("CashCount", listOf("id")),
+        Table("SaleReturn", listOf("id")),
         Table("AuditEvent", listOf("id")),
     )
     val byName = tables.associateBy { it.name }
@@ -609,6 +612,8 @@ internal class ServerSync(
         "stok_koreksi" -> "Koreksi stok"
         "barang" -> "Perubahan barang"
         "servis" -> "Perubahan servis"
+        "retur" -> "Retur"
+        "kas" -> "Catatan kas"
         "migrasi" -> "Pengiriman data lama"
         "struk" -> "Penanda struk sementara"
         else -> "Perubahan"
@@ -756,7 +761,7 @@ internal class ServerSync(
     private fun defaultFor(table: String, column: String): Any = when {
         table == "Operator" -> ""
         column in setOf("createdAt", "quantity", "price", "total", "subtotal", "discount", "cashReceived", "averageCost", "minimum",
-            "revision", "allowsDecimal", "cancelled", "quantityDelta", "amountPaid") -> 0L
+            "revision", "allowsDecimal", "cancelled", "quantityDelta", "amountPaid", "amount", "counted", "expected", "resellable") -> 0L
         else -> ""
     }
 
@@ -808,9 +813,9 @@ internal class ServerSync(
     private fun applyStoreProfile(db: SupportSQLiteDatabase, row: JSONObject) {
         db.execSQL("INSERT OR IGNORE INTO ReceiptSettings(id, paperColumns, autoPrint, cutPaper, storeName, address, phone, footer, openHours, serviceWarranty) " +
             "VALUES (1, 32, 0, 0, '', '', '', '', '', '')")
-        db.execSQL("UPDATE ReceiptSettings SET storeName = ?, address = ?, phone = ?, footer = ?, openHours = ?, serviceWarranty = ? WHERE id = 1",
+        db.execSQL("UPDATE ReceiptSettings SET storeName = ?, address = ?, phone = ?, footer = ?, openHours = ?, serviceWarranty = ?, returnDays = ? WHERE id = 1",
             arrayOf<Any?>(row.optString("storeName").ifBlank { DEFAULT_RECEIPT_NAME }, row.optString("address"), row.optString("phone"),
-                row.optString("footer"), row.optString("openHours"), row.optString("serviceWarranty")))
+                row.optString("footer"), row.optString("openHours"), row.optString("serviceWarranty"), row.optLong("returnDays", DEFAULT_RETURN_DAYS)))
         prefs.edit().putBoolean(KEY_SHARED_PROFILE, true).apply()
     }
 
@@ -846,6 +851,30 @@ internal class ServerSync(
             @Suppress("UNREACHABLE_CODE") NumberResult.Pending
         }
         return result ?: NumberResult.Pending
+    }
+
+    /** Tunggu server memutuskan baris [id] (retur, pengembalian uang) sebelum uang diserahkan. Pending = server belum terjangkau. */
+    suspend fun awaitSent(table: String, id: String, ms: Long): NumberResult {
+        if (prefs.getString(KEY_TOKEN, null) == null) return NumberResult.Pending
+        kick()
+        return withTimeoutOrNull(ms) {
+            var result: NumberResult? = null
+            while (result == null) {
+                result = withContext(Dispatchers.IO) {
+                    val db = database.openHelper.readableDatabase
+                    val waiting = db.query("SELECT 1 FROM SyncOutbox WHERE tbl = ? AND k1 = ? LIMIT 1", arrayOf(table, id)).use { it.moveToFirst() }
+                    val exists = db.query("SELECT 1 FROM `$table` WHERE id = ?", arrayOf(id)).use { it.moveToFirst() }
+                    when {
+                        !exists -> NumberResult.Rejected(db.query("SELECT text FROM SyncNotice ORDER BY seq DESC LIMIT 1")
+                            .use { c -> if (c.moveToFirst()) c.getString(0) else "Ditolak server." })
+                        waiting -> null
+                        else -> NumberResult.Final("")
+                    }
+                }
+                if (result == null) delay(150)
+            }
+            result
+        } ?: NumberResult.Pending
     }
 
     /**

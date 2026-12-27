@@ -171,7 +171,8 @@ class StoreRepository(
                 return@event
             }
             fun day(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
-            require(day(sale.createdAt) == day(now)) { "Pembatalan hanya untuk nota hari yang sama. Retur nota lama belum tersedia." }
+            require(day(sale.createdAt) == day(now)) { "Pembatalan hanya untuk nota hari yang sama. Pakai Retur barang untuk nota lama." }
+            require(database.cash().returnsNow(id).isEmpty()) { "Nota yang sudah ada returnya tidak bisa dibatalkan." }
             for (line in dao.saleLines(id)) {
                 dao.insertMovement(StockMovement(newId(), line.productId, line.quantity, "BATAL JUAL", id, operator.id, now))
             }
@@ -436,10 +437,13 @@ class StoreRepository(
         }
     }
 
+    /** [cash] hanya dipakai untuk tunai; QRIS dan transfer selalu dicatat pas sebesar total. */
     suspend fun checkout(
         cart: List<CartLine>, discount: Long, reason: String, cash: Long, pin: String, requestId: String, operator: Staff,
+        method: String = CASH_METHOD,
     ): Pair<Sale, List<SaleLine>> {
         require(cart.isNotEmpty()) { "Keranjang masih kosong." }
+        requireMethod(method)
         require(cart.map { it.item.id }.distinct().size == cart.size) { "Ada barang ganda dalam keranjang." }
         var approver = authority.authorize(Perm.SELL, "")
         return database.event("jual", operator.id, null) {
@@ -448,7 +452,7 @@ class StoreRepository(
                 val lines = dao.saleLines(id)
                 val ordered = cart.associate { it.item.id to (it.quantity to it.item.price) }
                 require(lines.associate { it.productId to (it.quantity to it.price) } == ordered &&
-                    prior.discount == discount && prior.cashReceived == cash &&
+                    prior.discount == discount && prior.paymentMethod == method && (method != CASH_METHOD || prior.cashReceived == cash) &&
                     prior.discountReason.orEmpty() == (if (discount > 0) reason.trim() else "")) {
                     "Nomor penjualan sudah digunakan untuk data berbeda."
                 }
@@ -467,16 +471,17 @@ class StoreRepository(
             approver = authority.discount(discount, subtotal, pin) ?: approver
             approver?.let { setEventApprover(it) }
             val total = totalAfterDiscount(subtotal, discount, reason)
-            require(cash >= total) { "Uang diterima masih kurang." }
+            val received = if (method == CASH_METHOD) cash else total
+            require(received >= total) { "Uang diterima masih kurang." }
             val sale = Sale(id, operator.id, operator.name, time, subtotal, discount,
-                reason.trim().takeIf { discount > 0 }, total, cash, tempNumber = tempNumber())
+                reason.trim().takeIf { discount > 0 }, total, received, method, tempNumber = tempNumber())
             dao.insertSale(sale)
             dao.insertLines(lines)
             for (line in lines) {
                 dao.insertMovement(StockMovement(newId(), line.productId, -line.quantity,
                     "PENJUALAN", id, operator.id, time))
             }
-            audit(operator, id, "Penjualan tunai ${moneyLabel(total)}", time)
+            audit(operator, id, "Penjualan ${method.lowercase()} ${moneyLabel(total)}", time)
             if (discount > 0) audit(operator, id, "Potongan ${moneyLabel(discount)}: ${reason.trim()}", time)
             sale to lines
         }

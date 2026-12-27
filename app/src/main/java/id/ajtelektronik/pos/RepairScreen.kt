@@ -81,6 +81,7 @@ fun RepairScreen(model: StoreViewModel) {
     var limit by rememberSaveable(query, stage) { mutableStateOf(50) }
     var active by rememberSaveable { mutableStateOf<String?>(null) }
     var newTicket by rememberSaveable { mutableStateOf(false) }
+    var claim by rememberSaveable { mutableStateOf<String?>(null) }
     val results by remember(query, stage, limit) {
         model.repairs.tickets(query, stage, limit + 1)
     }.collectAsStateWithLifecycle(null)
@@ -147,25 +148,31 @@ fun RepairScreen(model: StoreViewModel) {
                     Box(Modifier.weight(if (wide) 1.2f else 1f)) {
                         val current = ticket
                         if (current == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        else TicketDetail(model, current) { active = null }
+                        else TicketDetail(model, current, { model.clearError(); claim = current.id; newTicket = true }) { active = null }
                     }
                 }
             }
         }
     }
-    if (newTicket) NewTicket(model, { newTicket = false }) { active = it; newTicket = false }
+    if (newTicket) {
+        val origin by remember(claim) { model.repairs.observeTicket(claim.orEmpty()) }.collectAsStateWithLifecycle(null)
+        val source = origin
+        if (claim == null || source != null) NewTicket(model, source, { newTicket = false; claim = null }) { active = it; newTicket = false; claim = null }
+    }
 }
 
 @Composable
-private fun NewTicket(model: StoreViewModel, close: () -> Unit, select: (String) -> Unit) {
+private fun NewTicket(model: StoreViewModel, claim: Ticket?, close: () -> Unit, select: (String) -> Unit) {
     val id = rememberSaveable { newTicketNumber() }
-    var name by rememberSaveable { mutableStateOf("") }
-    var phone by rememberSaveable { mutableStateOf("") }
-    var address by rememberSaveable { mutableStateOf("") }
-    var device by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf(claim?.customer.orEmpty()) }
+    var phone by rememberSaveable { mutableStateOf(claim?.phone.orEmpty()) }
+    var address by rememberSaveable { mutableStateOf(claim?.address.orEmpty()) }
+    var device by rememberSaveable { mutableStateOf(claim?.device.orEmpty()) }
+    var deposit by rememberSaveable { mutableStateOf("") }
+    var method by rememberSaveable { mutableStateOf(CASH_METHOD) }
     var complaint by rememberSaveable { mutableStateOf("") }
-    FormDialog(model, "Terima barang servis", "Simpan tiket", close, {
-        model.createTicket(id, name, phone, address, device, complaint) { select(id) }
+    FormDialog(model, if (claim == null) "Terima barang servis" else "Klaim garansi", "Simpan tiket", close, {
+        model.createTicket(id, name, phone, address, device, complaint, deposit, method, claim?.id) { select(id) }
     }, enabled = listOf(name, phone, address, device, complaint).all { it.isNotBlank() }, kind = FormKind.Screen) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
             Column(Modifier.fillMaxWidth().padding(Space.md), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -173,6 +180,7 @@ private fun NewTicket(model: StoreViewModel, close: () -> Unit, select: (String)
                 Text(id, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
+        if (claim != null) InlineBanner("Klaim garansi dari servis ${claim.displayNumber}. Isi harga Rp0 bila perbaikannya gratis.", tone = Tone.Info)
         SectionHeader("Pelanggan")
         Field("Nama pelanggan", name) { name = it }
         Field("Nomor telepon", phone, KeyboardType.Phone) { phone = it }
@@ -180,6 +188,9 @@ private fun NewTicket(model: StoreViewModel, close: () -> Unit, select: (String)
         SectionHeader("Barang")
         Field("Barang", device) { device = it }
         Field("Keluhan", complaint) { complaint = it }
+        SectionHeader("DP (boleh kosong)")
+        RupiahField("Uang muka", deposit, enabled = !model.busy) { deposit = it }
+        if ((deposit.toLongOrNull() ?: 0) > 0) MethodPicker(method, !model.busy) { method = it }
     }
 }
 
@@ -194,10 +205,15 @@ private fun InfoBlock(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
+private fun TicketDetail(model: StoreViewModel, t: Ticket, claim: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val loadedParts by remember(t.id) { model.repairs.parts(t.id) }.collectAsStateWithLifecycle(null)
     val parts = loadedParts.orEmpty()
+    val loadedHeld by remember(t.id) { model.cash.held(t.id) }.collectAsStateWithLifecycle(null)
+    val held = loadedHeld ?: 0L
+    val refunded by remember(t.id) { model.cash.refunded(t.id) }.collectAsStateWithLifecycle(0L)
+    val origin by remember(t.warrantyOf) { model.repairs.observeTicket(t.warrantyOf.orEmpty()) }.collectAsStateWithLifecycle(null)
+    var money by rememberSaveable(t.id) { mutableStateOf<CashKind?>(null) }
     val products by model.products.collectAsStateWithLifecycle()
     var stepName by rememberSaveable(t.id) { mutableStateOf<String?>(null) }
     val step = stepName?.let { Step.valueOf(it) }
@@ -222,7 +238,7 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
         stage == Stage.WAITING -> listOf(Step.ABANDON)
         else -> listOf(Step.CANCEL, Step.ABANDON)
     }
-    val enabled = !model.busy && loadedParts != null && parts.all { part -> products.any { it.id == part.productId } }
+    val enabled = !model.busy && loadedParts != null && loadedHeld != null && parts.all { part -> products.any { it.id == part.productId } }
     fun choose(option: Step) {
         model.clearError()
         if (option == Step.START) model.repairAction(t, RepairAction.Start, "") {} else stepName = option.name
@@ -274,6 +290,7 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
             InfoBlock("Barang dan keluhan") {
                 Text(t.device, style = MaterialTheme.typography.titleMedium)
                 Text(t.complaint, style = MaterialTheme.typography.bodyMedium)
+                if (t.warrantyOf != null) Text("Klaim garansi dari servis ${origin?.displayNumber ?: t.warrantyOf}", style = MaterialTheme.typography.bodyMedium)
                 Text("Teknisi: ${t.technician.ifBlank { "Belum ditentukan" }}", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -289,12 +306,30 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
                     }
                 }
             }
+            val done = stage == Stage.COLLECTED
+            val moneyActions = buildList {
+                if (!done && !t.cancelled && model.can(Perm.SERVICE_IN)) add(CashKind.DOWN_PAYMENT to "Terima DP")
+                if (held > 0 && (t.cancelled || !done) && model.can(Perm.SERVICE_OUT)) add(CashKind.DOWN_PAYMENT_BACK to "Kembalikan DP")
+                if (done && !t.cancelled && refunded < (t.price ?: 0) && model.can(Perm.RETURN)) add(CashKind.SERVICE_BACK to "Kembalikan uang")
+            }
+            if (done && !t.cancelled || held > 0 || refunded > 0 || moneyActions.isNotEmpty()) InfoBlock(if (done) "Garansi dan pengembalian" else "DP") {
+                if (held > 0) AmountRow(if (done && !t.cancelled) "DP yang sudah dibayar" else "DP dipegang toko", moneyLabel(held))
+                if (refunded > 0) AmountRow("Uang sudah dikembalikan", moneyLabel(refunded))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    if (done && !t.cancelled && model.can(Perm.SERVICE_IN)) OutlinedButton(onClick = claim, enabled = !model.busy,
+                        modifier = Modifier.weight(1f).heightIn(min = Space.tap), contentPadding = PaddingValues(horizontal = Space.sm)) { Text("Klaim garansi") }
+                    moneyActions.forEach { (kind, label) ->
+                        OutlinedButton(onClick = { model.clearError(); money = kind }, enabled = !model.busy,
+                            modifier = Modifier.weight(1f).heightIn(min = Space.tap), contentPadding = PaddingValues(horizontal = Space.sm)) { Text(label) }
+                    }
+                }
+            }
             if (t.estimate != null || t.approved != null || t.price != null || t.cash != null) InfoBlock("Biaya") {
                 t.estimate?.let { AmountRow("Estimasi", moneyLabel(it)) }
                 t.approved?.let { AmountRow("Disetujui pelanggan", moneyLabel(it)) }
                 t.price?.let { AmountRow("Harga final", moneyLabel(it), emphasis = true) }
                 t.cash?.let { AmountRow("${t.paymentMethod ?: CASH_METHOD} diterima", moneyLabel(it)) }
-                t.cash?.let { cash -> t.price?.let { AmountRow("Kembalian", moneyLabel(cash - it)) } }
+                t.cash?.let { cash -> t.price?.let { AmountRow("Kembalian", moneyLabel(cash - maxOf(it - held, 0))) } }
                 t.pickedAt?.let { Text("Diambil ${dateFormat.format(Instant.ofEpochMilli(it))}", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -316,7 +351,7 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
                     }
                 }
             }
-            if (step == null) ErrorText(model.error)
+            if (step == null && money == null) ErrorText(model.error)
         }
         if (primary != null) Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -335,8 +370,9 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
         }
     }
     step?.let { selected ->
-        key(selected, t.id) { ChangeTicket(model, t, selected, parts, products) { stepName = null } }
+        key(selected, t.id) { ChangeTicket(model, t, selected, parts, products, held) { stepName = null } }
     }
+    money?.let { kind -> ServiceMoneyDialog(model, t, kind, held) { money = null } }
 }
 
 private fun encodeChoices(map: Map<String, String>) = map.entries.joinToString("|") { "${it.key}=${it.value}" }
@@ -345,13 +381,15 @@ private fun decodeChoices(text: String): Map<String, String> =
 
 @Composable
 private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: List<RepairPart>,
-                         products: List<StockItem>, close: () -> Unit) {
+                         products: List<StockItem>, held: Long, close: () -> Unit) {
+    val due = maxOf((t.price ?: 0) - held, 0)
+    var method by rememberSaveable { mutableStateOf(CASH_METHOD) }
     var value by rememberSaveable { mutableStateOf(when (step) {
         Step.READY -> t.approved?.toString().orEmpty()
         Step.REPRICE -> t.price?.toString().orEmpty()
         Step.ASSIGN -> t.technician
         Step.APPROVE -> t.estimate?.toString().orEmpty()
-        Step.COLLECT -> t.price?.toString().orEmpty()
+        Step.COLLECT -> due.toString()
         else -> ""
     }) }
     var priceReason by rememberSaveable { mutableStateOf("") }
@@ -391,7 +429,7 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
             Step.REPRICE -> RepairAction.Reprice(value, priceReason)
             Step.CANCEL -> RepairAction.Cancel(parts.associate { p -> p.productId to requireNotNull(consumed(p, requireNotNull(products.find { it.id == p.productId }))) })
             Step.ABANDON -> RepairAction.Abandon(priceReason, parts.associate { p -> p.productId to requireNotNull(consumed(p, requireNotNull(products.find { it.id == p.productId }))) })
-            Step.COLLECT -> RepairAction.Collect(value)
+            Step.COLLECT -> RepairAction.Collect(value, method)
         }
         model.repairAction(expected, action, pin, close)
     }, enabled = (step != Step.PART || product != null) && (!needsPin || pin.length == 6) &&
@@ -460,24 +498,32 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
             }
             Step.COLLECT -> {
                 val price = requireNotNull(t.price)
-                Text("Tagihan ${moneyLabel(price)}. Pastikan jumlah akhir suku cadang di bawah sudah benar. Untuk mengubahnya, batalkan dialog ini dan pakai Suku cadang.", style = MaterialTheme.typography.bodyMedium)
+                if (held > 0) {
+                    AmountRow("Harga servis", moneyLabel(price))
+                    AmountRow("DP sudah dibayar", "−" + moneyLabel(held))
+                }
+                AmountRow("Harus dibayar", moneyLabel(due), emphasis = true)
+                Text("Pastikan jumlah akhir suku cadang di bawah sudah benar. Untuk mengubahnya, batalkan dialog ini dan pakai Suku cadang.", style = MaterialTheme.typography.bodyMedium)
                 if (parts.isEmpty()) Text("Tanpa suku cadang", style = MaterialTheme.typography.bodySmall)
                 for (p in parts) products.find { it.id == p.productId }?.let {
                     Text("${it.name}: ${quantityLabel(p.consumed ?: p.quantity)} ${it.unitOfSale.label}", style = MaterialTheme.typography.bodyMedium)
                 }
-                if (!t.cancelled) {
+                if (held > price) InlineBanner("Kembalikan DP ${moneyLabel(held - price)} ke pelanggan.", tone = Tone.Info)
+                if (due > 0 || held > price) MethodPicker(method, !model.busy) { method = it }
+                if (due > 0 && method != CASH_METHOD) InlineBanner("Pastikan ${moneyLabel(due)} sudah masuk lewat $method sebelum menyimpan.", tone = Tone.Info)
+                if (!t.cancelled && method == CASH_METHOD) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        items(listOf(price) + cashSuggestions(price)) { amount ->
+                        items(listOf(due) + cashSuggestions(due)) { amount ->
                             FilterChip(selected = value == amount.toString(), onClick = { value = amount.toString() },
-                                label = { Text(if (amount == price) "Uang pas" else moneyLabel(amount)) })
+                                label = { Text(if (amount == due) "Uang pas" else moneyLabel(amount)) })
                         }
                     }
                     RupiahField("Uang tunai diterima", value, enabled = true) { value = it }
                     val paid = value.toLongOrNull()
-                    if (paid != null) Text(if (paid >= price) "Kembalian ${moneyLabel(paid - price)}" else "Kurang ${moneyLabel(price - paid)}",
+                    if (paid != null) Text(if (paid >= due) "Kembalian ${moneyLabel(paid - due)}" else "Kurang ${moneyLabel(due - paid)}",
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (paid >= price) Ajt.colors.success.color else MaterialTheme.colorScheme.error)
-                } else Text("Servis batal gratis. Tidak ada pembayaran.", style = MaterialTheme.typography.bodyMedium)
+                        color = if (paid >= due) Ajt.colors.success.color else MaterialTheme.colorScheme.error)
+                } else if (t.cancelled) Text("Servis batal gratis. Tidak ada pembayaran.", style = MaterialTheme.typography.bodyMedium)
             }
             else -> RupiahField(when (step) {
                 Step.QUOTE -> "Estimasi"

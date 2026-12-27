@@ -41,7 +41,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class ReportTab(val label: String) { SUMMARY("Ringkasan"), SALES("Nota"), LOG("Log") }
+private enum class ReportTab(val label: String) { SUMMARY("Ringkasan"), SALES("Nota"), CASH("Kas"), LOG("Log") }
 
 private val dayHeading = DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.forLanguageTag("id-ID"))
 
@@ -52,13 +52,14 @@ internal fun ReportsScreen(model: StoreViewModel, openRepairs: () -> Unit, openS
     var tab by rememberSaveable { mutableStateOf(ReportTab.SUMMARY) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            ReportTab.entries.forEach { option ->
+            ReportTab.entries.filter { it != ReportTab.CASH || model.can(Perm.CASH) }.forEach { option ->
                 FilterChip(selected = tab == option, onClick = { tab = option }, label = { Text(option.label) })
             }
         }
         when (tab) {
             ReportTab.SUMMARY -> Summary(model, openRepairs, openStock)
             ReportTab.SALES -> SalesList(model)
+            ReportTab.CASH -> CashScreen(model)
             ReportTab.LOG -> ActivityLog(model)
         }
     }
@@ -119,7 +120,8 @@ private fun Summary(model: StoreViewModel, openRepairs: () -> Unit, openStock: (
                         else -> Tone.Neutral to "Sama dengan kemarin"
                     },
                     note = if (t.n == 0) "Belum ada nota" else "${t.n} nota · rata-rata ${moneyLabel(t.total / t.n)}" +
-                        (if (t.discount > 0) " · potongan ${moneyLabel(t.discount)}" else ""))
+                        (if (t.discount > 0) " · potongan ${moneyLabel(t.discount)}" else "") +
+                        (if (t.returned > 0) " · sudah dikurangi retur ${moneyLabel(t.returned)}" else ""))
             }, {
                 SummaryCard("Pemasukan servis hari ini", moneyLabel(service ?: 0), icon = stageIcon(Stage.COLLECTED),
                     note = "Dihitung terpisah dari penjualan toko. Total keduanya ${moneyLabel((service ?: 0) + t.total)}.")
@@ -128,7 +130,7 @@ private fun Summary(model: StoreViewModel, openRepairs: () -> Unit, openStock: (
         item {
             TwoUp({
                 if (model.ownerMode) {
-                    val profit = runCatching { grossProfit(t.total, lines) }.getOrNull()
+                    val profit = runCatching { grossProfit(t.total, lines) + t.returnedCost }.getOrNull()
                     SummaryCard("Laba kotor penjualan", profit?.let(::moneyLabel) ?: "—", icon = Icons.Default.Lock,
                         note = "Total nota dikurangi modal rata-rata barang terjual.")
                 } else {
@@ -191,6 +193,7 @@ private fun SalesResults(model: StoreViewModel, query: String) {
         return
     }
     val shown = loaded.take(limit)
+    val returned by remember { model.cash.returnedSales() }.collectAsStateWithLifecycle(emptyList())
     val grouped = remember(shown) {
         shown.groupBy { Instant.ofEpochMilli(it.createdAt).atZone(storeZone).toLocalDate() }
     }
@@ -217,9 +220,10 @@ private fun SalesResults(model: StoreViewModel, query: String) {
                     Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         AmountRow("Nota ${sale.number ?: sale.tempNumber ?: "#%03d".format(numbers[sale.id] ?: 0)}", moneyLabel(sale.total), struck = sale.voidedAt != null)
                         if (sale.voidedAt != null) StatusChip(Tone.Danger, "Batal", Icons.Default.Close)
+                        if (sale.id in returned) StatusChip(Tone.Warning, "Ada retur")
                         if (sale.number != null && sale.tempPrinted == 1L && sale.tempNumber != null) Text("Struk sementara ${sale.tempNumber}",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} · ${sale.operatorName}" +
+                        Text("${dateFormat.format(Instant.ofEpochMilli(sale.createdAt))} · ${sale.operatorName} · ${sale.paymentMethod}" +
                             (if (sale.discount > 0) " · potongan ${moneyLabel(sale.discount)}" else ""),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

@@ -201,6 +201,7 @@ fun StoreApp(model: StoreViewModel) {
                             operator == null -> SignIn(model, count == 0)
                             else -> Column(Modifier.fillMaxSize()) {
                                 FirstSyncBanner(model)
+                                if (page == Page.CASHIER) UncountedBanner(model)
                                 Box(Modifier.weight(1f)) { when (page) {
                                 Page.CASHIER -> CashierScreen(model, openInventory = { navigate(Page.STOCK) })
                                 Page.REPAIRS -> RepairScreen(model)

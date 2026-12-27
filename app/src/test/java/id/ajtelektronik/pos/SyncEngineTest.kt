@@ -159,6 +159,31 @@ class SyncEngineTest {
         assertTrue("nomor servis: ${ticket.number}", ticket.number!!.matches(Regex("SV-\\d{5,}")))
         assertEquals(ticket.number, b.db.repairs().ticket(ticketId)!!.displayNumber)
 
+        // Kas, DP, dan retur: angka dan stok sama di dua HP, dan server menolak retur kedua atas barang yang sama.
+        val kasA = CashRepository(a.db, a.store)
+        val kasB = CashRepository(b.db, b.store)
+        val uuid = { java.util.UUID.randomUUID().toString() }
+        val (bought, boughtLines) = a.store.checkout(listOf(CartLine(a.db.dao().item(item.id)!!, 100)), 0, "", 0, "", uuid(), staff, QRIS_METHOD)
+        repairs.create("$ticketId-DP", "Pelanggan DP", "0800", "Alamat", "Kipas", "Mati", staff, 25_000, CASH_METHOD, warrantyOf = ticketId)
+        a.sync.syncOnce(); b.sync.syncOnce(); a.sync.syncOnce()
+        assertEquals(QRIS_METHOD, b.db.dao().sale(bought.id)!!.paymentMethod)
+        assertEquals(25_000, kasA.held("$ticketId-DP").first())
+        assertEquals(ticketId, a.db.repairs().ticket("$ticketId-DP")!!.warrantyOf)
+        val back = listOf(ReturnItem(boughtLines.single().id, 100, true))
+        kasA.returnSale(bought.id, back, "Uji sinkron", QRIS_METHOD, uuid(), staff)
+        val second = uuid()
+        kasB.returnSale(bought.id, back, "Uji sinkron", QRIS_METHOD, second, staff)
+        a.sync.syncOnce()
+        assertEquals(NumberResult.Final(""), a.sync.awaitSent("CashEntry", a.db.cash().entries(0).first().first { it.kind == "RETUR" }.id, 1_000))
+        b.sync.syncOnce()
+        assertTrue("retur ganda dibatalkan di HP B", b.db.cash().returnsOf(second).isEmpty())
+        assertEquals(1, kasB.returns(bought.id).first().size)
+        assertEquals(a.db.dao().item(item.id)!!.available, b.db.dao().item(item.id)!!.available)
+        kasB.returnDeposit("$ticketId-DP", CASH_METHOD, uuid(), staff)
+        kasB.count(kasB.expected().first(), "Uji sinkron", uuid(), staff)
+        b.sync.syncOnce(); a.sync.syncOnce()
+        assertEquals(kasB.expected().first(), kasA.expected().first())
+
         // HP baru: antrean gaya lama tidak membuat sinkron macet walau jalur lama ditutup, dan data yang tidak
         // diterima sebagai data lama (dibuat setelah pindah) tetap ada di HP, tidak dihapus.
         val c = Client("c", server, key)

@@ -26,6 +26,8 @@ data class Ticket(
     val tempNumber: String? = null,
     /** 1 bila [tempNumber] sudah dipakai di struk atau diberikan ke pelanggan. Ikut sinkron. */
     val tempPrinted: Long? = null,
+    /** Klaim garansi: id tiket servis asalnya. */
+    val warrantyOf: String? = null,
 ) {
     /** Nomor yang ditampilkan dan dicetak: resmi bila ada, sementara bila belum sinkron. */
     val displayNumber: String get() = number ?: tempNumber ?: id
@@ -130,7 +132,7 @@ val migration7To8 = object : Migration(7, 8) {
     }
 }
 
-/** Data terpusat: nomor nota dan servis resmi dari server, plus nomor sementara dari HP. */
+/** Data terpusat: nomor nota dan servis resmi dari server, nomor sementara dari HP, dan kas toko (DP, retur, hitungan laci). */
 val migration8To9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE Sale ADD COLUMN number TEXT")
@@ -139,6 +141,16 @@ val migration8To9 = object : Migration(8, 9) {
         db.execSQL("ALTER TABLE Ticket ADD COLUMN number TEXT")
         db.execSQL("ALTER TABLE Ticket ADD COLUMN tempNumber TEXT")
         db.execSQL("ALTER TABLE Ticket ADD COLUMN tempPrinted INTEGER")
+        db.execSQL("ALTER TABLE Ticket ADD COLUMN warrantyOf TEXT")
+        db.execSQL("ALTER TABLE ReceiptSettings ADD COLUMN returnDays INTEGER NOT NULL DEFAULT 7")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `CashEntry` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `amount` INTEGER NOT NULL, `method` TEXT NOT NULL, `referenceId` TEXT, `note` TEXT, `operatorId` TEXT NOT NULL, `operatorName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_CashEntry_referenceId` ON `CashEntry` (`referenceId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_CashEntry_createdAt` ON `CashEntry` (`createdAt`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `CashCount` (`id` TEXT NOT NULL, `counted` INTEGER NOT NULL, `expected` INTEGER NOT NULL, `note` TEXT, `operatorId` TEXT NOT NULL, `operatorName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_CashCount_createdAt` ON `CashCount` (`createdAt`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `SaleReturn` (`id` TEXT NOT NULL, `groupId` TEXT NOT NULL, `saleId` TEXT NOT NULL, `saleLineId` TEXT NOT NULL, `productId` TEXT NOT NULL, `productName` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `amount` INTEGER NOT NULL, `resellable` INTEGER NOT NULL, `reason` TEXT NOT NULL, `operatorId` TEXT NOT NULL, `operatorName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_SaleReturn_saleId` ON `SaleReturn` (`saleId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_SaleReturn_createdAt` ON `SaleReturn` (`createdAt`)")
     }
 }
 

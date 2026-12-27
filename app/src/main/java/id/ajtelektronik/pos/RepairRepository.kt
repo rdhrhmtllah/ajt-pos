@@ -11,7 +11,8 @@ sealed interface RepairAction {
     data class Cancel(val consumed: Map<String, String>) : RepairAction
     data class Reprice(val amount: String, val reason: String = "") : RepairAction
     data class Ready(val amount: String, val reason: String = "") : RepairAction
-    data class Collect(val cash: String) : RepairAction
+    /** [cash] = uang tunai yang diterima untuk sisa setelah DP; diabaikan untuk QRIS dan transfer. */
+    data class Collect(val cash: String, val method: String = CASH_METHOD) : RepairAction
     data class Abandon(val reason: String, val consumed: Map<String, String>) : RepairAction
 }
 
@@ -25,7 +26,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
     suspend fun ticket(id: String) = dao.ticket(id)
 
     suspend fun create(id: String, name: String, phone: String, address: String, device: String,
-                       complaint: String, operator: Staff) {
+                       complaint: String, operator: Staff, deposit: Long = 0, depositMethod: String = CASH_METHOD, warrantyOf: String? = null) {
         require(listOf(name, phone, address, device, complaint).all { it.isNotBlank() }) { "Lengkapi data pelanggan dan barang." }
         val approver = store.authority.authorize(Perm.SERVICE_IN, "")
         db.event("servis", operator.id, approver) {
@@ -36,9 +37,11 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
             }
             val created = System.currentTimeMillis()
             val ticket = Ticket(id, name.trim(), phone.trim(), address.trim(), device.trim(), complaint.trim(), created, stageChangedAt = created,
-                tempNumber = store.tempNumber())
+                tempNumber = store.tempNumber(), warrantyOf = warrantyOf)
             dao.insert(ticket)
             log(operator, id, "Menerima ${ticket.device} dari ${ticket.customer}")
+            if (warrantyOf != null) log(operator, id, "Klaim garansi dari servis ${dao.ticket(warrantyOf)?.displayNumber ?: warrantyOf}")
+            if (deposit > 0) db.addCash(CashKind.DOWN_PAYMENT, deposit, depositMethod, id, "", UUID.randomUUID().toString(), operator)
         }
     }
 
@@ -62,7 +65,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
             val t = requireNotNull(dao.ticket(expected.id)) { "Tiket tidak ditemukan." }
             val stage = Stage.valueOf(t.stage)
             if (action is RepairAction.Collect && stage == Stage.COLLECTED) {
-                require(t.cash == rupiah(action.cash)) { "Pengambilan sudah tercatat dengan nominal tunai berbeda." }
+                require((t.paymentMethod ?: CASH_METHOD) == action.method && (action.method != CASH_METHOD || t.cash == rupiah(action.cash))) { "Pengambilan sudah tercatat dengan nominal tunai berbeda." }
                 return@event
             }
             require(t.revision == expected.revision && t.revision == observed.revision) { "Tiket sudah berubah. Periksa ulang." }
@@ -140,10 +143,15 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                 }
                 is RepairAction.Collect -> {
                     allow(Stage.READY)
-                    val cash = rupiah(action.cash)
                     val price = requireNotNull(t.price)
-                    require(cash >= price && (!t.cancelled || cash == 0L)) { "Periksa pembayaran. Servis batal gratis." }
+                    val held = db.cash().heldNow(t.id)
+                    val due = maxOf(price - held, 0)
+                    requireMethod(action.method)
+                    val cash = if (action.method == CASH_METHOD) rupiah(action.cash) else due
+                    require(cash >= due && (!t.cancelled || cash == 0L)) { "Periksa pembayaran. Sisa yang harus dibayar ${moneyLabel(due)}." }
+                    // DP melebihi harga (atau servis batal): kelebihannya dikembalikan saat barang diambil.
                     val time = System.currentTimeMillis()
+                    if (held > price) db.addCash(CashKind.DOWN_PAYMENT_BACK, held - price, action.method, t.id, "", UUID.randomUUID().toString(), operator, time)
                     for (part in dao.partList(t.id)) {
                         val item = requireNotNull(db.dao().item(part.productId))
                         val used = part.consumed ?: part.quantity
@@ -152,7 +160,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                         if (used > 0) db.dao().insertMovement(StockMovement(UUID.randomUUID().toString(), item.id,
                             -used, "SERVIS", t.id, operator.id, time))
                     }
-                    t.copy(stage = Stage.COLLECTED.name, cash = cash, pickedAt = time, paymentMethod = CASH_METHOD)
+                    t.copy(stage = Stage.COLLECTED.name, cash = cash, pickedAt = time, paymentMethod = action.method)
                 }
             }
             dao.update(next.copy(revision = t.revision + 1,
@@ -164,7 +172,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                     is RepairAction.Cancel -> " · batal servis, gratis"
                     is RepairAction.Ready -> " · harga final ${moneyLabel(next.price!!)}"
                     is RepairAction.Abandon -> " · ditutup tanpa pengambilan: ${action.reason.trim()}"
-                    is RepairAction.Collect -> " · tunai ${moneyLabel(next.cash!!)}, kembali ${moneyLabel(next.cash - next.price!!)}"
+                    is RepairAction.Collect -> " · ${action.method.lowercase()} ${moneyLabel(next.cash!!)}"
                     else -> ""
                 }
                 log(operator, t.id, Stage.valueOf(next.stage).label + detail)
