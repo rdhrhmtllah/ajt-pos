@@ -277,7 +277,7 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
     }
 
     companion object {
-        const val DEFAULT_SERVER = "https://elasticlabs.tail106db0.ts.net:8450"
+        const val DEFAULT_SERVER = "https://pos.ajt.my.id"
         private const val KEY_SERVER = "server"
         private const val KEY_TOKEN = "token"
         private const val KEY_LAST_OK = "terakhir-ok"

@@ -17,8 +17,8 @@ android {
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 22
-        versionName = "0.8.7"
+        versionCode = 23
+        versionName = "0.8.8"
     }
 
     val keystoreFile = rootProject.file("keystore.properties")
