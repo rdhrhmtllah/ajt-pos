@@ -1,10 +1,13 @@
 //! ajt-admin: server pusat AJT POS (Rust + Postgres). Menerima sinkron dari HP kasir dan menyajikan web admin (hanya baca):
 //! aplikasi Svelte dari AJT_WEB_DIR dan API JSON /api/admin/*.
 
+mod akses;
 mod api;
 mod auth;
 mod db;
 mod fmt;
+mod hp;
+mod pusat;
 mod queries;
 mod web;
 
@@ -31,7 +34,12 @@ pub async fn connect(url: &str, max: usize) -> Result<Pool, String> {
     let mgr = Manager::from_config(cfg, tokio_postgres::NoTls, ManagerConfig { recycling_method: RecyclingMethod::Fast });
     let pool = Pool::builder(mgr).max_size(max).build().map_err(|e| e.to_string())?;
     let client = pool.get().await.map_err(|e| format!("tidak bisa terhubung ke database: {e}"))?;
-    client.batch_execute(&db::schema_sql()).await.map_err(|e| format!("membuat skema: {e}"))?;
+    client.batch_execute(&db::schema_sql()).await.map_err(|e| format!("membuat skema: {e:?}"))?;
+    client.batch_execute(akses::SCHEMA).await.map_err(|e| format!("skema akun: {e:?}"))?;
+    client.batch_execute(&pusat::schema_sql()).await.map_err(|e| format!("skema data terpusat: {e:?}"))?;
+    client.batch_execute(&pusat::backfill_rev_sql()).await.map_err(|e| format!("isi versi baris: {e:?}"))?;
+    client.batch_execute(pusat::BACKFILL).await.map_err(|e| format!("isi nomor dan setelan toko: {e:?}"))?;
+    akses::refresh_directory(&**client).await.map_err(|e| format!("daftar petugas: {e:?}"))?;
     Ok(pool)
 }
 

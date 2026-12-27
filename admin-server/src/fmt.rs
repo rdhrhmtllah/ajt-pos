@@ -2,7 +2,7 @@
 #![allow(dead_code)] // sebagian fungsi hanya dipakai uji atau CLI
 
 pub const DAY_MS: i64 = 86_400_000;
-const WIB_MS: i64 = 7 * 3_600_000;
+pub const WIB_MS: i64 = 7 * 3_600_000;
 
 pub const BULAN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 pub const BULAN_PANJANG: [&str; 12] =

@@ -44,7 +44,7 @@ pub const TABLES: &[TableDef] = &[
         name: "Sale",
         pk: &["id"],
         cols: &["id", "operatorId", "operatorName", "createdAt", "subtotal", "discount", "discountReason", "total", "cashReceived",
-            "paymentMethod", "voidedAt", "voidReason", "voidedBy"],
+            "paymentMethod", "voidedAt", "voidReason", "voidedBy", "number", "tempNumber"],
         ints: &["createdAt", "subtotal", "discount", "total", "cashReceived", "voidedAt"],
     },
     TableDef {
@@ -63,7 +63,7 @@ pub const TABLES: &[TableDef] = &[
         name: "Ticket",
         pk: &["id"],
         cols: &["id", "customer", "phone", "address", "device", "complaint", "createdAt", "stage", "technician", "estimate", "approved",
-            "price", "cancelled", "cash", "pickedAt", "revision", "paymentMethod", "stageChangedAt"],
+            "price", "cancelled", "cash", "pickedAt", "revision", "paymentMethod", "stageChangedAt", "number", "tempNumber"],
         ints: &["createdAt", "estimate", "approved", "price", "cancelled", "cash", "pickedAt", "revision", "stageChangedAt"],
     },
     TableDef {
@@ -80,13 +80,20 @@ pub const TABLES: &[TableDef] = &[
         cols: &["id", "printerName", "paperColumns", "autoPrint", "cutPaper", "storeName", "address", "phone", "footer"],
         ints: &["id", "paperColumns", "autoPrint", "cutPaper"],
     },
+    // Setelan toko bersama: hanya diubah dari web admin, ditarik semua HP (lihat pusat.rs).
+    TableDef {
+        name: "StoreProfile",
+        pk: &["id"],
+        cols: &["id", "storeName", "address", "phone", "website", "footer", "receiptStyle", "showLogo"],
+        ints: &["id", "showLogo"],
+    },
 ];
 
 pub fn table(name: &str) -> Option<&'static TableDef> {
     TABLES.iter().find(|t| t.name == name)
 }
 
-fn q(ident: &str) -> String {
+pub fn q(ident: &str) -> String {
     format!("\"{}\"", ident.replace('"', "\"\""))
 }
 
@@ -117,6 +124,10 @@ pub fn schema_sql() -> String {
         cols.push("\"_syncedAt\" BIGINT".into());
         let pk: Vec<String> = t.pk.iter().map(|c| q(c)).collect();
         s.push_str(&format!("CREATE TABLE IF NOT EXISTS {} ({}, PRIMARY KEY ({}));\n", q(t.name), cols.join(", "), pk.join(", ")));
+        // Kolom yang ditambahkan belakangan (mis. nomor nota) masuk ke tabel lama tanpa menyentuh datanya.
+        for c in t.cols {
+            s.push_str(&format!("ALTER TABLE {} ADD COLUMN IF NOT EXISTS {} {};\n", q(t.name), q(c), if t.is_int(c) { "BIGINT" } else { "TEXT" }));
+        }
     }
     s.push_str(
         r#"
@@ -160,7 +171,7 @@ pub enum Val {
 }
 
 impl Val {
-    fn param(&self) -> Box<dyn ToSql + Sync + Send> {
+    pub fn param(&self) -> Box<dyn ToSql + Sync + Send> {
         match self {
             Val::Null => Box::new(None::<String>),
             Val::Int(n) => Box::new(Some(*n)),
@@ -168,7 +179,7 @@ impl Val {
         }
     }
     /// Param bertipe kolom: NULL harus sesuai tipe kolom agar Postgres menerima.
-    fn param_for(&self, int: bool) -> Box<dyn ToSql + Sync + Send> {
+    pub fn param_for(&self, int: bool) -> Box<dyn ToSql + Sync + Send> {
         match (self, int) {
             (Val::Null, true) => Box::new(None::<i64>),
             _ => self.param(),

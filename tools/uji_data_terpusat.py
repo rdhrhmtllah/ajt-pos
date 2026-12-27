@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Uji data terpusat AJT POS dengan dua klien (HP A dan HP B) terhadap server uji.
+
+Membuktikan: nomor nota/servis dari server tanpa kembar saat dipakai bersamaan, dua klien melihat data yang sama,
+tabrakan tidak saling menimpa diam-diam, stok tidak bisa terjual dua kali saat online, izin peran ditegakkan,
+kirim ulang aman, dan aplikasi lama (sinkron v1) tetap diterima.
+"""
+import json, sys, threading, time, uuid, urllib.request, urllib.error, collections
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:18798"
+KEY = open(sys.argv[2]).read().strip() if len(sys.argv) > 2 else ""
+ok_count = 0
+fail = []
+
+
+def call(method, path, body=None, token=None, sesi=None):
+    req = urllib.request.Request(BASE + path, method=method, data=None if body is None else json.dumps(body).encode())
+    req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    if sesi:
+        req.add_header("X-Sesi", sesi)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def check(name, cond, detail=""):
+    global ok_count
+    if cond:
+        ok_count += 1
+        print("  ok   " + name)
+    else:
+        fail.append(name)
+        print("  GAGAL " + name + (" :: " + str(detail) if detail else ""))
+
+
+def now():
+    return int(time.time() * 1000)
+
+
+class Hp:
+    """Klien seperti HP: salinan lokal (state) + bayangan rev resmi, menarik perubahan sejak `since`."""
+
+    def __init__(self, name):
+        st, r = call("POST", "/api/v1/daftar", {"key": KEY, "name": name})
+        assert st == 200, r
+        self.token = r["token"]
+        self.name = name
+        self.since = 0
+        self.state = collections.defaultdict(dict)  # tabel -> kunci -> baris
+        self.rev = {}
+        self.sesi = {}
+
+    def login(self, user, pw):
+        st, r = call("POST", "/api/v2/masuk", {"nama": user, "sandi": pw}, self.token)
+        if st == 200:
+            self.sesi[user] = r["sesi"]
+            self.code = r["perangkat"]["kode"]
+        return st, r
+
+    def pull(self):
+        while True:
+            st, r = call("GET", f"/api/v2/tarik?sejak={self.since}&batas=300", token=self.token)
+            assert st == 200, r
+            for c in r["perubahan"]:
+                if "hapus" in c:
+                    self.state[c["t"]].pop(tuple(c["hapus"]), None)
+                else:
+                    row = c["r"]
+                    k = key_of(c["t"], row)
+                    self.state[c["t"]][k] = row
+                    self.rev[(c["t"], k)] = c["rev"]
+            self.since = r["sampai"]
+            if not r["lagi"]:
+                return
+
+    def send(self, events):
+        st, r = call("POST", "/api/v2/kirim", {"peristiwa": events}, self.token)
+        assert st == 200, (st, r)
+        return r["hasil"]
+
+
+PK = {"RepairPart": ("ticketId", "productId"), "Category": ("name",), "UnitDef": ("code",)}
+
+
+def key_of(t, row):
+    return tuple(str(row[k]) for k in PK.get(t, ("id",)))
+
+
+def ev(user, changes, offline=False, kind=""):
+    return {"id": str(uuid.uuid4()), "user": user, "createdAt": now(), "offline": offline, "kind": kind, "changes": changes}
+
+
+def ins(t, row):
+    k = [row[c] for c in PK.get(t, ("id",))]
+    return {"t": t, "op": "i", "k": k, "base": 0, "set": row}
+
+
+def sale_changes(user, product, qty=100, price=1000, discount=0, temp=None):
+    sid = str(uuid.uuid4())
+    total = price * qty // 100
+    sale = {"id": sid, "operatorId": user, "operatorName": user, "createdAt": now(), "subtotal": total, "discount": discount,
+            "discountReason": "uji" if discount else None, "total": total - discount, "cashReceived": total - discount,
+            "paymentMethod": "TUNAI", "tempNumber": temp}
+    line = {"id": str(uuid.uuid4()), "saleId": sid, "productId": product, "productName": "Barang uji", "quantity": qty, "unit": "PCS",
+            "price": price, "averageCost": 500, "total": total}
+    move = {"id": str(uuid.uuid4()), "productId": product, "quantityDelta": -qty, "kind": "JUAL", "referenceId": sid,
+            "operatorId": user, "createdAt": now()}
+    return sid, [ins("Sale", sale), ins("SaleLine", line), ins("StockMovement", move)]
+
+
+def main():
+    print("Server:", BASE)
+    a, b = Hp("Klien uji A"), Hp("Klien uji B")
+    check("login pemilik-uji di A", a.login("pemilik-uji", "sandi-uji-pemilik")[0] == 200)
+    st, r = a.login("kasir1", "sandi-uji-kasir-1")
+    check("login kasir1 di A, izin dari server", st == 200 and "jual" in r["akun"]["izin"] and "admin_kelola" not in r["akun"]["izin"], r)
+    check("login kasir1 di B", b.login("kasir1", "sandi-uji-kasir-1")[0] == 200)
+    check("login teknisi1 di B", b.login("teknisi1", "sandi-uji-teknisi")[0] == 200)
+    check("sandi salah ditolak", a.login("kasir1", "salah-sandi-xx")[0] == 401)
+    check("kode HP berbeda", a.code != b.code, (a.code, b.code))
+
+    # Barang uji oleh pemilik: stok banyak untuk uji nomor, stok 1 untuk uji rebutan.
+    big, one = str(uuid.uuid4()), str(uuid.uuid4())
+    prods = []
+    for pid, name, stock in [(big, "Uji Kabel Banyak", 100000000), (one, "Uji Baterai Satu", 100)]:
+        prods.append(ev("pemilik-uji", [
+            ins("Product", {"id": pid, "name": name, "category": "Uji", "unit": "PCS", "price": 1000, "averageCost": 500, "minimum": 0,
+                            "barcode": None, "purchaseUnit": None, "purchaseFactor": None}),
+            ins("StockMovement", {"id": str(uuid.uuid4()), "productId": pid, "quantityDelta": stock, "kind": "STOK AWAL",
+                                  "referenceId": pid, "operatorId": "pemilik-uji", "createdAt": now()})]))
+    res = a.send(prods)
+    check("pemilik membuat barang", all(x["status"] == "diterima" for x in res), res)
+
+    # 1) Nomor bersamaan: A dan B masing-masing 150 nota sekaligus, dikirim paralel (6 utas).
+    print("Nomor nota bersamaan (300 nota, 6 utas, 2 HP)")
+    numbers, lock = [], threading.Lock()
+
+    def burst(hp, n):
+        for _ in range(n // 10):
+            evs = [ev("kasir1", sale_changes("kasir1", big)[1], kind="jual") for _ in range(10)]
+            for x in hp.send(evs):
+                with lock:
+                    numbers.append((x["status"], [y["number"] for y in x.get("nomor", [])]))
+
+    threads = [threading.Thread(target=burst, args=(hp, 50)) for hp in (a, b, a, b, a, b)]
+    t0 = time.time()
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    nums = [n for s, ns in numbers for n in ns]
+    check("300 nota diterima", sum(1 for s, _ in numbers if s == "diterima") == 300, collections.Counter(s for s, _ in numbers))
+    check("tidak ada nomor kembar", len(nums) == len(set(nums)) == 300, len(set(nums)))
+    seq = sorted(int(n.split("-")[2]) for n in nums)
+    check("nomor berurutan tanpa lompat (PJ-YYMM-0001..0300)", seq == list(range(seq[0], seq[0] + 300)) and all(n.startswith("PJ-") for n in nums), seq[:3])
+    print(f"    ({time.time() - t0:.1f} detik)")
+
+    # 2) Rebutan stok terakhir saat online: A dan B menjual barang stok 1 bersamaan.
+    print("Rebutan stok terakhir (online)")
+    out = {}
+
+    def sell(hp, tag):
+        out[tag] = hp.send([ev("kasir1", sale_changes("kasir1", one)[1], kind="jual")])[0]
+
+    ts = [threading.Thread(target=sell, args=(a, "A")), threading.Thread(target=sell, args=(b, "B"))]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    st = sorted(x["status"] for x in out.values())
+    check("satu diterima, satu ditolak", st == ["diterima", "ditolak"], out)
+    rej = [x for x in out.values() if x["status"] == "ditolak"]
+    check("alasan stok jelas", rej and "Stok" in rej[0]["alasan"], rej)
+    check("yang ditolak dikembalikan (baris Sale kosong)", rej and any(r["t"] == "Sale" and r["r"] is None for r in rej[0]["baris"]), rej)
+    # Offline: diterima dan ditandai stok minus.
+    x = b.send([ev("kasir1", sale_changes("kasir1", one, temp=f"S-{b.code}-0001")[1], offline=True, kind="jual")])[0]
+    check("jual offline saat stok habis diterima + ditandai minus", x["status"] == "diterima" and x["stokMinus"], x)
+    check("nota offline: nomor sementara tersimpan, nomor final PJ", x["nomor"][0]["tempNumber"] == f"S-{b.code}-0001" and x["nomor"][0]["number"].startswith("PJ-"), x)
+
+    # 3) Tabrakan: A dan B sama-sama melihat barang, lalu mengubah harga dari nilai lama yang sama.
+    print("Tabrakan dua HP mengubah barang yang sama")
+    a.pull(); b.pull()
+    k = (big,)
+    base_a, base_b = a.rev[("Product", k)], b.rev[("Product", k)]
+    up = lambda base, s, w: {"t": "Product", "op": "u", "k": [big], "base": base, "set": s, "was": w}
+    r1 = a.send([ev("pemilik-uji", [up(base_a, {"price": 1200}, {"price": 1000})])])[0]
+    b.login("pemilik-uji", "sandi-uji-pemilik")
+    r2 = b.send([ev("pemilik-uji", [up(base_b, {"price": 1500}, {"price": 1000})])])[0]
+    check("A ubah harga diterima", r1["status"] == "diterima", r1)
+    check("B ubah harga dari nilai lama ditolak (tidak menimpa diam-diam)", r2["status"] == "ditolak" and "HP lain" in r2["alasan"], r2)
+    check("B menerima harga resmi 1200", r2["baris"][0]["r"]["price"] == 1200, r2)
+    r3 = b.send([ev("pemilik-uji", [up(base_b, {"name": "Uji Kabel Banyak 2m"}, {"name": "Uji Kabel Banyak"})])])[0]
+    check("B ubah kolom lain (nama) digabung", r3["status"] == "diterima" and r3["baris"][0]["r"]["price"] == 1200 and r3["baris"][0]["r"]["name"].endswith("2m"), r3)
+
+    # 4) Izin peran dan kebijakan.
+    print("Izin peran (RBAC) dan kebijakan (ABAC)")
+    x = b.send([ev("teknisi1", sale_changes("teknisi1", big)[1])])[0]
+    check("teknisi tidak boleh jualan", x["status"] == "ditolak" and "izin" in x["alasan"], x)
+    x = a.send([ev("kasir1", sale_changes("kasir1", big, price=10000, discount=2000)[1])])[0]
+    check("kasir diskon 20% ditolak (batas 10%)", x["status"] == "ditolak" and "10%" in x["alasan"], x)
+    x = a.send([ev("kasir1", sale_changes("kasir1", big, price=10000, discount=500)[1])])[0]
+    check("kasir diskon 5% diterima", x["status"] == "diterima", x)
+    x = a.send([ev("orang-asing", sale_changes("orang-asing", big)[1])])[0]
+    check("akun yang belum login di HP ini ditolak", x["status"] == "ditolak", x)
+    x = a.send([ev("kasir1", [{"t": "StoreProfile", "op": "u", "k": [1], "base": 0, "set": {"storeName": "X"}, "was": {}}])])[0]
+    check("setelan toko tidak bisa diubah dari HP", x["status"] == "ditolak" and "web admin" in x["alasan"], x)
+
+    # 5) Batal nota ganda: A membatalkan, B membatalkan nota yang sama.
+    print("Batal nota dari dua HP")
+    sid, ch = sale_changes("kasir1", big)
+    a.send([ev("kasir1", ch)])
+    a.pull(); b.pull()
+    void = lambda hp: {"t": "Sale", "op": "u", "k": [sid], "base": hp.rev[("Sale", (sid,))],
+                       "set": {"voidedAt": now(), "voidReason": "salah input", "voidedBy": "kasir1"}, "was": {"voidedAt": None}}
+    v1 = a.send([ev("kasir1", [void(a)])])[0]
+    v2 = b.send([ev("kasir1", [void(b)])])[0]
+    check("batal pertama diterima", v1["status"] == "diterima", v1)
+    check("batal kedua ditolak", v2["status"] == "ditolak", v2)
+
+    # 6) Kirim ulang peristiwa yang sama: hasil sama, tidak dobel.
+    e = ev("kasir1", sale_changes("kasir1", big)[1])
+    x1, x2 = a.send([e])[0], a.send([e])[0]
+    check("kirim ulang: nomor sama, tidak dobel", x1["nomor"][0]["number"] == x2["nomor"][0]["number"] and x2["status"] == "diterima", (x1, x2))
+
+    # 7) Tiket servis: nomor SV dari server, tiket lama AJT- tetap.
+    t1 = {"id": str(uuid.uuid4()), "customer": "Pelanggan Uji", "phone": "0800", "address": "", "device": "HP Uji", "complaint": "mati",
+          "createdAt": now(), "stage": "RECEIVED", "technician": "", "cancelled": 0, "revision": 0, "tempNumber": f"S-{b.code}-0002"}
+    x = b.send([ev("teknisi1", [ins("Ticket", t1)])])[0]
+    check("tiket baru dapat nomor SV-", x["status"] == "diterima" and x["nomor"][0]["number"].startswith("SV-"), x)
+
+    # 8) Aplikasi lama (sinkron v1) tetap diterima dan notanya bernomor.
+    old = str(uuid.uuid4())
+    st, r = call("POST", "/api/v1/sync", {"seq": 1, "changes": [{"t": "Sale", "op": "u", "k": [old], "r": {
+        "id": old, "operatorId": "x", "operatorName": "HP lama", "createdAt": now(), "subtotal": 1, "discount": 0, "total": 1,
+        "cashReceived": 1, "paymentMethod": "TUNAI"}}]}, a.token)
+    check("sinkron v1 (aplikasi 0.8.x) tetap diterima", st == 200, r)
+
+    # 9) Dua klien melihat data yang sama.
+    a.pull(); b.pull()
+    same = all(a.state[t] == b.state[t] for t in set(a.state) | set(b.state))
+    check("A dan B melihat data yang sama persis", same)
+    check("nota v1 ikut bernomor PJ di salinan B", b.state["Sale"][(old,)]["number"].startswith("PJ-"), b.state["Sale"].get((old,)))
+    sales = b.state["Sale"].values()
+    allnums = [s["number"] for s in sales]
+    check("seluruh nomor nota di server unik", len(allnums) == len(set(allnums)), len(allnums))
+
+    print(f"\n{ok_count} ok, {len(fail)} gagal")
+    sys.exit(1 if fail else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -55,6 +55,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/masuk", get(|| async { Redirect::to("/") }))
         .route("/{page}", get(old_page))
         .merge(crate::api::routes())
+        .merge(crate::hp::routes())
         .route("/api/v1/pair", post(api_pair))
         .route("/api/v1/daftar", post(api_enroll))
         .route("/api/v1/sync", post(api_sync))
