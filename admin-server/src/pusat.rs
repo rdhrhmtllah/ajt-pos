@@ -252,6 +252,9 @@ pub struct Event {
     pub offline: bool,
     #[serde(default)]
     pub kind: String,
+    /// Atasan yang menyetujui di HP (memasukkan PIN-nya) bila akun pembuat tidak punya izin.
+    #[serde(default)]
+    pub approver: String,
     #[serde(default)]
     pub changes: Vec<Change>,
 }
@@ -423,6 +426,7 @@ async fn apply_change(
     tx: &Transaction<'_>,
     device: &str,
     user: &Access,
+    approver: Option<&Access>,
     ev: &Event,
     c: &Change,
     now: i64,
@@ -445,9 +449,15 @@ async fn apply_change(
     }
     set.retain(|col, _| t.cols.contains(&col.as_str()) && !t.pk.contains(&col.as_str()));
     let cur = current(tx, t, &key, true).await?;
+    let mut approved = false;
     for p in needed(t.name, &c.op, &set, cur.as_ref())? {
-        if !user.can(p) {
-            return Err(Reject(format!("Akun {} tidak punya izin: {}.", user.name, perm_label(p))));
+        if user.can(p) {
+            continue;
+        }
+        match approver {
+            Some(a) if a.can(p) => approved = true,
+            Some(a) => return Err(Reject(format!("{} tidak punya izin menyetujui: {}.", a.name, perm_label(p)))),
+            None => return Err(Reject(format!("Akun {} tidak punya izin: {}.", user.name, perm_label(p)))),
         }
     }
     let mine = cur.as_ref().map(|m| text(m, "_device") == device).unwrap_or(false);
@@ -513,7 +523,9 @@ async fn apply_change(
     // Kebijakan (ABAC) yang bergantung pada isi.
     let after = current(tx, t, &key, false).await?;
     if let Some(a) = &after {
-        policy_check(t.name, c, a, user, device, ev)?;
+        // Kebijakan pembuat; bila atasan menyetujui tindakan ini, batas atasan yang berlaku untuk isi tindakan.
+        policy_check(t.name, c, a, user, device, ev, approver)?;
+        let _ = approved;
         if t.name == "StockMovement" {
             out.stock_products.insert(text(a, "productId"));
         }
@@ -560,14 +572,15 @@ fn col_label(c: &str) -> &str {
     }
 }
 
-fn policy_check(t: &str, c: &Change, row: &Map<String, Value>, user: &Access, device: &str, ev: &Event) -> Result<(), Fail> {
-    let p = &user.policy;
-    if !p.device_ok(device) {
+fn policy_check(t: &str, c: &Change, row: &Map<String, Value>, user: &Access, device: &str, ev: &Event, approver: Option<&Access>) -> Result<(), Fail> {
+    if !user.policy.device_ok(device) {
         return Err(Reject(format!("Akun {} tidak diizinkan dipakai di HP ini.", user.name)));
     }
-    if !p.hour_ok(ev.created_at) {
+    if !user.policy.hour_ok(ev.created_at) {
         return Err(Reject(format!("Akun {} hanya boleh dipakai pada jam kerja.", user.name)));
     }
+    let user = approver.unwrap_or(user);
+    let p = &user.policy;
     if t == "Sale" && c.op == "i" {
         if let Some(max) = p.max_discount_pct {
             let (disc, sub) = (int(row, "discount").unwrap_or(0), int(row, "subtotal").unwrap_or(0));
@@ -727,14 +740,25 @@ pub async fn push(db: &mut deadpool_postgres::Object, device: &str, events: Vec<
                 a
             }
         };
+        let appr = if ev.approver.is_empty() {
+            None
+        } else if akses::known_on_device(&*tx, device, &ev.approver).await? {
+            akses::access(&*tx, &ev.approver).await?
+        } else {
+            None
+        };
+        let bad_approver = !ev.approver.is_empty() && appr.is_none();
         tx.execute("SAVEPOINT ev", &[]).await?;
         let outcome: Result<Applied, Fail> = async {
             let Some(acc) = acc.as_ref() else {
                 return Err(Reject(format!("Akun {} belum login di HP ini atau sudah dinonaktifkan.", ev.user)));
             };
+            if bad_approver {
+                return Err(Reject(format!("Penyetuju {} belum login di HP ini atau sudah dinonaktifkan.", ev.approver)));
+            }
             let mut applied = Applied::default();
             for c in &ev.changes {
-                apply_change(&tx, device, acc, &ev, c, now, &mut applied).await?;
+                apply_change(&tx, device, acc, appr.as_ref(), &ev, c, now, &mut applied).await?;
             }
             // Stok masuk bersamaan dari dua HP: harga pokok dihitung ulang dari nilai resmi.
             for p in applied.cost_conflicts.clone() {

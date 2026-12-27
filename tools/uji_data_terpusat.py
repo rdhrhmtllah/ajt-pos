@@ -90,8 +90,8 @@ def key_of(t, row):
     return tuple(str(row[k]) for k in PK.get(t, ("id",)))
 
 
-def ev(user, changes, offline=False, kind=""):
-    return {"id": str(uuid.uuid4()), "user": user, "createdAt": now(), "offline": offline, "kind": kind, "changes": changes}
+def ev(user, changes, offline=False, kind="", approver=""):
+    return {"id": str(uuid.uuid4()), "user": user, "createdAt": now(), "offline": offline, "kind": kind, "changes": changes, "approver": approver}
 
 
 def ins(t, row):
@@ -200,6 +200,12 @@ def main():
     check("kasir diskon 20% ditolak (batas 10%)", x["status"] == "ditolak" and "10%" in x["alasan"], x)
     x = a.send([ev("kasir1", sale_changes("kasir1", big, price=10000, discount=500)[1])])[0]
     check("kasir diskon 5% diterima", x["status"] == "diterima", x)
+    x = a.send([ev("kasir1", sale_changes("kasir1", big, price=10000, discount=2000)[1], approver="pemilik-uji")])[0]
+    check("kasir diskon 20% disetujui pemilik (PIN atasan) diterima", x["status"] == "diterima", x)
+    x = b.send([ev("teknisi1", sale_changes("teknisi1", big)[1], approver="kasir1")])[0]
+    check("teknisi jualan disetujui kasir diterima", x["status"] == "diterima", x)
+    x = b.send([ev("kasir1", sale_changes("kasir1", big)[1], approver="orang-asing")])[0]
+    check("penyetuju yang tidak dikenal HP ditolak", x["status"] == "ditolak", x)
     x = a.send([ev("orang-asing", sale_changes("orang-asing", big)[1])])[0]
     check("akun yang belum login di HP ini ditolak", x["status"] == "ditolak", x)
     x = a.send([ev("kasir1", [{"t": "StoreProfile", "op": "u", "k": [1], "base": 0, "set": {"storeName": "X"}, "was": {}}])])[0]
