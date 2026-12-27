@@ -139,7 +139,7 @@ internal fun Inventory(model: StoreViewModel, openImport: () -> Unit) {
     }
     if (adding) ProductDialog(model, null, products) { adding = false }
     products.firstOrNull { it.id == editing }?.let { item ->
-        if (model.ownerMode) ProductDialog(model, item, products) { editing = null }
+        if (model.ownerMode || model.accounts != null) ProductDialog(model, item, products) { editing = null }
         else OwnerGate(model) { editing = null }
     }
     products.firstOrNull { it.id == receiving }?.let { item -> ReceiveStockDialog(model, item) { receiving = null } }
@@ -180,7 +180,8 @@ private fun StockDetailSheet(model: StoreViewModel, item: StockItem, close: () -
                     OutlinedButton(onClick = correct, Modifier.weight(1f).heightIn(min = Space.primaryTap)) { Text("Koreksi stok") }
                 }
                 TextButton(onClick = edit, modifier = Modifier.heightIn(min = Space.tap)) {
-                    Text(if (model.ownerMode) "Ubah barang dan harga" else "Ubah barang (butuh PIN pemilik)")
+                    Text(if (model.ownerMode || model.can(Perm.PRODUCTS) && model.accounts != null) "Ubah barang dan harga"
+                        else if (model.accounts != null) "Ubah barang (butuh PIN atasan)" else "Ubah barang (butuh PIN pemilik)")
                 }
             }
             lastReceipt?.takeIf { it.reversalReason == null }?.let { receipt ->
@@ -227,11 +228,11 @@ private fun ReverseReceiptDialog(model: StoreViewModel, receipt: StockReceipt, c
     var pin by androidx.compose.runtime.remember { mutableStateOf("") }
     FormDialog(model, "Batalkan penerimaan", "Batalkan penerimaan", close, {
         model.reverseReceipt(receipt.id, reason, pin) { close() }
-    }, enabled = reason.isNotBlank() && validExistingPin(pin)) {
+    }, enabled = reason.isNotBlank() && model.approvalReady(pin, Perm.STOCK_IN)) {
         Text("Stok dan modal dikembalikan seperti sebelum penerimaan ini. Hanya bisa dilakukan bila belum ada pergerakan stok sesudahnya.",
             style = MaterialTheme.typography.bodyMedium)
         Field("Alasan pembatalan", reason) { reason = it }
-        PinField(pin) { pin = it }
+        ApprovalPin(model, pin, Perm.STOCK_IN) { pin = it }
     }
 }
 
@@ -249,7 +250,7 @@ private fun ProductDialog(model: StoreViewModel, item: StockItem?, all: List<Sto
     val cost = draft.cost.toLongOrNull()
     FormDialog(model, if (item == null) "Barang baru" else "Ubah barang", "Simpan", close,
         { model.saveProduct(item?.id, draft, pin, close) },
-        enabled = draft.name.isNotBlank() && draft.category.isNotBlank() && validExistingPin(pin), kind = FormKind.Screen) {
+        enabled = draft.name.isNotBlank() && draft.category.isNotBlank() && model.approvalReady(pin, Perm.PRODUCTS), kind = FormKind.Screen) {
         SectionHeader("Identitas")
         Field("Nama barang", draft.name) { draft = draft.copy(name = it) }
         CategoryPicker(model, draft.category) { draft = draft.copy(category = it) }
@@ -273,8 +274,8 @@ private fun ProductDialog(model: StoreViewModel, item: StockItem?, all: List<Sto
                 draft = draft.copy(purchaseFactor = it)
             }
         }
-        SectionHeader("Konfirmasi")
-        PinField(pin) { pin = it }
+        if (!model.can(Perm.PRODUCTS)) SectionHeader("Persetujuan")
+        ApprovalPin(model, pin, Perm.PRODUCTS) { pin = it }
     }
 }
 
@@ -288,7 +289,7 @@ private fun CorrectionDialog(model: StoreViewModel, item: StockItem, close: () -
     var pin by androidx.compose.runtime.remember { mutableStateOf("") }
     FormDialog(model, "Koreksi stok", "Simpan", close,
         { reason?.let { model.adjustStock(mapOf(item.id to CountedStock(count, baseline)), it, note, pin, requestId, close) } },
-        enabled = reason != null && count.isNotBlank() && validExistingPin(pin), kind = FormKind.Sheet) {
+        enabled = reason != null && count.isNotBlank() && model.approvalReady(pin, Perm.STOCK_FIX), kind = FormKind.Sheet) {
         Text(item.name, style = MaterialTheme.typography.titleMedium)
         CountField(item, count, baseline) { count = it }
         Text("Alasan (wajib dipilih)", style = MaterialTheme.typography.labelLarge)
@@ -299,7 +300,7 @@ private fun CorrectionDialog(model: StoreViewModel, item: StockItem, close: () -
             }
         }
         Field(if (reason == StockAdjustment.OTHER) "Keterangan" else "Keterangan (opsional)", note) { note = it }
-        PinField(pin) { pin = it }
+        ApprovalPin(model, pin, Perm.STOCK_FIX) { pin = it }
     }
 }
 
@@ -314,7 +315,7 @@ private fun StocktakeDialog(model: StoreViewModel, products: List<StockItem>, cl
     }
     FormDialog(model, "Stok opname", if (review) "Simpan opname" else "Tinjau selisih", close, {
         if (review) model.submitOpname(pin, close) else review = true
-    }, enabled = counts.isNotEmpty() && (!review || validExistingPin(pin)), kind = FormKind.Screen, scrollable = false) {
+    }, enabled = counts.isNotEmpty() && (!review || model.approvalReady(pin, Perm.STOCK_FIX)), kind = FormKind.Screen, scrollable = false) {
         if (!review) Field("Saring kategori", category) { category = it }
         Text(if (review) "Periksa selisih sebelum disimpan." else "Isi barang yang dihitung. Kolom kosong dilewati. Draf tersimpan otomatis.",
             style = MaterialTheme.typography.bodyMedium)
@@ -342,7 +343,7 @@ private fun StocktakeDialog(model: StoreViewModel, products: List<StockItem>, cl
             Text("${counts.size} barang diisi", style = MaterialTheme.typography.labelLarge)
             if (review) TextButton(onClick = { review = false }) { Text("Ubah hitungan") }
         }
-        if (review) PinField(pin) { pin = it }
+        if (review) ApprovalPin(model, pin, Perm.STOCK_FIX) { pin = it }
     }
 }
 
@@ -374,7 +375,7 @@ private fun ReceiveStockDialog(model: StoreViewModel, item: StockItem, close: ()
     FormDialog(model, "Barang masuk", "Simpan", close,
         { model.receiveStock(item, amount, packages, paid, supplier, requestId, confirmed, pin, close) },
         enabled = received != null && total != null && (check == CostCheck.OK || confirmed) &&
-            (check != CostCheck.OWNER || validExistingPin(pin)), kind = FormKind.Sheet) {
+            model.approvalReady(pin, *(if (check == CostCheck.OWNER) arrayOf(Perm.STOCK_IN, Perm.PRODUCTS) else arrayOf(Perm.STOCK_IN))), kind = FormKind.Sheet) {
         Text(item.name, style = MaterialTheme.typography.titleMedium)
         item.purchaseUnit?.let { pack ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -400,7 +401,7 @@ private fun ReceiveStockDialog(model: StoreViewModel, item: StockItem, close: ()
                 androidx.compose.material3.Checkbox(checked = confirmed, onCheckedChange = { confirmed = it })
                 Text("Saya sudah memeriksa angka ini")
             }
-            if (check == CostCheck.OWNER) PinField(pin) { pin = it }
+            ApprovalPin(model, pin, *(if (check == CostCheck.OWNER) arrayOf(Perm.STOCK_IN, Perm.PRODUCTS) else arrayOf(Perm.STOCK_IN))) { pin = it }
         }
     }
 }

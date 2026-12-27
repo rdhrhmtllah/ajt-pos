@@ -147,7 +147,10 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
                     }, enabled = !busy) { Text("Hapus potongan") }
                 }
                 RupiahField("Nominal potongan", discount, enabled = !busy) { discount = it; model.clearError() }
-                if (discountValue != null && discountValue > 0) PinField(pin, enabled = !busy) { pin = it }
+                if (discountValue != null && discountValue > 0 && !model.discountAllowed(discountValue, subtotal)) {
+                    InlineBanner(model.discountHint(discountValue, subtotal), tone = Tone.Info)
+                    PinField(pin, "PIN atasan", enabled = !busy) { pin = it.take(6) }
+                }
                 if (discountValue != null && discountValue > 0) Field("Alasan potongan", reason,
                     enabled = !busy) { reason = it; model.clearError() }
             } else {
@@ -157,7 +160,7 @@ internal fun PaymentPanel(model: StoreViewModel, subtotal: Long, itemCount: Int)
         ErrorText(model.error)
         Button(
             onClick = { focus.clearFocus(); model.checkout(discount, reason, cash, pin) },
-            enabled = !busy && total != null && paid != null && paid >= total && (discountValue == 0L || (validExistingPin(pin) && reason.isNotBlank())),
+            enabled = !busy && total != null && paid != null && paid >= total && (discountValue == 0L || ((model.discountAllowed(discountValue ?: 0, subtotal) || pin.length == 6) && reason.isNotBlank())),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             if (busy) {
@@ -215,11 +218,14 @@ internal fun ReceiptHistorySheet(model: StoreViewModel, receipt: SaleReceipt, cl
         var reason by rememberSaveable { mutableStateOf("") }
         var pin by remember { mutableStateOf("") }
         FormDialog(model, "Batalkan nota", "Batalkan nota", { voiding = false }, { model.voidSale(sale.id, reason, pin) { voiding = false } },
-            enabled = reason.isNotBlank() && validExistingPin(pin)) {
+            enabled = reason.isNotBlank() && (model.voidAllowed(sale) || pin.length == 6)) {
             Text("Stok barang dikembalikan dan total hari ini disesuaikan. Nota tetap tersimpan dengan tanda batal dan tercatat di log.",
                 style = MaterialTheme.typography.bodyMedium)
             Field("Alasan pembatalan", reason) { reason = it }
-            PinField(pin) { pin = it }
+            if (!model.voidAllowed(sale)) {
+                InlineBanner("Nota ini perlu persetujuan atasan untuk dibatalkan.", tone = Tone.Info)
+                PinField(pin, "PIN atasan") { pin = it.take(6) }
+            }
         }
     }
 }

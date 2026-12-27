@@ -45,3 +45,32 @@ Keputusan Tuan 2026-12-27 15:29 dan 15:34 WIB (lewat Joko, tugas T16).
 
 - Server: hanya ADD COLUMN / CREATE ... IF NOT EXISTS + backfill `_rev`. Cadangan pg_dump sebelum deploy. Sinkron lama tetap diterima.
 - HP: migrasi Room menambah kolom/tabel. Setelah login pertama: antrean lama dikirim, lalu tarik semua data.
+
+## Aplikasi HP (0.9.0)
+
+- Room tetap dipakai sebagai salinan untuk tampil cepat dan offline. Tabel bantu (dibuat `SyncSchema.install`): `SyncEvent`
+  (peristiwa), `SyncOutbox` (kunci baris yang berubah, diisi trigger, kolom `ev`), `SyncShadow` (baris resmi terakhir dari server,
+  dasar pembanding tabrakan), `SyncApplying` (penanda saat menulis data server agar tidak tercatat sebagai perubahan HP), `SyncNotice`.
+- Setiap tindakan repositori dibungkus `database.event(jenis, akun, penyetuju) { … }`: satu peristiwa = satu transaksi bisnis,
+  diterima atau ditolak utuh oleh server.
+- Urutan sinkron: kirim semua peristiwa (maks 50 per kiriman; peristiwa yang menyentuh baris sama menunggu kiriman berikut) → terapkan
+  baris resmi dari jawaban → tarik semua perubahan sejak posisi terakhir. Baris yang masih punya perubahan HP belum terkirim tidak
+  ditimpa, kecuali kolom milik server (`number`). Sinkron yang sedang berjalan tidak pernah dibatalkan.
+- Nomor: nota/tiket baru mendapat `tempNumber` S-<kode HP>-NNNN. Kasir menunggu nomor resmi maks 3 detik; bila tidak sempat, peristiwa
+  ditandai offline dan struk dicetak "NOTA SEMENTARA". Cetak ulang setelah nomor resmi menampilkan PJ-… dan "Pengganti nota sementara S-…".
+  Tidak ada cetak ulang otomatis.
+- Ditolak server (stok habis dijual HP lain, harga sudah diubah orang lain, di luar izin): data di HP dikembalikan ke versi server,
+  petugas diberi tahu (snackbar + daftar "Ditolak server" di Setelan). Penjualan yang ditolak saat kasir menunggu nomor: keranjang tetap ada.
+- Akun: login nama + sandi (sama dengan web admin). Pemeriksa sandi disimpan lokal (PBKDF2) untuk login offline maks 7 hari dengan hak
+  terakhir. PIN 6 angka per orang per HP untuk ganti petugas dan persetujuan atasan. Formulir hanya meminta PIN atasan bila akun yang
+  bertugas tidak berizin; server memeriksa izin penyetuju.
+- Setelan toko bersama (nama, alamat, WA, jam buka, penutup, garansi) datang dari web admin dan dikunci di HP. Printer, kertas, dan
+  logo tetap per HP.
+- Migrasi data lama: saat pertama login, antrean lama (0.8.x) dikirim lewat /api/v1/sync, lalu seluruh data lama HP dikirim sebagai
+  peristiwa `migrasi` yang hanya menambah baris yang belum ada di server (tidak menimpa, tanpa cek stok). Setelah tarik pertama, data
+  yang hanya ada di HP tidak dihapus; HP memberi tahu jumlahnya.
+- Cadangan/pulihkan lokal dan PIN pemilik disembunyikan saat memakai server pusat (cadangan harian di server). Lingkungan uji tanpa
+  server tetap memakai alur lama.
+- Uji: `SyncEngineTest` (dua klien Robolectric dengan mesin sinkron sungguhan terhadap server uji; dilewati tanpa `AJT_UJI_SERVER`),
+  `tools/uji_data_terpusat.py` (server, 37 pemeriksaan).
+- Urutan rilis: server (v2 + migrasi DB) harus dipasang di produksi sebelum APK 0.9.0 diterbitkan; APK 0.9.0 tidak bisa login ke server lama.

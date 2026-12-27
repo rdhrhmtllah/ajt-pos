@@ -26,7 +26,11 @@ internal data class ReceiptHeader(
 )
 
 internal sealed interface ReceiptContent {
-    data class SaleNote(val sale: Sale, val lines: List<SaleLine>, val number: String) : ReceiptContent
+    /** [replaces]: nomor nota sementara yang digantikan nota bernomor resmi ini (dicetak saat cetak ulang). */
+    data class SaleNote(val sale: Sale, val lines: List<SaleLine>, val number: String, val replaces: String? = null) : ReceiptContent {
+        /** Nota dibuat saat server belum terjangkau: nomor resmi menyusul saat sinkron. */
+        val temporary get() = sale.number == null && sale.tempNumber != null && number == sale.tempNumber
+    }
     data class Service(val ticket: Ticket, val pickup: Boolean, val staff: String) : ReceiptContent
     /** Belanja dan pengambilan servis dibayar dalam satu struk. */
     data class Combined(val note: SaleNote, val service: Service) : ReceiptContent
@@ -129,10 +133,24 @@ internal object ReceiptRenderer {
     private fun Layout.saleReceipt(note: ReceiptContent.SaleNote) {
         val sale = note.sale
         if (sale.voidedAt != null) text("BATAL", centered = true, bold = true, tall = true)
+        temporaryMark(note)
         info(listOf("No. Nota" to note.number, "Tanggal" to time(sale.createdAt), "Kasir" to sale.operatorName))
+        replaced(note)
         shopping(note)
         totals(sale.total, listOf(Payment(sale.paymentMethod, sale.cashReceived, sale.total)))
         voided(sale)
+    }
+
+    private fun Layout.temporaryMark(note: ReceiptContent.SaleNote) {
+        if (note.temporary) text("NOTA SEMENTARA", centered = true, bold = true)
+    }
+
+    private fun Layout.replaced(note: ReceiptContent.SaleNote) {
+        if (note.temporary) text("Nomor nota resmi menyusul.", centered = true)
+        note.replaces?.let {
+            text("Pengganti nota sementara", centered = true)
+            text(it, centered = true)
+        }
     }
 
     private fun Layout.serviceReceipt(content: ReceiptContent.Service) {
@@ -151,8 +169,10 @@ internal object ReceiptRenderer {
         val sale = content.note.sale
         val ticket = content.service.ticket
         if (sale.voidedAt != null) text("BATAL", centered = true, bold = true, tall = true)
+        temporaryMark(content.note)
         info(listOf("No. Nota" to content.note.number, "Tanggal" to time(sale.createdAt), "Kasir" to sale.operatorName,
             "Pelanggan" to ticket.customer))
+        replaced(content.note)
         shopping(content.note)
         serviceSection(content.service)
         val price = ticket.price ?: 0
@@ -184,7 +204,8 @@ internal object ReceiptRenderer {
         val ticket = content.ticket
         section(if (content.pickup) "SERVIS" else "TERIMA SERVIS")
         text(ticket.device, bold = true)
-        details(listOf("No. servis" to ticket.id, "Keluhan" to ticket.complaint))
+        details(listOf("No. servis" to ticket.displayNumber, "Keluhan" to ticket.complaint))
+        if (!ticket.numberFinal) text("Nomor servis sementara; nomor resmi menyusul.")
         if (!content.pickup) {
             ticket.estimate?.let { pair("Estimasi biaya", number(it)) }
             return

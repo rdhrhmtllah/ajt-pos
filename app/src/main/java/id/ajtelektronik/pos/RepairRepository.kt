@@ -1,6 +1,5 @@
 package id.ajtelektronik.pos
 
-import androidx.room.withTransaction
 import java.util.UUID
 
 sealed interface RepairAction {
@@ -23,18 +22,21 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
     fun oldest(stage: Stage, limit: Int) = dao.oldest(stage.name, limit)
     fun observeTicket(id: String) = dao.observeTicket(id)
     fun parts(id: String) = dao.parts(id)
+    suspend fun ticket(id: String) = dao.ticket(id)
 
     suspend fun create(id: String, name: String, phone: String, address: String, device: String,
                        complaint: String, operator: Staff) {
         require(listOf(name, phone, address, device, complaint).all { it.isNotBlank() }) { "Lengkapi data pelanggan dan barang." }
-        db.withTransaction {
+        val approver = store.authority.authorize(Perm.SERVICE_IN, "")
+        db.event("servis", operator.id, approver) {
             dao.ticket(id)?.let { existing ->
                 require(listOf(existing.customer, existing.phone, existing.address, existing.device, existing.complaint) ==
                     listOf(name, phone, address, device, complaint).map(String::trim)) { "Nomor servis sudah digunakan." }
-                return@withTransaction
+                return@event
             }
             val created = System.currentTimeMillis()
-            val ticket = Ticket(id, name.trim(), phone.trim(), address.trim(), device.trim(), complaint.trim(), created, stageChangedAt = created)
+            val ticket = Ticket(id, name.trim(), phone.trim(), address.trim(), device.trim(), complaint.trim(), created, stageChangedAt = created,
+                tempNumber = store.tempNumber())
             dao.insert(ticket)
             log(operator, id, "Menerima ${ticket.device} dari ${ticket.customer}")
         }
@@ -50,17 +52,18 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
         // Harga final pertama (belum ada nominal disetujui) tidak butuh PIN. PIN hanya bila menyimpang dari yang disetujui pelanggan.
         val needsApproval = action is RepairAction.Ready && observed.approved != null && quotedPrice != observed.approved
         if (action is RepairAction.Abandon) require(action.reason.isNotBlank()) { "Isi alasan penutupan tiket." }
-        if (needsApproval || action is RepairAction.Reprice || action is RepairAction.Cancel || action is RepairAction.Abandon) store.authenticate(pin)
+        // Izin mengikuti peran akun (diatur di web admin); di luar izin perlu PIN atasan yang berizin.
+        val approver = store.authority.authorize(if (action is RepairAction.Collect) Perm.SERVICE_OUT else Perm.SERVICE_WORK, pin)
         if (needsApproval || action is RepairAction.Reprice) {
             val reason = if (action is RepairAction.Ready) action.reason else (action as RepairAction.Reprice).reason
             require(reason.isNotBlank()) { "Isi alasan penetapan harga." }
         }
-        db.withTransaction {
+        db.event("servis", operator.id, approver) {
             val t = requireNotNull(dao.ticket(expected.id)) { "Tiket tidak ditemukan." }
             val stage = Stage.valueOf(t.stage)
             if (action is RepairAction.Collect && stage == Stage.COLLECTED) {
                 require(t.cash == rupiah(action.cash)) { "Pengambilan sudah tercatat dengan nominal tunai berbeda." }
-                return@withTransaction
+                return@event
             }
             require(t.revision == expected.revision && t.revision == observed.revision) { "Tiket sudah berubah. Periksa ulang." }
             fun allow(vararg allowed: Stage) = require(stage in allowed) { "Tahap tiket tidak sesuai." }

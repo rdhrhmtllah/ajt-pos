@@ -121,6 +121,14 @@ fun StoreApp(model: StoreViewModel) {
             snack.show(text)
         }
     }
+    // Perubahan yang ditolak server (mis. barang terakhir sudah dijual HP lain): beri tahu petugas.
+    val rejected = model.serverSync?.latestNotice
+    LaunchedEffect(rejected) {
+        rejected?.let { text ->
+            model.serverSync?.markNoticesSeen()
+            snack.show(text)
+        }
+    }
     val stageCounts by model.repairs.stageCounts.collectAsStateWithLifecycle(emptyList())
     val products by model.products.collectAsStateWithLifecycle()
     val repairBadge = stageCounts.filter { it.stage == Stage.WAITING.name || it.stage == Stage.READY.name }.sumOf { it.n }
@@ -189,8 +197,11 @@ fun StoreApp(model: StoreViewModel) {
                     Box(Modifier.fillMaxSize().padding(inset).consumeWindowInsets(inset).imePadding()) {
                         when {
                             count == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                            operator == null && model.accounts != null -> AccountSignIn(model)
                             operator == null -> SignIn(model, count == 0)
-                            else -> when (page) {
+                            else -> Column(Modifier.fillMaxSize()) {
+                                FirstSyncBanner(model)
+                                Box(Modifier.weight(1f)) { when (page) {
                                 Page.CASHIER -> CashierScreen(model, openInventory = { navigate(Page.STOCK) })
                                 Page.REPAIRS -> RepairScreen(model)
                                 Page.STOCK -> CenteredContent(840.dp) { Inventory(model, openImport = { importing = true }) }
@@ -199,6 +210,7 @@ fun StoreApp(model: StoreViewModel) {
                                     model.clearError()
                                     printerSettings = true
                                 } }
+                            } }
                             }
                         }
                     }
@@ -221,6 +233,7 @@ fun StoreApp(model: StoreViewModel) {
         ReceiptHistorySheet(model, receipt, close = model::closeReceipt)
     }
     model.recoveryCode?.let { code -> RecoveryCodeDialog(code, close = model::dismissRecovery) }
+    if (model.needsPin && model.account != null) CreatePinDialog(model)
 }
 
 /** Label navigasi hanya diperbesar sampai 115% supaya lima item tetap muat; isi layar mengikuti ukuran font penuh. */

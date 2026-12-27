@@ -152,7 +152,7 @@ private fun Summary(model: StoreViewModel, openRepairs: () -> Unit, openStock: (
                     Row(Modifier.padding(Space.md), horizontalArrangement = Arrangement.spacedBy(Space.md), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("${ticket.customer} · ${ticket.device}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                            Text(ticket.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(ticket.displayNumber, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         StatusChip(Tone.Warning, ageLabel(ticket.stageChangedAt ?: ticket.createdAt), stageIcon(Stage.WAITING))
                     }

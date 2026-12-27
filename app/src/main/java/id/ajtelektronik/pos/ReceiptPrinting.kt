@@ -50,7 +50,7 @@ internal data class PrintRequest(
     companion object {
         fun sale(receipt: SaleReceipt): PrintRequest {
             val sale = receipt.sale
-            return PrintRequest(ReceiptContent.SaleNote(sale, receipt.lines, receipt.number), sale.id,
+            return PrintRequest(ReceiptContent.SaleNote(sale, receipt.lines, receipt.number, receipt.replaces), sale.id,
                 "receipt:sale:${sale.id}")
         }
 
@@ -77,8 +77,8 @@ internal class ReceiptPrinting(
             val label = when (val content = request.content) {
                 is ReceiptContent.SaleNote -> "nota ${content.number}" + if (content.sale.voidedAt != null) " BATAL" else ""
                 is ReceiptContent.Service -> (if (content.pickup) "pengambilan" else "penerimaan") +
-                    " servis ${content.ticket.id}" + if (content.ticket.cancelled) " BATAL" else ""
-                is ReceiptContent.Combined -> "nota ${content.note.number} dan servis ${content.service.ticket.id}" +
+                    " servis ${content.ticket.displayNumber}" + if (content.ticket.cancelled) " BATAL" else ""
+                is ReceiptContent.Combined -> "nota ${content.note.number} dan servis ${content.service.ticket.displayNumber}" +
                     if (content.note.sale.voidedAt != null) " BATAL" else ""
                 is ReceiptContent.Test -> "tes printer"
             }

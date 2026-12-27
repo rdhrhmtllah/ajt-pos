@@ -20,7 +20,15 @@ data class Ticket(
     val revision: Long = 0,
     val paymentMethod: String? = null,
     val stageChangedAt: Long? = null,
-)
+    /** Nomor servis resmi dari server pusat (SV-NNNNN). Tiket dari aplikasi lama memakai kodenya (AJT-…). */
+    val number: String? = null,
+    /** Nomor sementara dari HP ini (S-<kode HP>-<urut>) sampai nomor resmi terbit. */
+    val tempNumber: String? = null,
+) {
+    /** Nomor yang ditampilkan dan dicetak: resmi bila ada, sementara bila belum sinkron. */
+    val displayNumber: String get() = number ?: tempNumber ?: id
+    val numberFinal: Boolean get() = number != null || tempNumber == null
+}
 
 @Entity(primaryKeys = ["ticketId", "productId"], foreignKeys = [
     ForeignKey(entity = Ticket::class, parentColumns = ["id"], childColumns = ["ticketId"]),
@@ -40,7 +48,8 @@ interface RepairDao {
     @Query("SELECT * FROM Ticket WHERE stage=:stage ORDER BY COALESCE(stageChangedAt, createdAt), id LIMIT :limit")
     fun oldest(stage: String, limit: Int): Flow<List<Ticket>>
     @Query("""SELECT * FROM Ticket WHERE (:stage = '' OR stage = :stage)
-        AND (instr(lower(id), lower(:query)) > 0 OR instr(lower(customer), lower(:query)) > 0 OR instr(phone, :query) > 0)
+        AND (instr(lower(id), lower(:query)) > 0 OR instr(lower(COALESCE(number, '')), lower(:query)) > 0
+            OR instr(lower(COALESCE(tempNumber, '')), lower(:query)) > 0 OR instr(lower(customer), lower(:query)) > 0 OR instr(phone, :query) > 0)
         ORDER BY createdAt DESC, id LIMIT :limit""")
     fun tickets(query: String, stage: String, limit: Int): Flow<List<Ticket>>
     @Query("SELECT * FROM Ticket WHERE id=:id")
@@ -116,6 +125,16 @@ val migration7To8 = object : Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE ReceiptSettings ADD COLUMN openHours TEXT NOT NULL DEFAULT ''")
         db.execSQL("ALTER TABLE ReceiptSettings ADD COLUMN serviceWarranty TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/** Data terpusat: nomor nota dan servis resmi dari server, plus nomor sementara dari HP. */
+val migration8To9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Sale ADD COLUMN number TEXT")
+        db.execSQL("ALTER TABLE Sale ADD COLUMN tempNumber TEXT")
+        db.execSQL("ALTER TABLE Ticket ADD COLUMN number TEXT")
+        db.execSQL("ALTER TABLE Ticket ADD COLUMN tempNumber TEXT")
     }
 }
 

@@ -98,6 +98,29 @@ class ReceiptRendererTest {
         assertTrue(pickup.fits())
     }
 
+    @Test fun offlineSaleIsMarkedTemporaryAndReprintNamesTheTemporaryNumber() {
+        val offline = sale.copy(tempNumber = "S-Z2-0007")
+        val temp = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.SaleNote(offline, listOf(line), "S-Z2-0007"))
+        val tempText = temp.preview()
+        for (value in listOf("NOTA SEMENTARA", "S-Z2-0007", "Nomor nota resmi menyusul.")) assertTrue(value, tempText.contains(value))
+        assertTrue(temp.fits())
+
+        val final = offline.copy(number = "PJ-2612-0042")
+        val reprint = ReceiptRenderer.render(header, PaperWidth.MM58,
+            ReceiptContent.SaleNote(final, listOf(line), "PJ-2612-0042", replaces = "S-Z2-0007"), copy = true).preview()
+            .replace(Regex("\\s+"), " ")
+        for (value in listOf("SALINAN", "PJ-2612-0042", "Pengganti nota sementara S-Z2-0007")) assertTrue(value, reprint.contains(value))
+        assertFalse(reprint.contains("NOTA SEMENTARA"))
+
+        // Nota online: nomor resmi langsung, tanpa tanda sementara walau nomor sementara tercatat.
+        val online = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.SaleNote(final, listOf(line), "PJ-2612-0042")).preview()
+        assertFalse(online.contains("SEMENTARA") || online.contains("menyusul"))
+
+        val ticketTemp = ReceiptRenderer.render(header, PaperWidth.MM58,
+            ReceiptContent.Service(ticket.copy(id = "AJT-X", tempNumber = "S-Z2-0008"), false, "Rani")).preview()
+        assertTrue(ticketTemp, ticketTemp.contains("S-Z2-0008") && ticketTemp.replace(Regex("\\s+"), " ").contains("nomor resmi menyusul"))
+    }
+
     @Test fun combinedReceiptHasBothSectionsAndOneTotal() {
         val small = line.copy(productName = "Lampu", quantity = 200, unit = "PCS", price = 38_000, total = 76_000)
         val shop = sale.copy(subtotal = 76_000, discount = 0, discountReason = null, total = 76_000, cashReceived = 80_000)

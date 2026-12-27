@@ -210,7 +210,7 @@ private fun ImportReview(
     val reason = when {
         importable == 0 -> "Tidak ada baris yang bisa diimpor. Perbaiki berkas lalu pilih lagi."
         count == 0 -> "Semua barang sudah ada dan Anda memilih Lewati. Pilih Perbarui atau ganti berkas."
-        !validExistingPin(pin) -> "Masukkan PIN pemilik di kartu Konfirmasi agar tombol Impor aktif."
+        !model.approvalReady(pin, Perm.PRODUCTS) -> "Akun ini tidak boleh mengubah barang. Minta atasan memasukkan PIN di kartu Persetujuan."
         else -> null
     }
     val action = ActionState(count, reason, errors.size) {
@@ -229,7 +229,7 @@ private fun ImportReview(
                     Column(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                             Summary(model, preview, mode, setMode, tab, counts, replace) { tab = it }
-                            if (importable > 0) PinCard(pin, { pin = it }, model.busy)
+                            if (importable > 0 && !model.can(Perm.PRODUCTS)) PinCard(pin, { pin = it }, model.busy)
                         }
                         ImportActionBar(model, action, cancel)
                     }
@@ -237,7 +237,7 @@ private fun ImportReview(
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                PhoneList(Modifier.weight(1f), model, preview, errors, mode, setMode, tab, counts, replace, { tab = it }) { PinCard(pin, { pin = it }, model.busy) }
+                PhoneList(Modifier.weight(1f), model, preview, errors, mode, setMode, tab, counts, replace, { tab = it }) { if (!model.can(Perm.PRODUCTS)) PinCard(pin, { pin = it }, model.busy) }
                 ImportActionBar(model, action, cancel)
             }
         }
@@ -528,10 +528,10 @@ private fun PinCard(pin: String, setPin: (String) -> Unit, busy: Boolean) {
     OutlinedPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Column {
-                Text("Konfirmasi", style = MaterialTheme.typography.titleSmall)
-                Text("PIN pemilik diperlukan untuk menyimpan impor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Persetujuan", style = MaterialTheme.typography.titleSmall)
+                Text("PIN atasan yang boleh mengubah barang diperlukan untuk menyimpan impor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            PinField(pin, "PIN pemilik", enabled = !busy, modifier = Modifier.fillMaxWidth(), change = setPin)
+            PinField(pin, "PIN atasan", enabled = !busy, modifier = Modifier.fillMaxWidth()) { setPin(it.take(6)) }
         }
     }
 }

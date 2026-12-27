@@ -22,10 +22,11 @@ data class ProductDraft(
     val purchaseFactor: String = "",
 )
 
-class Staff(rawName: String) {
+class Staff(rawName: String, account: String? = null) {
     val name = rawName.trim().replace(Regex("\\s+"), " ")
     init { require(name.isNotBlank() && name.length <= 80) { "Nama petugas wajib diisi, maksimal 80 karakter." } }
-    val id: String = "petugas:" + name.lowercase(java.util.Locale.ROOT)
+    /** Nama akun (data terpusat) atau, untuk data lama, "petugas:<nama>". */
+    val id: String = account ?: ("petugas:" + name.lowercase(java.util.Locale.ROOT))
 }
 
 data class CartLine(val item: StockItem, val quantity: Long) {
@@ -39,7 +40,13 @@ enum class StockAdjustment(val label: String) {
     OTHER("Lainnya"), STOCKTAKE("Opname"),
 }
 
-class StoreRepository(private val database: StoreDatabase, private val boot: Int = 0) {
+class StoreRepository(
+    private val database: StoreDatabase,
+    private val boot: Int = 0,
+    internal val authority: Authority = Authority.Open,
+    /** Nomor sementara untuk nota baru (S-<kode HP>-<urut>); null bila HP tidak memakai server pusat. */
+    internal val tempNumber: () -> String? = { null },
+) {
     private val dao = database.dao()
     val inventory = dao.inventory()
     val categories = dao.categories()
@@ -47,8 +54,9 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
 
     /** Menambah kategori ke master. Bila sudah ada (tanpa membedakan huruf besar kecil), nama yang tersimpan dikembalikan. */
     suspend fun addCategory(raw: String, operator: Staff): String {
+        val approver = authority.authorize(Perm.PRODUCTS, "")
         val name = normalizeCategory(raw)
-        return database.withTransaction {
+        return database.event("barang", operator.id, approver) {
             dao.category(name) ?: run {
                 dao.addCategory(name)
                 audit(operator, "kategori:" + name.lowercase(), "Menambah kategori $name", System.currentTimeMillis())
@@ -59,9 +67,10 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
 
     /** Menambah satuan ke master dengan aturan jumlah bulat atau boleh desimal. */
     suspend fun addUnit(raw: String, decimal: Boolean, operator: Staff): UnitOfSale {
+        val approver = authority.authorize(Perm.PRODUCTS, "")
         val label = normalizeUnitLabel(raw)
-        return database.withTransaction {
-            dao.unitDef(label)?.let { return@withTransaction UnitOfSale.custom(it.code, it.allowsDecimal) }
+        return database.event("barang", operator.id, approver) {
+            dao.unitDef(label)?.let { return@event UnitOfSale.custom(it.code, it.allowsDecimal) }
             dao.insertUnit(UnitDef(label, decimal))
             audit(operator, "satuan:" + label.lowercase(), "Menambah satuan $label (${if (decimal) "boleh desimal" else "harus bulat"})", System.currentTimeMillis())
             UnitOfSale.custom(label, decimal)
@@ -150,14 +159,15 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
     suspend fun voidSale(
         id: String, reason: String, pin: String, operator: Staff,
         now: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.of("Asia/Jakarta"),
+        forceApproval: Boolean = false,
     ) {
         require(reason.isNotBlank()) { "Isi alasan pembatalan nota." }
-        authenticate(pin)
-        database.withTransaction {
+        val approver = if (forceApproval) authority.approve(Perm.VOID, pin) else authority.authorize(Perm.VOID, pin)
+        database.event("batal", operator.id, approver) {
             val sale = requireNotNull(dao.sale(id)) { "Nota tidak ditemukan." }
             if (sale.voidedAt != null) {
                 require(sale.voidReason == reason.trim()) { "Nota sudah dibatalkan." }
-                return@withTransaction
+                return@event
             }
             fun day(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
             require(day(sale.createdAt) == day(now)) { "Pembatalan hanya untuk nota hari yang sama. Retur nota lama belum tersedia." }
@@ -229,7 +239,7 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
 
     suspend fun saveProduct(productId: String?, draft: ProductDraft, pin: String, operator: Staff) {
         require(draft.name.isNotBlank() && draft.category.isNotBlank()) { "Isi nama dan kategori barang." }
-        authenticate(pin)
+        val approver = authority.authorize(Perm.PRODUCTS, pin)
         // Aturan bulat/desimal selalu diambil dari master, bukan dari nilai yang dikirim layar.
         val unit = UnitOfSale.builtIns.firstOrNull { it.name == draft.unit.name }
             ?: dao.unitDef(draft.unit.name)?.let { UnitOfSale.custom(it.code, it.allowsDecimal) }
@@ -243,7 +253,7 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
             rupiah(draft.price), rupiah(draft.cost), minimum,
             draft.barcode.trim().ifEmpty { null }, purchaseUnit, factor,
         )
-        database.withTransaction {
+        database.event("barang", operator.id, approver) {
             require(product.barcode == null || dao.matchingBarcode(product.barcode, product.id) == 0) {
                 "Barcode sudah dipakai barang lain."
             }
@@ -285,9 +295,9 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
     ): ImportResult {
         require(rows.isNotEmpty()) { "Tidak ada baris valid untuk diimpor." }
         require(rows.size <= IMPORT_MAX_ROWS) { "Lebih dari $IMPORT_MAX_ROWS baris." }
-        authenticate(pin)
-        return database.withTransaction {
-            if (dao.hasAudit(requestId)) return@withTransaction ImportResult(0, 0, 0, alreadyDone = true)
+        val approver = authority.authorize(Perm.PRODUCTS, pin)
+        return database.event("barang", operator.id, approver) {
+            if (dao.hasAudit(requestId)) return@event ImportResult(0, 0, 0, alreadyDone = true)
             val plan = planImport(rows, dao.allProducts())
             require(plan.errors.isEmpty()) {
                 "Data barang berubah sejak pratinjau (baris ${plan.errors.first().line}: ${plan.errors.first().reason}). Buka berkas lagi."
@@ -327,8 +337,8 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
     suspend fun adjustStock(counts: Map<String, CountedStock>, reason: StockAdjustment, note: String, pin: String, requestId: String, operator: Staff) {
         require(counts.isNotEmpty()) { "Isi jumlah fisik minimal satu barang." }
         require(reason != StockAdjustment.OTHER || note.isNotBlank()) { "Isi keterangan koreksi." }
-        authenticate(pin)
-        database.withTransaction {
+        val approver = authority.authorize(Perm.STOCK_FIX, pin)
+        database.event("stok_koreksi", operator.id, approver) {
             val reference = requestId
             val payload = org.json.JSONArray().put(reason.name).put(note.trim()).put(operator.id)
             for ((id, entry) in counts.toSortedMap()) {
@@ -337,7 +347,7 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
             val signature = UUID.nameUUIDFromBytes((requestId + payload.toString()).toByteArray()).toString()
             if (dao.hasAudit(reference)) {
                 require(dao.hasAuditId(signature)) { "Nomor koreksi sudah dipakai dengan hitungan berbeda." }
-                return@withTransaction
+                return@event
             }
             var first = true
             val time = System.currentTimeMillis()
@@ -365,6 +375,7 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
         confirmed: Boolean = false, pin: String = "",
     ) {
         val amountPaid = rupiah(paid)
+        var approver = authority.authorize(Perm.STOCK_IN, pin)
         run {
             val product = requireNotNull(dao.item(productId)) { "Barang tidak ditemukan." }
             val units = if (inPurchaseUnit) convertedQuantity(amount, requireNotNull(product.purchaseFactor) { "Konversi belum diatur." })
@@ -374,11 +385,11 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
                 CostCheck.CONFIRM -> require(confirmed) { "Harga beli menyimpang dari modal. Periksa lalu centang konfirmasi." }
                 CostCheck.OWNER -> {
                     require(confirmed) { "Harga beli Rp0 atau jauh dari modal. Periksa lalu centang konfirmasi." }
-                    authenticate(pin)
+                    approver = authority.authorize(Perm.PRODUCTS, pin) ?: approver
                 }
             }
         }
-        database.withTransaction {
+        database.event("stok_masuk", operator.id, approver) {
             val product = requireNotNull(dao.item(productId)) { "Barang tidak ditemukan." }
             val received = if (inPurchaseUnit) {
                 val factor = requireNotNull(product.purchaseFactor) { "Konversi belum diatur." }
@@ -392,7 +403,7 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
                     previous.amountPaid == amountPaid && previous.supplier.orEmpty() == supplier.trim()) {
                     "Nomor penerimaan sudah digunakan untuk data berbeda."
                 }
-                return@withTransaction
+                return@event
             }
             val time = System.currentTimeMillis()
             dao.insertReceipt(StockReceipt(id, productId, received, amountPaid,
@@ -405,10 +416,10 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
 
     suspend fun reverseReceipt(id: String, reason: String, pin: String, operator: Staff) {
         require(reason.isNotBlank()) { "Isi alasan pembatalan penerimaan." }
-        authenticate(pin)
-        database.withTransaction {
+        val approver = authority.authorize(Perm.STOCK_IN, pin)
+        database.event("stok_masuk", operator.id, approver) {
             val receipt = requireNotNull(dao.receipt(id)) { "Penerimaan tidak ditemukan." }
-            if (receipt.reversalReason == reason.trim()) return@withTransaction
+            if (receipt.reversalReason == reason.trim()) return@event
             require(receipt.reversalReason == null) { "Penerimaan sudah dibatalkan." }
             val item = requireNotNull(dao.item(receipt.productId))
             val previous = requireNotNull(receipt.priorCost) { "Penerimaan lama belum menyimpan modal sebelumnya. Gunakan koreksi stok dan modal." }
@@ -429,8 +440,8 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
     ): Pair<Sale, List<SaleLine>> {
         require(cart.isNotEmpty()) { "Keranjang masih kosong." }
         require(cart.map { it.item.id }.distinct().size == cart.size) { "Ada barang ganda dalam keranjang." }
-        if (discount > 0) authenticate(pin)
-        return database.withTransaction {
+        var approver = authority.authorize(Perm.SELL, "")
+        return database.event("jual", operator.id, null) {
             val id = requestId
             dao.sale(id)?.let { prior ->
                 val lines = dao.saleLines(id)
@@ -440,7 +451,7 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
                     prior.discountReason.orEmpty() == (if (discount > 0) reason.trim() else "")) {
                     "Nomor penjualan sudah digunakan untuk data berbeda."
                 }
-                return@withTransaction prior to lines
+                return@event prior to lines
             }
             val time = System.currentTimeMillis()
             val lines = cart.map { (item, amount) ->
@@ -452,10 +463,12 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
                     current.averageCost, lineTotal(amount, current.price))
             }
             val subtotal = lines.fold(0L) { sum, line -> Math.addExact(sum, line.total) }
+            approver = authority.discount(discount, subtotal, pin) ?: approver
+            approver?.let { setEventApprover(it) }
             val total = totalAfterDiscount(subtotal, discount, reason)
             require(cash >= total) { "Uang diterima masih kurang." }
             val sale = Sale(id, operator.id, operator.name, time, subtotal, discount,
-                reason.trim().takeIf { discount > 0 }, total, cash)
+                reason.trim().takeIf { discount > 0 }, total, cash, tempNumber = tempNumber())
             dao.insertSale(sale)
             dao.insertLines(lines)
             for (line in lines) {
@@ -469,6 +482,12 @@ class StoreRepository(private val database: StoreDatabase, private val boot: Int
     }
 
     suspend fun saleLines(saleId: String) = dao.saleLines(saleId)
+
+    /** Penyetuju diketahui di tengah peristiwa (diskon dihitung dari harga terkini): catat di peristiwa yang sedang terbuka. */
+    private fun setEventApprover(user: String) {
+        if (!SyncSchema.installed) return
+        database.openHelper.writableDatabase.execSQL("UPDATE SyncEvent SET approver = ? WHERE open = 1", arrayOf<Any?>(user))
+    }
 
     private suspend fun audit(operator: Staff, referenceId: String, what: String, time: Long) {
         dao.insertAudit(AuditEvent(newId(), operator.id, operator.name, referenceId, what, time))

@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class SaleReceipt(val sale: Sale, val lines: List<SaleLine>, val number: String, val justPaid: Boolean = false)
+data class SaleReceipt(val sale: Sale, val lines: List<SaleLine>, val number: String, val justPaid: Boolean = false, val replaces: String? = null)
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<StoreViewModel>()
@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val testEnvironment = environmentForTest
     private val database = Room.databaseBuilder(application, StoreDatabase::class.java, testEnvironment?.name ?: "ajt-pos.db")
-        .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8)
+        .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9)
         .apply {
             // Trigger antrean sinkron dipasang ulang setiap database dibuka selama HP terhubung ke server pusat.
             if (testEnvironment == null) addCallback(object : androidx.room.RoomDatabase.Callback() {
@@ -77,9 +77,117 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
         .build()
     internal val serverSync: ServerSync? = if (testEnvironment == null) ServerSync(application, database, viewModelScope).also { it.start() } else null
-    private val store = StoreRepository(database, android.provider.Settings.Global.getInt(application.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
+    /** Akun (data terpusat). Tanpa server (lingkungan uji) aplikasi memakai petugas lokal seperti versi lama. */
+    internal val accounts: AccountStore? = if (serverSync != null) AccountStore(application) else null
+    private val store = StoreRepository(
+        database, android.provider.Settings.Global.getInt(application.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0),
+        authority = accounts?.let(::AccountAuthority) ?: Authority.Open,
+        tempNumber = { serverSync?.nextTempNumber() },
+    )
     val staffNames = store.staffNames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    private fun staff() = Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })
+    private fun staff() = account?.let { Staff(it.name, it.username) } ?: Staff(requireNotNull(operatorName) { "Pilih petugas dahulu." })
+
+    /** Akun yang sedang bertugas (null = layar masuk). */
+    internal var account by mutableStateOf<Account?>(null)
+        private set
+    /** Akun baru login dengan sandi dan belum punya PIN di HP ini: minta buat PIN. */
+    internal var needsPin by mutableStateOf(false)
+        private set
+    /** Izin akun saat ini; tanpa server semua diizinkan. */
+    internal fun can(permission: String) = accounts == null || account?.can(permission) == true
+
+    internal fun knownAccounts() = accounts?.knownAccounts().orEmpty()
+
+    /** Diskon dalam izin dan batas persen akun yang bertugas (tanpa PIN atasan). */
+    internal fun discountAllowed(discount: Long, subtotal: Long): Boolean {
+        if (accounts == null || discount <= 0) return true
+        val a = account ?: return false
+        return a.can(Perm.DISCOUNT) && (a.maxDiscountPct == null || discount * 100 <= a.maxDiscountPct * subtotal)
+    }
+
+    internal fun discountHint(discount: Long, subtotal: Long): String {
+        val a = account
+        return if (a?.can(Perm.DISCOUNT) == true) "Potongan melebihi batas ${a.maxDiscountPct}% untuk ${a.name}. Minta atasan memasukkan PIN-nya."
+            else "${a?.name ?: "Akun ini"} tidak boleh memberi potongan. Minta atasan memasukkan PIN-nya."
+    }
+
+    /** Boleh membatalkan nota ini tanpa persetujuan: izin batal, dan kebijakan (hari yang sama, nota sendiri) terpenuhi. */
+    internal fun voidAllowed(sale: Sale): Boolean {
+        if (accounts == null) return true
+        val a = account ?: return false
+        if (!a.can(Perm.VOID)) return false
+        if (a.voidOwnOnly && !sale.operatorId.equals(a.username, true)) return false
+        if (a.voidSameDay) {
+            val day = { t: Long -> java.time.Instant.ofEpochMilli(t).atZone(storeZone).toLocalDate() }
+            if (day(sale.createdAt) != day(System.currentTimeMillis())) return false
+        }
+        return true
+    }
+
+    fun signIn(username: String, password: String) = runAction {
+        val accounts = requireNotNull(accounts)
+        val sync = requireNotNull(serverSync)
+        val name = username.trim()
+        require(name.isNotBlank() && password.isNotEmpty()) { "Isi nama pengguna dan sandi." }
+        val signed = try {
+            val r = sync.login(name, password)
+            Account.fromJson(r.account).also { accounts.saveOnline(it, r.session, password) }
+        } catch (e: ServerSync.ServerError) {
+            // 4xx: sandi salah, akun nonaktif, dsb. Selain itu (server tidak terjangkau/galat): coba login offline.
+            if (e.status in 400..499) throw IllegalArgumentException(e.message)
+            accounts.loginOffline(name, password)
+        } catch (e: java.io.IOException) {
+            accounts.loginOffline(name, password)
+        }
+        needsPin = accounts.known(signed.username)?.hasPin != true
+        begin(signed)
+    }
+
+    fun signInPin(username: String, pin: String) = runAction {
+        begin(requireNotNull(accounts).loginPin(username, pin))
+    }
+
+    fun savePin(pin: String, confirmation: String) = runAction {
+        require(pin == confirmation) { "Konfirmasi PIN belum sama." }
+        requireNotNull(accounts).setPin(requireNotNull(account).username, pin)
+        needsPin = false
+        notice = "PIN tersimpan. Berikutnya cukup pilih nama lalu ketik PIN."
+    }
+
+    fun skipPin() { needsPin = false }
+
+    /** Keluar penuh dari akun di HP ini (perlu sandi untuk masuk lagi). */
+    fun signOut() {
+        val current = account ?: return
+        val session = accounts?.session
+        accounts?.logout(current.username)
+        if (session != null) viewModelScope.launch { serverSync?.logout(session) }
+        lock()
+    }
+
+    private suspend fun begin(signed: Account) {
+        account = signed
+        serverSync?.currentUser = signed.username
+        serverSync?.kick()
+        operatorName = signed.name
+        restoreCart()
+        loadCounts()
+        startIdleWatch()
+        // Hak akses terbaru dari server (peran bisa diubah di web admin); offline tetap memakai hak terakhir.
+        val session = accounts?.session ?: return
+        viewModelScope.launch {
+            try {
+                serverSync?.refreshAccount(session)?.let { fresh ->
+                    val updated = Account.fromJson(fresh)
+                    accounts?.updateAccount(updated)
+                    if (account?.username == updated.username) account = updated
+                }
+            } catch (_: ServerSync.Unauthorized) {
+                notice = "Sesi akun ${signed.name} berakhir atau akun dinonaktifkan. Masuk lagi dengan sandi."
+                signOut()
+            }
+        }
+    }
     val repairs = RepairRepository(database, store)
     private val printer = testEnvironment?.printer ?: BluetoothReceiptPrinter(application)
     private val printerPrefs = application.getSharedPreferences(testEnvironment?.let { "${it.name}-printer" } ?: "printer-lokal", android.content.Context.MODE_PRIVATE)
@@ -198,7 +306,16 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                      complaint: String, done: () -> Unit) = runAction {
         require(operatorName != null) { "Masuk terlebih dahulu." }
         repairs.create(id, name, phone, address, device, complaint, staff())
-        notice = "Tiket $id tersimpan"
+        val sync = serverSync
+        val shown = if (sync == null) id else when (val r = sync.awaitNumber("Ticket", id, NUMBER_WAIT_MS)) {
+            is NumberResult.Final -> r.number
+            NumberResult.Pending -> {
+                sync.markOffline("Ticket", id)
+                repairs.ticket(id)?.displayNumber ?: id
+            }
+            is NumberResult.Rejected -> throw IllegalArgumentException(r.reason)
+        }
+        notice = "Tiket $shown tersimpan"
         done()
     }
     fun backup(uri: android.net.Uri, password: String, pin: String, restore: Boolean, done: () -> Unit) = runAction {
@@ -246,8 +363,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         appearance.edit().putString("mode", mode.key).apply()
     }
 
-    var ownerMode by mutableStateOf(false)
-        private set
+    private var ownerUnlocked by mutableStateOf(false)
+    /** Modal, laba, log, dan katalog terbuka: akun berizin lihat laporan, atau dibuka atasan (berlaku sampai ganti petugas). */
+    val ownerMode: Boolean get() = ownerUnlocked || (accounts != null && account?.can(Perm.REPORTS) == true)
     var upgradePin by mutableStateOf(false)
         private set
     var recoveryCode by mutableStateOf<String?>(null)
@@ -257,7 +375,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         require(replacement == confirmation) { "Konfirmasi PIN belum sama." }
         recoveryCode = store.resetPinWithRecovery(code, replacement)
         upgradePin = false
-        ownerMode = true
+        ownerUnlocked = true
         notice = "PIN diatur ulang"
         done()
     }
@@ -267,28 +385,38 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun voidSale(id: String, reason: String, pin: String, done: () -> Unit) = runAction {
         require(operatorName != null) { "Masuk terlebih dahulu." }
-        store.voidSale(id, reason, pin, staff())
+        val sale = requireNotNull(database.dao().sale(id)) { "Nota tidak ditemukan." }
+        // Di luar kebijakan akun (nota orang lain / hari lain): wajib PIN atasan meski akun punya izin batal.
+        val allowed = voidAllowed(sale)
+        if (!allowed) require(pin.length == 6) { "Nota ini perlu persetujuan atasan. Masukkan PIN atasan." }
+        store.voidSale(id, reason, if (allowed) "" else pin, staff(), forceApproval = !allowed)
         notice = "Nota dibatalkan"
         database.dao().sale(id)?.let { openReceipt(it) }
         done()
     }
     fun confirmOwner(pin: String, done: () -> Unit) = runAction {
+        accounts?.let {
+            it.approve(Perm.REPORTS, pin)
+            ownerUnlocked = true
+            done()
+            return@runAction
+        }
         store.authenticate(pin)
         store.issueRecoveryIfMissing()?.let { recoveryCode = it }
         upgradePin = pin.length == 4
-        ownerMode = !upgradePin
+        ownerUnlocked = !upgradePin
         done()
     }
     fun changePin(previous: String, replacement: String, confirmation: String, done: () -> Unit) = runAction {
         require(replacement == confirmation) { "Konfirmasi PIN belum sama." }
         store.changePin(previous, replacement)
         store.issueRecoveryIfMissing()?.let { recoveryCode = it }
-        ownerMode = true
+        ownerUnlocked = true
         upgradePin = false
         notice = "PIN pemilik diperbarui"
         done()
     }
-    fun closeOwnerMode() { ownerMode = false; upgradePin = false }
+    fun closeOwnerMode() { ownerUnlocked = false; upgradePin = false }
 
     private var lastInteraction = 0L
     private var idleWatch: Job? = null
@@ -391,6 +519,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             closeOwnerMode()
             cart = emptyList()
             operatorName = null
+            account = null
+            needsPin = false
+            accounts?.lock()
             receipt = null
             closeServiceReceipt()
             idleWatch?.cancel()
@@ -421,7 +552,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         operatorName = selected.name
         restoreCart()
         loadCounts()
+        startIdleWatch()
+    }
+
+    private fun startIdleWatch() {
         lastInteraction = SystemClock.elapsedRealtime()
+        idleWatch?.cancel()
         idleWatch = viewModelScope.launch {
             while (operatorName != null) {
                 val untilIdle = idleLimitMs - (SystemClock.elapsedRealtime() - lastInteraction)
@@ -580,16 +716,36 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         val editor = drafts.edit().putString(cartKey(), cartState())
         require(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { editor.commit() }) { "Keranjang belum tersimpan. Coba lagi." }
         val saved = store.checkout(cart, rupiah(discount.ifBlank { "0" }), reason, rupiah(cash), pin, saleRequest, staff())
+        var sale = saved.first
+        val sync = serverSync
+        if (sync != null && sale.number == null) {
+            // Nomor nota resmi dari server. Tidak sempat (offline/lambat): cetak NOTA SEMENTARA, nomor resmi menyusul saat sinkron.
+            when (val r = sync.awaitNumber("Sale", sale.id, NUMBER_WAIT_MS)) {
+                is NumberResult.Final -> sale = sale.copy(number = r.number)
+                NumberResult.Pending -> sync.markOffline("Sale", sale.id)
+                is NumberResult.Rejected -> {
+                    // Server menolak (mis. stok habis dijual HP lain): data sudah dikembalikan, keranjang tetap ada.
+                    saleRequest = java.util.UUID.randomUUID().toString()
+                    saveCart()
+                    sync.markNoticesSeen()
+                    throw IllegalArgumentException(r.reason)
+                }
+            }
+        }
         cart = emptyList()
-        openReceipt(saved.first, saved.second, justPaid = true)
+        openReceipt(sale, saved.second, justPaid = true)
     }
 
     fun showReceipt(sale: Sale) = runAction { openReceipt(database.dao().sale(sale.id) ?: sale) }
 
     private suspend fun openReceipt(sale: Sale, lines: List<SaleLine>? = null, justPaid: Boolean = false) {
-        val day = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate()
-        val number = "$day #${saleSequence(sale).toString().padStart(3, '0')}"
-        val opened = SaleReceipt(sale, lines ?: store.saleLines(sale.id), number, justPaid)
+        val number = sale.number ?: sale.tempNumber ?: run {
+            // Nota lama sebelum data terpusat dan belum bernomor resmi.
+            val day = java.time.Instant.ofEpochMilli(sale.createdAt).atZone(storeZone).toLocalDate()
+            "$day #${saleSequence(sale).toString().padStart(3, '0')}"
+        }
+        val replaces = sale.tempNumber?.takeIf { sale.number != null && serverSync?.wasTemporary(sale.id) == true }
+        val opened = SaleReceipt(sale, lines ?: store.saleLines(sale.id), number, justPaid, replaces)
         receipt = opened
         if (justPaid && sale.voidedAt == null) autoPrint(PrintRequest.sale(opened))
     }
@@ -622,6 +778,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     internal companion object {
         private const val idleLimitMs = 180_000L
+        private const val NUMBER_WAIT_MS = 3_000L
         @Volatile internal var environmentForTest: ReceiptTestEnvironment? = null
     }
 }

@@ -118,7 +118,7 @@ fun RepairScreen(model: StoreViewModel) {
                                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically) {
                                         Text(row.customer, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.weight(1f))
-                                        Text(row.id, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(row.displayNumber, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Text(row.device, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(),
@@ -234,7 +234,7 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, close: () -> Unit) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali ke daftar tiket")
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(t.id, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    Text(t.displayNumber, style = MaterialTheme.typography.titleLarge, maxLines = 1)
                     Text(t.customer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 if (destructive.isNotEmpty()) Box {
@@ -358,7 +358,8 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
     val setsPrice = step == Step.READY || step == Step.REPRICE
     val disposes = step == Step.CANCEL || step == Step.ABANDON
     val deviates = step == Step.READY && t.approved != null && value.toLongOrNull() != t.approved
-    val needsPin = disposes || step == Step.REPRICE || deviates
+    val permission = if (step == Step.COLLECT) Perm.SERVICE_OUT else Perm.SERVICE_WORK
+    val needsPin = !model.can(permission)
     val needsReason = step == Step.REPRICE || step == Step.ABANDON || deviates
     val expected = remember { t }
     var query by remember { mutableStateOf("") }
@@ -393,7 +394,7 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
             Step.COLLECT -> RepairAction.Collect(value)
         }
         model.repairAction(expected, action, pin, close)
-    }, enabled = (step != Step.PART || product != null) && (!needsPin || validExistingPin(pin)) &&
+    }, enabled = (step != Step.PART || product != null) && (!needsPin || pin.length == 6) &&
         (!needsReason || priceReason.isNotBlank()) && partsComplete, kind = FormKind.Sheet) {
         when (step) {
             Step.START -> Text("Mulai pengerjaan ${t.device}?")
@@ -486,8 +487,8 @@ private fun ChangeTicket(model: StoreViewModel, t: Ticket, step: Step, parts: Li
         }
         if (needsReason) Field(if (step == Step.ABANDON) "Alasan penutupan" else "Alasan perubahan harga", priceReason) { priceReason = it }
         if (needsPin) {
-            InlineBanner("Aksi ini memerlukan PIN pemilik.", tone = Tone.Info)
-            PinField(pin) { pin = it }
+            InlineBanner("${model.account?.name ?: "Akun ini"} tidak boleh ${Perm.label(permission)}. Minta atasan memasukkan PIN-nya.", tone = Tone.Info)
+            PinField(pin, "PIN atasan") { pin = it.take(6) }
         }
     }
 }

@@ -96,6 +96,10 @@ data class Sale(
     val voidedAt: Long? = null,
     val voidReason: String? = null,
     val voidedBy: String? = null,
+    /** Nomor nota resmi dari server pusat (PJ-YYMM-NNNN); kosong sampai sinkron. */
+    val number: String? = null,
+    /** Nomor sementara dari HP ini (S-<kode HP>-<urut>), dipakai di struk bila nomor resmi belum ada. */
+    val tempNumber: String? = null,
 )
 
 @Entity(
@@ -277,7 +281,7 @@ interface StoreDao {
     entities = [Operator::class, Product::class, StockMovement::class, StockReceipt::class,
         Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class,
         Category::class, UnitDef::class, ReceiptSettings::class],
-    version = 8,
+    version = 9,
 )
 abstract class StoreDatabase : RoomDatabase() {
     abstract fun repairs(): RepairDao

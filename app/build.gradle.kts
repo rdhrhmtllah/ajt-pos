@@ -17,14 +17,20 @@ android {
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 27
-        versionName = "0.8.12"
+        versionCode = 28
+        versionName = "0.9.0"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
     // Kunci pendaftaran otomatis ke server pusat (enroll.properties: key=...). Tidak di-commit; tanpa berkas ini HP memakai kode pairing.
     val enrollFile = rootProject.file("enroll.properties")
     val enroll = Properties().apply { if (enrollFile.exists()) enrollFile.inputStream().use(::load) }
-    defaultConfig.buildConfigField("String", "ENROLL_KEY", "\"" + enroll.getProperty("key", "").trim() + "\"")
+    // Build uji (mis. -PujiServer=https://… -PujiKeyFile=…): aplikasi terpisah (id .uji) yang memakai server uji,
+    // sehingga data aplikasi toko di HP yang sama tidak tersentuh. Rilis selalu ke server produksi.
+    val ujiServer = (findProperty("ujiServer") as String?)?.trim().orEmpty()
+    val ujiKey = (findProperty("ujiKeyFile") as String?)?.let { file(it).readText().trim() }.orEmpty()
+    defaultConfig.buildConfigField("String", "ENROLL_KEY", "\"" + ujiKey.ifBlank { enroll.getProperty("key", "").trim() } + "\"")
+    defaultConfig.buildConfigField("String", "SERVER_URL", "\"" + ujiServer.ifBlank { "https://pos.ajt.my.id" } + "\"")
     buildFeatures { buildConfig = true }
 
     val keystoreFile = rootProject.file("keystore.properties")
@@ -38,7 +44,14 @@ android {
         }
     }
     buildTypes {
+        debug {
+            if (ujiServer.isNotBlank()) {
+                applicationIdSuffix = ".uji"
+                manifestPlaceholders["appLabel"] = "AJT POS Uji"
+            }
+        }
         release {
+            require(ujiServer.isBlank()) { "Build rilis selalu ke server produksi; jangan pakai -PujiServer." }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

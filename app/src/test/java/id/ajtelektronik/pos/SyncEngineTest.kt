@@ -1,0 +1,140 @@
+package id.ajtelektronik.pos
+
+import androidx.room.Room
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Uji mesin sinkron HP dengan server uji sungguhan (bukan server produksi). Dilewati bila AJT_UJI_SERVER tidak diisi.
+ *
+ *   AJT_UJI_SERVER=http://<server uji>  AJT_UJI_KEY=<kunci daftar server uji>
+ *   AJT_UJI_USER / AJT_UJI_PASS: akun berizin jual dan ubah barang di server uji.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SyncEngineTest {
+    private val server = System.getenv("AJT_UJI_SERVER").orEmpty().trimEnd('/')
+    private val key = System.getenv("AJT_UJI_KEY").orEmpty()
+    private val user = System.getenv("AJT_UJI_USER").orEmpty()
+    private val pass = System.getenv("AJT_UJI_PASS").orEmpty()
+
+    private class Client(name: String, server: String, key: String) {
+        val app = RuntimeEnvironment.getApplication()
+        val db: StoreDatabase = Room.inMemoryDatabaseBuilder(app, StoreDatabase::class.java).build()
+        val sync = ServerSync(app, db, CoroutineScope(SupervisorJob() + Dispatchers.IO), "uji-$name-${System.nanoTime()}")
+        val store = StoreRepository(db, tempNumber = { sync.nextTempNumber() })
+        val token: String = post("$server/api/v1/daftar", JSONObject().put("key", key).put("name", "Uji Robolectric $name")).getString("token")
+    }
+
+    @Test fun twoPhonesShareCentralDataAndNumbers() = runBlocking {
+        assumeTrue("server uji tidak diatur", server.isNotBlank() && key.isNotBlank() && user.isNotBlank())
+        val a = Client("a", server, key)
+        val b = Client("b", server, key)
+        for (c in listOf(a, b)) {
+            c.sync.useServerForTest(server, c.token)
+            c.sync.login(user, pass)
+            c.sync.currentUser = user
+            c.sync.syncOnce()
+            assertTrue("data pertama turun dari server", c.sync.status.ready)
+        }
+        val staff = Staff("Uji Robolectric", user)
+
+        // Penjualan di A: nomor resmi PJ dari server, nomor sementara S-<kode HP>-NNNN tersimpan.
+        val all = a.store.inventory.first()
+        val names = all.groupingBy { it.name.trim().lowercase() }.eachCount()
+        val picked = all.first { names[it.name.trim().lowercase()] == 1 && (it.barcode == null || all.count { o -> o.barcode == it.barcode } == 1) && it.unitOfSale == UnitOfSale.PCS && it.purchaseUnit == null && it.minimum % 100 == 0L }
+        // Stok masuk di A dulu (juga menguji peristiwa stok masuk), lalu jual 1.
+        a.store.receiveStock(picked.id, "5", false, (maxOf(picked.averageCost, 1) * 5).toString(), "Uji", staff,
+            java.util.UUID.randomUUID().toString(), confirmed = true)
+        val item = a.db.dao().item(picked.id)!!
+        assertTrue(item.available >= 200)
+        val (sale, _) = a.store.checkout(listOf(CartLine(item, 100)), 0, "", item.price, "", java.util.UUID.randomUUID().toString(), staff)
+        assertTrue(sale.tempNumber!!.startsWith("S-"))
+        a.sync.syncOnce()
+        val numbered = a.db.dao().sale(sale.id)!!
+        assertTrue("nomor resmi: ${numbered.number}", numbered.number!!.matches(Regex("PJ-\\d{4}-\\d{4,}")))
+
+        // B melihat nota yang sama dengan nomor yang sama, dan stok yang sama.
+        b.sync.syncOnce()
+        val seen = b.db.dao().sale(sale.id)
+        assertNotNull("nota dari HP A ada di HP B", seen)
+        assertEquals(numbered.number, seen!!.number)
+        assertEquals(a.db.dao().item(item.id)!!.available, b.db.dao().item(item.id)!!.available)
+
+        // Tabrakan: A dan B mengubah harga barang yang sama. A duluan; perubahan B ditolak, B kembali ke harga A.
+        val draft = { price: Long -> ProductDraft(item.name, item.category, item.unitOfSale, price.toString(), item.averageCost.toString(),
+            (item.minimum / 100).toString(), item.barcode.orEmpty()) }
+        a.store.saveProduct(item.id, draft(item.price + 7), "", staff)
+        b.store.saveProduct(item.id, draft(item.price + 9), "", staff)
+        a.sync.syncOnce()
+        b.sync.syncOnce()
+        assertEquals(item.price + 7, b.db.dao().item(item.id)!!.price)
+        assertTrue("B diberi tahu penolakan", b.sync.notices().any { "tidak disimpan" in it.second })
+        // Kembalikan harga semula.
+        a.sync.syncOnce()
+        a.store.saveProduct(item.id, draft(item.price), "", staff)
+        a.sync.syncOnce()
+        b.sync.syncOnce()
+        assertEquals(item.price, b.db.dao().item(item.id)!!.price)
+
+        // Batal di B atas nota A: tersinkron ke A.
+        b.store.voidSale(sale.id, "Uji sinkron", "", staff)
+        b.sync.syncOnce()
+        a.sync.syncOnce()
+        assertNotNull(a.db.dao().sale(sale.id)!!.voidedAt)
+        // Offline: nota dibuat tanpa kirim (struk sementara), nomor resmi datang saat sinkron; nomor sementara tetap tercatat.
+        val (offline, _) = a.store.checkout(listOf(CartLine(a.db.dao().item(item.id)!!, 100)), 0, "", item.price, "",
+            java.util.UUID.randomUUID().toString(), staff)
+        a.sync.markOffline("Sale", offline.id)
+        assertNull(a.db.dao().sale(offline.id)!!.number)
+        a.sync.syncOnce()
+        val final = a.db.dao().sale(offline.id)!!
+        assertTrue(final.number!!.startsWith("PJ-"))
+        assertEquals(offline.tempNumber, final.tempNumber)
+        assertTrue(a.sync.wasTemporary(offline.id))
+        b.sync.syncOnce()
+        assertEquals(final.number, b.db.dao().sale(offline.id)!!.number)
+
+        // Tiket servis: nomor SV dari server, tampil sama di B.
+        val repairs = RepairRepository(b.db, b.store)
+        val ticketId = "AJT-UJI" + (100000..999999).random()
+        repairs.create(ticketId, "Pelanggan uji", "0800", "Alamat", "Kipas", "Mati total", staff)
+        b.sync.syncOnce()
+        a.sync.syncOnce()
+        val ticket = a.db.repairs().ticket(ticketId)!!
+        assertTrue("nomor servis: ${ticket.number}", ticket.number!!.matches(Regex("SV-\\d{5,}")))
+        assertEquals(ticket.number, b.db.repairs().ticket(ticketId)!!.displayNumber)
+
+        assertNull(b.sync.status.lastError)
+        assertEquals(0, a.sync.status.pending + b.sync.status.pending)
+        a.db.close(); b.db.close()
+    }
+
+    private companion object {
+        fun post(url: String, body: JSONObject): JSONObject {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.requestMethod = "POST"; c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            val text = (if (c.responseCode in 200..299) c.inputStream else c.errorStream).bufferedReader().use { it.readText() }
+            require(c.responseCode in 200..299) { "daftar gagal ${c.responseCode}: $text" }
+            return JSONObject(text)
+        }
+    }
+}

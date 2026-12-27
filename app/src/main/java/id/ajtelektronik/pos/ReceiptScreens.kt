@@ -171,6 +171,10 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                     Text(if (testState?.problem != null) "Coba lagi" else "Cetak tes")
                 }
                 SectionHeader("Identitas toko")
+                val shared = model.serverSync?.sharedProfile == true
+                if (shared) InlineBanner("Identitas toko, penutup struk, dan garansi diatur di web admin (Pengaturan › Toko) dan sama di semua HP. " +
+                    "Ukuran kertas, printer, dan logo tetap diatur per HP.", tone = Tone.Info)
+                if (!shared) {
                 Field("Nama toko", name) { name = it.take(120) }
                 Text("Nama toko dicetak di kepala struk bila logo AJT dimatikan. Dengan logo, struk langsung memuat alamat dan nomor WA.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -185,6 +189,13 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                 Field("Masa garansi servis", warranty) { warranty = it.take(40) }
                 Text("Contoh: 30 hari. Dicetak \"Garansi servis ...\" hanya di struk pengambilan servis. Kosongkan bila tidak ada garansi.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    AmountRow("Nama toko", name.ifBlank { "—" })
+                    AmountRow("Alamat", address.ifBlank { "—" })
+                    AmountRow("Nomor WA", phone.ifBlank { "—" })
+                    AmountRow("Jam buka", hours.ifBlank { "—" })
+                    AmountRow("Garansi servis", warranty.ifBlank { "—" })
+                }
                 ErrorText(model.error)
             }
         }

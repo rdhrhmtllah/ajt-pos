@@ -20,6 +20,14 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun OwnerGate(model: StoreViewModel, close: () -> Unit) {
     var pin by remember { mutableStateOf("") }
+    if (model.accounts != null) {
+        // Data terpusat: modal, laba, dan log mengikuti izin "lihat laporan" di peran akun; selain itu persetujuan atasan.
+        FormDialog(model, "Persetujuan atasan", "Buka", close, { model.confirmOwner(pin) { close() } }, enabled = pin.length == 6) {
+            Text("${model.account?.name ?: "Akun ini"} tidak boleh melihat modal, laba, dan log. Minta atasan yang berizin memasukkan PIN-nya.")
+            PinField(pin, "PIN atasan") { pin = it.take(6) }
+        }
+        return
+    }
     var forgot by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (forgot) ResetPinDialog(model) { forgot = false }
     else if (model.upgradePin) ChangeOwnerPin(model, close) else

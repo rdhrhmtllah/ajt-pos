@@ -19,20 +19,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Tabel yang dikirim ke server pusat beserta kunci utamanya. PinAttempts tidak dikirim.
- * Kolom rahasia (hash PIN petugas) dan alamat printer tidak pernah ikut terkirim.
+ * Data terpusat (lihat docs/data-terpusat.md). Server pusat sumber kebenaran; database di HP adalah salinan untuk tampil cepat
+ * dan bekerja offline.
+ *
+ * - Setiap tindakan di HP dicatat sebagai **peristiwa** (`SyncEvent`) beserta kunci baris yang berubah (`SyncOutbox`, diisi trigger).
+ * - `SyncShadow` menyimpan baris resmi terakhir dari server. Saat kirim, HP mengirim kolom yang berubah dibanding bayangan itu,
+ *   sehingga server bisa mendeteksi tabrakan per kolom.
+ * - Server menjawab per peristiwa (diterima/ditolak + baris resmi). Lalu HP menarik semua perubahan sejak posisi terakhir.
+ * - Saat menulis data dari server, `SyncApplying` berisi satu baris agar trigger tidak mencatatnya sebagai perubahan HP.
  */
 internal object SyncSchema {
-    class Table(val name: String, val keys: List<String>, val intKey: Boolean = false, val skip: Set<String> = emptySet())
+    class Table(val name: String, val keys: List<String>, val intKey: Boolean = false)
 
+    /** Tabel yang diubah HP lewat peristiwa, berurutan induk lalu anak. */
     val tables = listOf(
-        Table("Operator", listOf("id"), skip = setOf("pinSalt", "pinHash", "recoverySalt", "recoveryHash")),
         Table("Category", listOf("name")),
         Table("UnitDef", listOf("code")),
         Table("Product", listOf("id")),
@@ -43,35 +50,77 @@ internal object SyncSchema {
         Table("Ticket", listOf("id")),
         Table("RepairPart", listOf("ticketId", "productId")),
         Table("AuditEvent", listOf("id")),
-        Table("ReceiptSettings", listOf("id"), intKey = true, skip = setOf("printerAddress")),
     )
     val byName = tables.associateBy { it.name }
+
+    /** Tabel yang hanya ditarik dari server (daftar petugas). Setelan toko bersama ditulis ke ReceiptSettings. */
+    val pullOnly = listOf(Table("Operator", listOf("id")))
+    fun keysOf(table: String): List<String> = (byName[table] ?: pullOnly.firstOrNull { it.name == table })?.keys ?: listOf("id")
+
+    /** Kolom yang hanya diisi server: tidak pernah dikirim HP. */
+    val serverColumns = setOf("number")
 
     private fun keyValues(prefix: String, t: Table) =
         "'${t.name}', $prefix.`${t.keys[0]}`, " + (t.keys.getOrNull(1)?.let { "$prefix.`$it`" } ?: "NULL")
 
-    /** Pasang antrean dan trigger. Dipanggil saat HP dihubungkan, dan setiap database dibuka selama masih terhubung. */
+    private const val CURRENT_EVENT = "(SELECT seq FROM SyncEvent WHERE open = 1 ORDER BY seq DESC LIMIT 1)"
+    private const val NOT_APPLYING = "WHEN NOT EXISTS (SELECT 1 FROM SyncApplying)"
+
     fun install(db: SupportSQLiteDatabase) {
+        // Trigger versi lama (sinkron satu arah) diganti.
+        for (t in tables + pullOnly + Table("ReceiptSettings", listOf("id"))) for (s in listOf("ins", "upd", "del")) db.execSQL("DROP TRIGGER IF EXISTS ajt_sync_${t.name}_$s")
         db.execSQL("CREATE TABLE IF NOT EXISTS SyncOutbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, k1 TEXT NOT NULL, k2 TEXT)")
+        if (!hasColumn(db, "SyncOutbox", "ev")) db.execSQL("ALTER TABLE SyncOutbox ADD COLUMN ev INTEGER")
+        db.execSQL("CREATE INDEX IF NOT EXISTS SyncOutbox_ev ON SyncOutbox(ev)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS SyncOutbox_key ON SyncOutbox(tbl, k1, k2)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS SyncEvent (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, kind TEXT NOT NULL,
+            user TEXT NOT NULL, approver TEXT, createdAt INTEGER NOT NULL, offline INTEGER NOT NULL DEFAULT 0, open INTEGER NOT NULL DEFAULT 1)""")
+        db.execSQL("CREATE TABLE IF NOT EXISTS SyncShadow (tbl TEXT NOT NULL, k1 TEXT NOT NULL, k2 TEXT NOT NULL DEFAULT '', rev INTEGER NOT NULL, row TEXT NOT NULL, PRIMARY KEY (tbl, k1, k2))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS SyncApplying (x INTEGER)")
+        db.execSQL("DELETE FROM SyncApplying")
+        db.execSQL("CREATE TABLE IF NOT EXISTS SyncNotice (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL, ref TEXT, seen INTEGER NOT NULL DEFAULT 0)")
         for (t in tables) {
             val n = t.name
-            db.execSQL("CREATE TRIGGER IF NOT EXISTS ajt_sync_${n}_ins AFTER INSERT ON `$n` BEGIN INSERT INTO SyncOutbox(tbl, k1, k2) VALUES (${keyValues("NEW", t)}); END")
-            db.execSQL("CREATE TRIGGER IF NOT EXISTS ajt_sync_${n}_upd AFTER UPDATE ON `$n` BEGIN " +
-                "INSERT INTO SyncOutbox(tbl, k1, k2) SELECT ${keyValues("OLD", t)} WHERE ${t.keys.joinToString(" OR ") { "OLD.`$it` IS NOT NEW.`$it`" }}; " +
-                "INSERT INTO SyncOutbox(tbl, k1, k2) VALUES (${keyValues("NEW", t)}); END")
-            db.execSQL("CREATE TRIGGER IF NOT EXISTS ajt_sync_${n}_del AFTER DELETE ON `$n` BEGIN INSERT INTO SyncOutbox(tbl, k1, k2) VALUES (${keyValues("OLD", t)}); END")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS ajt_v2_${n}_ins AFTER INSERT ON `$n` $NOT_APPLYING BEGIN " +
+                "INSERT INTO SyncOutbox(ev, tbl, k1, k2) VALUES ($CURRENT_EVENT, ${keyValues("NEW", t)}); END")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS ajt_v2_${n}_upd AFTER UPDATE ON `$n` $NOT_APPLYING BEGIN " +
+                "INSERT INTO SyncOutbox(ev, tbl, k1, k2) SELECT $CURRENT_EVENT, ${keyValues("OLD", t)} WHERE ${t.keys.joinToString(" OR ") { "OLD.`$it` IS NOT NEW.`$it`" }}; " +
+                "INSERT INTO SyncOutbox(ev, tbl, k1, k2) VALUES ($CURRENT_EVENT, ${keyValues("NEW", t)}); END")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS ajt_v2_${n}_del AFTER DELETE ON `$n` $NOT_APPLYING BEGIN " +
+                "INSERT INTO SyncOutbox(ev, tbl, k1, k2) VALUES ($CURRENT_EVENT, ${keyValues("OLD", t)}); END")
         }
+        installed = true
     }
 
-    /** Antrekan seluruh isi database sekali, untuk pengiriman pertama setelah dihubungkan. */
-    fun enqueueAll(db: SupportSQLiteDatabase) {
-        for (t in tables) db.execSQL("INSERT INTO SyncOutbox(tbl, k1, k2) SELECT ${keyValues("x", t)} FROM `${t.name}` x")
-    }
-
-    /** Lepas trigger dan antrean saat HP diputuskan dari server, agar antrean tidak menumpuk. */
     fun uninstall(db: SupportSQLiteDatabase) {
-        for (t in tables) for (s in listOf("ins", "upd", "del")) db.execSQL("DROP TRIGGER IF EXISTS ajt_sync_${t.name}_$s")
-        db.execSQL("DROP TABLE IF EXISTS SyncOutbox")
+        for (t in tables) for (s in listOf("ins", "upd", "del")) {
+            db.execSQL("DROP TRIGGER IF EXISTS ajt_v2_${t.name}_$s")
+            db.execSQL("DROP TRIGGER IF EXISTS ajt_sync_${t.name}_$s")
+        }
+        installed = false
+    }
+
+    @Volatile var installed = false
+
+    fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean =
+        db.query("PRAGMA table_info(`$table`)").use { c -> generateSequence { if (c.moveToNext()) c.getString(1) else null }.any { it == column } }
+}
+
+/**
+ * Jalankan [block] sebagai satu peristiwa (satu tindakan bisnis) atas nama akun [user]. Semua baris yang berubah di dalamnya
+ * dikirim ke server bersama-sama dan diterima atau ditolak bersama-sama. Peristiwa bersarang digabung ke yang terluar.
+ */
+internal suspend fun <T> StoreDatabase.event(kind: String, user: String, approver: String? = null, block: suspend () -> T): T = withTransaction {
+    val db = openHelper.writableDatabase
+    val owner = SyncSchema.installed && db.query("SELECT COUNT(*) FROM SyncEvent WHERE open = 1").use { it.moveToFirst() && it.getInt(0) == 0 }
+    if (owner) {
+        db.execSQL("INSERT INTO SyncEvent(id, kind, user, approver, createdAt, offline, open) VALUES (?, ?, ?, ?, ?, 0, 1)",
+            arrayOf<Any?>(java.util.UUID.randomUUID().toString(), kind, user, approver?.takeIf { it.isNotBlank() }, System.currentTimeMillis()))
+    }
+    try {
+        block()
+    } finally {
+        if (owner) db.execSQL("UPDATE SyncEvent SET open = 0 WHERE open = 1")
     }
 }
 
@@ -87,21 +136,36 @@ internal data class SyncStatus(
     val enrolling: Boolean = false,
     /** Bisa mendaftar otomatis: APK membawa kunci pendaftaran dan HP tidak sengaja diputuskan. */
     val canEnroll: Boolean = false,
+    /** Sudah pernah menarik seluruh data dari server (HP siap dipakai). */
+    val ready: Boolean = false,
+    /** Sedang menarik data pertama kali. */
+    val loading: Boolean = false,
 )
 
-/**
- * Mengirim perubahan dari antrean ke server pusat. HP tetap sumber data utama; server hanya menerima salinan.
- * Kirim langsung setiap ada perubahan; bila gagal (offline), antrean tetap tersimpan dan dicoba lagi otomatis.
- */
-internal class ServerSync(context: Context, private val database: StoreDatabase, private val scope: CoroutineScope) {
+/** Hasil login akun di HP. */
+internal class LoginResult(val session: String, val account: JSONObject, val deviceCode: String)
+
+internal class ServerSync(
+    context: Context, private val database: StoreDatabase, private val scope: CoroutineScope,
+    prefsName: String = PREFS,
+) {
     private val app = context.applicationContext
-    private val prefs = prefsFor(app)
+    private val prefs = app.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val lock = Mutex()
     private var retryJob: Job? = null
+    private var pullJob: Job? = null
     private var backoff = 0
 
     var status by mutableStateOf(SyncStatus())
         private set
+
+    /** Jumlah pemberitahuan penolakan yang belum dibaca (untuk badge/snackbar). */
+    var unseenNotices by mutableStateOf(0)
+        private set
+    /** Pemberitahuan terakhir untuk snackbar. */
+    var latestNotice by mutableStateOf<String?>(null)
+    /** Akun yang sedang memakai HP; dipakai untuk peristiwa tanpa akun (mis. migrasi). */
+    var currentUser: String? = null
 
     private val observer = object : InvalidationTracker.Observer(SyncSchema.tables.map { it.name }.toTypedArray()) {
         override fun onInvalidated(tables: Set<String>) = kick()
@@ -109,6 +173,7 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
 
     fun start() {
         refreshStatus()
+        if (prefs.getString(KEY_TOKEN, null) != null) installNow()
         database.invalidationTracker.addObserver(observer)
         runCatching {
             app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -117,9 +182,21 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
         }
         kick()
         enrollIfNeeded()
+        // Tarik perubahan dari HP lain secara berkala selama aplikasi terbuka.
+        pullJob = scope.launch {
+            while (true) {
+                delay(PULL_EVERY_MS)
+                if (prefs.getString(KEY_TOKEN, null) != null && status.ready) kick()
+            }
+        }
     }
 
-    /** HP baru langsung terhubung ke server pusat tanpa kode pairing, bila APK membawa kunci pendaftaran. */
+    private fun installNow() {
+        scope.launch(Dispatchers.IO) { database.withTransaction { SyncSchema.install(database.openHelper.writableDatabase) } }
+    }
+
+    // ---------- pendaftaran HP ----------
+
     fun enrollIfNeeded() {
         if (!autoEnroll()) return
         scope.launch {
@@ -130,7 +207,6 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
                 val error = result.exceptionOrNull()
                 if (error is CancellationException) throw error
                 status = status.copy(enrolling = false, lastError = describe(error))
-                // Kunci ditolak (APK lama/kunci diganti): berhenti, pemilik bisa memakai kode pairing.
                 if (error is ServerError && error.status == 403) return@launch
                 delay(RETRY_STEPS[attempt.coerceAtMost(RETRY_STEPS.lastIndex)])
                 attempt++
@@ -138,7 +214,6 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
         }
     }
 
-    /** Setelah sengaja diputuskan: izinkan lagi pendaftaran otomatis (tombol Hubungkan lagi). */
     fun reconnect() {
         prefs.edit().remove(KEY_MANUAL_OFF).apply()
         refreshStatus()
@@ -163,97 +238,617 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
         kick()
     }
 
-    /** Simpan token, pasang antrean, dan antrekan seluruh data lama sekali. */
     private suspend fun connect(server: String, response: JSONObject) {
         val token = response.optString("token").takeIf { it.isNotBlank() } ?: error("Server tidak mengirim token.")
-        database.withTransaction {
-            val db = database.openHelper.writableDatabase
-            SyncSchema.uninstall(db)
-            SyncSchema.install(db)
-            SyncSchema.enqueueAll(db)
-        }
-        prefs.edit().putString(KEY_SERVER, server).putString(KEY_TOKEN, token).remove(KEY_LAST_OK).remove(KEY_MANUAL_OFF).apply()
-        status = SyncStatus(paired = true, server = server)
+        prefs.edit().putString(KEY_SERVER, server).putString(KEY_TOKEN, token).remove(KEY_LAST_OK).remove(KEY_MANUAL_OFF)
+            .remove(KEY_SINCE).remove(KEY_READY).apply()
+        database.withTransaction { SyncSchema.install(database.openHelper.writableDatabase) }
+        status = SyncStatus(paired = true, server = server, enrolling = false)
         refreshStatus()
     }
 
-    /** Minta pengiriman segera (perubahan baru, jaringan kembali, atau tombol Kirim sekarang). */
+    suspend fun pair(serverInput: String, code: String, deviceName: String) = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val server = normalizeServer(serverInput)
+            val response = post("$server/api/v1/pair", JSONObject().put("code", code.trim()).put("name", deviceName), null)
+            connect(server, response)
+        }
+        kick()
+    }
+
+    suspend fun unpair() = lock.withLock {
+        withContext(Dispatchers.IO) {
+            retryJob?.cancel()
+            database.withTransaction { SyncSchema.uninstall(database.openHelper.writableDatabase) }
+            prefs.edit().remove(KEY_TOKEN).remove(KEY_LAST_OK).remove(KEY_SINCE).remove(KEY_READY).putBoolean(KEY_MANUAL_OFF, true).apply()
+            status = SyncStatus(server = prefs.getString(KEY_SERVER, "") ?: "")
+        }
+    }
+
+    /** Hanya untuk uji: pakai server dan token perangkat yang sudah didaftarkan. */
+    internal suspend fun useServerForTest(server: String, token: String) {
+        prefs.edit().putString(KEY_SERVER, server).putString(KEY_TOKEN, token).commit()
+        database.withTransaction { SyncSchema.install(database.openHelper.writableDatabase) }
+        refreshStatus()
+    }
+
+    private fun creds(): Pair<String, String>? {
+        val token = prefs.getString(KEY_TOKEN, null) ?: return null
+        val server = prefs.getString(KEY_SERVER, null) ?: return null
+        return server to token
+    }
+
+    // ---------- akun ----------
+
+    /** Tunggu HP terdaftar di server (pendaftaran otomatis), paling lama [ms]. */
+    suspend fun awaitDevice(ms: Long = 20_000): Boolean {
+        enrollIfNeeded()
+        return withTimeoutOrNull(ms) {
+            while (prefs.getString(KEY_TOKEN, null) == null) delay(200)
+            true
+        } ?: false
+    }
+
+    /** Login akun (sandi sama dengan web admin). Lempar [ServerError] dengan pesan untuk ditampilkan. */
+    suspend fun login(username: String, password: String): LoginResult = withContext(Dispatchers.IO) {
+        if (prefs.getString(KEY_TOKEN, null) == null && !awaitDevice()) {
+            throw ServerError(status.lastError ?: "HP belum terhubung ke server pusat. Periksa internet lalu coba lagi.")
+        }
+        val (server, token) = creds() ?: throw ServerError("HP belum terhubung ke server pusat.")
+        val r = try {
+            post("$server/api/v2/masuk", JSONObject().put("nama", username).put("sandi", password), token)
+        } catch (e: Unauthorized) {
+            throw ServerError(e.message ?: "Nama pengguna atau sandi salah.", 401)
+        }
+        val device = r.optJSONObject("perangkat")
+        val code = device?.optString("kode").orEmpty()
+        if (code.isNotBlank()) prefs.edit().putString(KEY_DEVICE_CODE, code).apply()
+        LoginResult(r.getString("sesi"), r.getJSONObject("akun"), code)
+    }
+
+    /** Perbarui hak akses akun dari server. Null bila offline; lempar [Unauthorized] bila sesi berakhir/akun nonaktif. */
+    suspend fun refreshAccount(session: String): JSONObject? = withContext(Dispatchers.IO) {
+        val (server, token) = creds() ?: return@withContext null
+        try {
+            get("$server/api/v2/saya", token, session).getJSONObject("akun")
+        } catch (e: ServerError) {
+            if (e.status == 403) throw Unauthorized(e.message ?: "Sesi berakhir.") else null
+        } catch (e: java.io.IOException) {
+            null
+        }
+    }
+
+    suspend fun logout(session: String) = withContext(Dispatchers.IO) {
+        val (server, token) = creds() ?: return@withContext
+        runCatching { post("$server/api/v2/keluar", JSONObject(), token, session) }
+    }
+
+    /** Nomor sementara untuk nota/tiket yang dibuat di HP ini: S-<kode HP>-<urut>. Urutan tidak pernah diulang. */
+    @Synchronized
+    fun nextTempNumber(): String {
+        val code = prefs.getString(KEY_DEVICE_CODE, null) ?: "HP"
+        val next = prefs.getLong(KEY_TEMP_SEQ, 0) + 1
+        prefs.edit().putLong(KEY_TEMP_SEQ, next).commit()
+        return "S-$code-${next.toString().padStart(4, '0')}"
+    }
+
+    // ---------- kirim + tarik ----------
+
+    @Volatile private var again = false
+    @Volatile private var running = false
+
+    /**
+     * Minta sinkron. Bila sedang berjalan, cukup ditandai agar diulang setelah selesai: sinkron yang sedang berjalan tidak
+     * pernah dibatalkan (jawaban server yang sudah diterapkan di server tidak boleh hilang di HP).
+     */
     fun kick() {
         if (prefs.getString(KEY_TOKEN, null) == null) return
         backoff = 0
-        retryJob?.cancel()
+        if (running) {
+            again = true
+            return
+        }
+        retryJob?.cancel() // hanya jeda tunggu-ulang
         retryJob = scope.launch { pump() }
     }
 
     private suspend fun pump() {
+        running = true
+        try {
+            pumpLoop()
+        } finally {
+            running = false
+        }
+    }
+
+    private suspend fun pumpLoop() {
         while (true) {
-            val result = runCatching { sendAll() }
+            again = false
+            val result = runCatching { syncOnce() }
             if (result.isSuccess) {
                 backoff = 0
+                if (again && pendingEvents() > 0) continue
                 return
             }
             val error = result.exceptionOrNull()
             if (error is CancellationException) throw error
-            status = status.copy(sending = false, lastError = describe(error))
+            status = status.copy(sending = false, loading = false, lastError = describe(error))
             if (error is Unauthorized) return
+            // Jeda tunggu-ulang boleh diputus kick() berikutnya (mis. jaringan kembali).
+            running = false
             delay(RETRY_STEPS[backoff.coerceAtMost(RETRY_STEPS.lastIndex)])
+            running = true
             backoff++
         }
     }
 
-    private suspend fun sendAll() = lock.withLock {
+    /** Kirim semua peristiwa lalu tarik perubahan. Kirim dulu agar perubahan HP ini tidak tertimpa salinan lama. */
+    suspend fun syncOnce() = lock.withLock {
         withContext(Dispatchers.IO) {
             val token = prefs.getString(KEY_TOKEN, null) ?: return@withContext
             val server = prefs.getString(KEY_SERVER, null) ?: return@withContext
-            while (true) {
-                val batch = readBatch() ?: break
-                status = status.copy(sending = true)
-                val body = JSONObject().put("seq", batch.maxSeq).put("changes", batch.changes)
-                post("$server/api/v1/sync", body, token)
-                database.openHelper.writableDatabase.execSQL("DELETE FROM SyncOutbox WHERE seq <= ${batch.maxSeq}")
-                status = status.copy(lastSuccessAt = System.currentTimeMillis(), lastError = null)
-                prefs.edit().putLong(KEY_LAST_OK, status.lastSuccessAt).apply()
-                refreshStatus()
+            if (!SyncSchema.installed) database.withTransaction { SyncSchema.install(database.openHelper.writableDatabase) }
+            flushLegacy(server, token)
+            if (!prefs.getBoolean(KEY_MIGRATED, false)) {
+                val user = currentUser ?: return@withContext // migrasi menunggu akun login
+                enqueueMigration(user)
+                prefs.edit().putBoolean(KEY_MIGRATED, true).apply()
             }
-            status = status.copy(sending = false, lastError = null)
+            sendAll(server, token)
+            pullAll(server, token)
+            status = status.copy(sending = false, loading = false, lastError = null, lastSuccessAt = System.currentTimeMillis(), ready = true)
+            prefs.edit().putLong(KEY_LAST_OK, status.lastSuccessAt).putBoolean(KEY_READY, true).apply()
             refreshStatus()
         }
     }
 
-    private class Batch(val maxSeq: Long, val changes: JSONArray)
-
-    /** Baca hingga 300 antrean tertua, gabungkan yang sama, lalu ambil isi baris terkini (atau hapus bila sudah tidak ada). */
-    private fun readBatch(): Batch? {
+    /** Antrean versi lama (aplikasi 0.8.x, sinkron satu arah) yang belum terkirim: kirim lewat jalur lama sekali, lalu kosongkan. */
+    private fun flushLegacy(server: String, token: String) {
         val db = database.openHelper.writableDatabase
-        val keys = LinkedHashMap<Triple<String, String, String?>, Unit>()
-        var maxSeq = -1L
-        db.query("SELECT seq, tbl, k1, k2 FROM SyncOutbox ORDER BY seq LIMIT 300").use { c ->
-            while (c.moveToNext()) {
-                maxSeq = c.getLong(0)
-                keys[Triple(c.getString(1), c.getString(2), if (c.isNull(3)) null else c.getString(3))] = Unit
+        while (true) {
+            val keys = LinkedHashMap<Triple<String, String, String?>, Unit>()
+            var maxSeq = -1L
+            db.query("SELECT seq, tbl, k1, k2 FROM SyncOutbox WHERE ev IS NULL AND seq <= (SELECT COALESCE(MAX(seq), 0) FROM SyncOutbox WHERE ev IS NULL) ORDER BY seq LIMIT 300").use { c ->
+                while (c.moveToNext()) {
+                    maxSeq = c.getLong(0)
+                    keys[Triple(c.getString(1), c.getString(2), if (c.isNull(3)) null else c.getString(3))] = Unit
+                }
             }
+            if (maxSeq < 0 || !prefs.getBoolean(KEY_LEGACY_ONLY, true)) {
+                // Setelah peralihan, baris tanpa peristiwa (mis. tulis di luar event) diikat ke peristiwa umum.
+                if (maxSeq >= 0) adoptOrphans(db)
+                return
+            }
+            val changes = JSONArray()
+            for ((tbl, k1, k2) in keys.keys) {
+                val keysOf = SyncSchema.keysOf(tbl)
+                val where = keysOf.joinToString(" AND ") { "`$it` = ?" }
+                val args: Array<Any?> = if (k2 == null) arrayOf(k1) else arrayOf(k1, k2)
+                val row = runCatching { db.query("SELECT * FROM `$tbl` WHERE $where", args).use { c -> if (c.moveToFirst()) rowJson(c) else null } }.getOrNull()
+                val key = JSONArray().put(if (tbl == "ReceiptSettings") k1.toLong() else k1)
+                if (k2 != null) key.put(k2)
+                row?.let { r -> listOf("pinSalt", "pinHash", "recoverySalt", "recoveryHash", "printerAddress").forEach { r.remove(it) } }
+                changes.put(JSONObject().put("t", tbl).put("k", key).apply { if (row == null) put("op", "d") else put("op", "u").put("r", row) })
+            }
+            post("$server/api/v1/sync", JSONObject().put("seq", maxSeq).put("changes", changes), token)
+            db.execSQL("DELETE FROM SyncOutbox WHERE ev IS NULL AND seq <= $maxSeq")
         }
-        if (maxSeq < 0) return null
-        val changes = JSONArray()
-        for ((tbl, k1, k2) in keys.keys) {
-            val t = SyncSchema.byName[tbl] ?: continue
-            val key = JSONArray().put(if (t.intKey) k1.toLong() else k1)
-            if (k2 != null) key.put(k2)
-            val where = t.keys.joinToString(" AND ") { "`$it` = ?" }
-            val args: Array<Any?> = if (k2 == null) arrayOf(k1) else arrayOf(k1, k2)
-            val row = db.query("SELECT * FROM `$tbl` WHERE $where", args).use { c -> if (c.moveToFirst()) rowJson(c, t.skip) else null }
-            changes.put(JSONObject().put("t", tbl).put("k", key).apply {
-                if (row == null) put("op", "d") else put("op", "u").put("r", row)
-            })
-        }
-        return Batch(maxSeq, changes)
     }
 
-    private fun rowJson(c: Cursor, skip: Set<String>): JSONObject {
+    private fun adoptOrphans(db: SupportSQLiteDatabase) {
+        val user = currentUser ?: return
+        db.beginTransaction()
+        try {
+            db.execSQL("INSERT INTO SyncEvent(id, kind, user, createdAt, offline, open) VALUES (?, 'ubah', ?, ?, 0, 0)",
+                arrayOf<Any?>(java.util.UUID.randomUUID().toString(), user, System.currentTimeMillis()))
+            db.execSQL("UPDATE SyncOutbox SET ev = (SELECT MAX(seq) FROM SyncEvent) WHERE ev IS NULL")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Sekali saat HP pertama memakai data terpusat: seluruh data lama di HP dikirim sebagai migrasi (server hanya menambah yang belum ada). */
+    private suspend fun enqueueMigration(user: String) {
+        prefs.edit().putBoolean(KEY_LEGACY_ONLY, false).apply()
+        database.withTransaction {
+            val db = database.openHelper.writableDatabase
+            for (t in SyncSchema.tables) {
+                val keyCols = t.keys.joinToString(", ") { "`$it`" }
+                val rows = db.query("SELECT $keyCols FROM `${t.name}`").use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to if (t.keys.size > 1) c.getString(1) else null) } }
+                rows.chunked(100).forEach { chunk ->
+                    db.execSQL("INSERT INTO SyncEvent(id, kind, user, createdAt, offline, open) VALUES (?, 'migrasi', ?, ?, 1, 0)",
+                        arrayOf<Any?>(java.util.UUID.randomUUID().toString(), user, System.currentTimeMillis()))
+                    for ((k1, k2) in chunk) {
+                        db.execSQL("INSERT INTO SyncOutbox(ev, tbl, k1, k2) VALUES ((SELECT MAX(seq) FROM SyncEvent), ?, ?, ?)", arrayOf<Any?>(t.name, k1, k2))
+                    }
+                }
+            }
+        }
+    }
+
+    private class PendingEvent(val seq: Long, val id: String, val kind: String, val user: String, val approver: String?, val createdAt: Long, val offline: Boolean)
+
+    private fun sendAll(server: String, token: String) {
+        val db = database.openHelper.writableDatabase
+        db.execSQL("DELETE FROM SyncEvent WHERE open = 0 AND NOT EXISTS (SELECT 1 FROM SyncOutbox o WHERE o.ev = SyncEvent.seq)")
+        while (true) {
+            val events = db.query("SELECT seq, id, kind, user, approver, createdAt, offline FROM SyncEvent WHERE open = 0 ORDER BY seq LIMIT 50").use { c ->
+                buildList { while (c.moveToNext()) add(PendingEvent(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), if (c.isNull(4)) null else c.getString(4), c.getLong(5), c.getInt(6) != 0)) }
+            }
+            if (events.isEmpty()) return
+            status = status.copy(sending = true)
+            // Peristiwa yang menyentuh baris yang sama dengan peristiwa sebelumnya di kiriman ini menunggu kiriman berikut,
+            // supaya nilai pembandingnya (bayangan) sudah diperbarui dari jawaban server.
+            val batch = JSONArray()
+            val sent = mutableListOf<PendingEvent>()
+            val touched = HashSet<String>()
+            for (e in events) {
+                val keys = eventKeys(db, e.seq)
+                if (sent.isNotEmpty() && keys.any { it.id in touched }) break
+                touched += keys.map { it.id }
+                val changes = JSONArray()
+                for (k in keys) buildChange(db, k, e.kind == "migrasi")?.let { changes.put(it) }
+                batch.put(JSONObject().put("id", e.id).put("user", e.user).put("approver", e.approver ?: "").put("createdAt", e.createdAt)
+                    .put("offline", e.offline).put("kind", e.kind).put("changes", changes))
+                sent += e
+            }
+            val response = post("$server/api/v2/kirim", JSONObject().put("peristiwa", batch), token)
+            val results = response.optJSONArray("hasil") ?: JSONArray()
+            val byId = (0 until results.length()).map { results.getJSONObject(it) }.associateBy { it.optString("id") }
+            for (e in sent) {
+                val r = byId[e.id] ?: continue
+                database.runInTransaction {
+                    applyOfficial(db, r.optJSONArray("baris"), excludeEvent = e.seq)
+                    if (r.optString("status") == "ditolak") {
+                        val reason = r.optString("alasan").ifBlank { "Ditolak server." }
+                        notice(db, "${kindLabel(e.kind)} tidak disimpan: $reason", e.id)
+                    }
+                    db.execSQL("DELETE FROM SyncOutbox WHERE ev = ${e.seq}")
+                    db.execSQL("DELETE FROM SyncEvent WHERE seq = ${e.seq}")
+                }
+            }
+            refreshStatus()
+        }
+    }
+
+    private class Key(val tbl: String, val k1: String, val k2: String?) {
+        val id get() = "$tbl|$k1|${k2.orEmpty()}"
+    }
+
+    private fun eventKeys(db: SupportSQLiteDatabase, seq: Long): List<Key> =
+        db.query("SELECT tbl, k1, k2, MIN(seq) AS first FROM SyncOutbox WHERE ev = $seq GROUP BY tbl, k1, k2 ORDER BY first").use { c ->
+            buildList { while (c.moveToNext()) add(Key(c.getString(0), c.getString(1), if (c.isNull(2)) null else c.getString(2))) }
+        }.sortedBy { k -> SyncSchema.tables.indexOfFirst { it.name == k.tbl }.let { if (it < 0) 99 else it } }
+
+    /** Perubahan satu baris dibanding bayangan resmi: i (baru), u (kolom berubah), d (hapus), atau null bila tidak ada beda. */
+    private fun buildChange(db: SupportSQLiteDatabase, k: Key, migration: Boolean): JSONObject? {
+        val t = SyncSchema.byName[k.tbl] ?: return null
+        val where = t.keys.joinToString(" AND ") { "`$it` = ?" }
+        val args: Array<Any?> = if (k.k2 == null) arrayOf(k.k1) else arrayOf(k.k1, k.k2)
+        val row = db.query("SELECT * FROM `${t.name}` WHERE $where", args).use { c -> if (c.moveToFirst()) rowJson(c) else null }
+        val shadow = db.query("SELECT rev, row FROM SyncShadow WHERE tbl = ? AND k1 = ? AND k2 = ?", arrayOf(k.tbl, k.k1, k.k2.orEmpty())).use { c ->
+            if (c.moveToFirst()) c.getLong(0) to JSONObject(c.getString(1)) else null
+        }
+        val key = JSONArray().put(k.k1)
+        if (k.k2 != null) key.put(k.k2)
+        val change = JSONObject().put("t", t.name).put("k", key).put("base", shadow?.first ?: 0)
+        if (row == null) {
+            if (shadow == null || migration) return null
+            return change.put("op", "d")
+        }
+        SyncSchema.serverColumns.forEach { row.remove(it) }
+        if (shadow == null || migration) return change.put("op", "i").put("set", row)
+        val set = JSONObject()
+        val was = JSONObject()
+        for (col in row.keys()) {
+            if (!shadow.second.has(col)) continue // kolom lokal saja
+            val mine = row.opt(col)
+            val official = shadow.second.opt(col)
+            if (!sameValue(mine, official)) {
+                set.put(col, mine)
+                was.put(col, official ?: JSONObject.NULL)
+            }
+        }
+        if (set.length() == 0) return null
+        return change.put("op", "u").put("set", set).put("was", was)
+    }
+
+    private fun sameValue(a: Any?, b: Any?): Boolean {
+        val x = if (a == JSONObject.NULL) null else a
+        val y = if (b == JSONObject.NULL) null else b
+        if (x == null || y == null) return x == y
+        if (x is Number && y is Number) return x.toLong() == y.toLong()
+        if (x is Boolean || y is Boolean) return asLong(x) == asLong(y)
+        return x.toString() == y.toString()
+    }
+
+    private fun asLong(v: Any?): Long? = when (v) {
+        is Boolean -> if (v) 1 else 0
+        is Number -> v.toLong()
+        is String -> v.toLongOrNull()
+        else -> null
+    }
+
+    private fun kindLabel(kind: String) = when (kind) {
+        "jual" -> "Penjualan"
+        "batal" -> "Pembatalan nota"
+        "stok_masuk" -> "Stok masuk"
+        "stok_koreksi" -> "Koreksi stok"
+        "barang" -> "Perubahan barang"
+        "servis" -> "Perubahan servis"
+        "migrasi" -> "Pengiriman data lama"
+        else -> "Perubahan"
+    }
+
+    private fun notice(db: SupportSQLiteDatabase, text: String, ref: String?) {
+        db.execSQL("INSERT INTO SyncNotice(at, text, ref) VALUES (?, ?, ?)", arrayOf<Any?>(System.currentTimeMillis(), text, ref))
+        latestNotice = text
+        unseenNotices++
+    }
+
+    /** Pemberitahuan penolakan terbaru (untuk layar Setelan). */
+    fun notices(limit: Int = 30): List<Pair<Long, String>> = runCatching {
+        database.openHelper.readableDatabase.query("SELECT at, text FROM SyncNotice ORDER BY seq DESC LIMIT $limit").use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) }
+        }
+    }.getOrDefault(emptyList())
+
+    fun markNoticesSeen() {
+        unseenNotices = 0
+        latestNotice = null
+    }
+
+    private fun pullAll(server: String, token: String) {
+        val db = database.openHelper.writableDatabase
+        var since = prefs.getLong(KEY_SINCE, 0)
+        val full = since == 0L
+        if (full) status = status.copy(loading = true)
+        val changes = mutableListOf<JSONObject>()
+        while (true) {
+            val r = get("$server/api/v2/tarik?sejak=$since&batas=1000", token)
+            val list = r.optJSONArray("perubahan") ?: JSONArray()
+            for (i in 0 until list.length()) changes += list.getJSONObject(i)
+            since = r.optLong("sampai", since)
+            if (!r.optBoolean("lagi")) break
+        }
+        if (changes.isEmpty() && !full) return
+        database.runInTransaction {
+            db.query("PRAGMA defer_foreign_keys = ON").close()
+            // Induk dulu, lalu anak; dalam tabel yang sama mengikuti urutan versi.
+            val order = (SyncSchema.pullOnly + SyncSchema.tables).map { it.name }
+            val rows = changes.filter { it.has("r") }.sortedWith(compareBy({ order.indexOf(it.optString("t")).let { i -> if (i < 0) -1 else i } }, { it.optLong("rev") }))
+            val seen = HashMap<String, HashSet<String>>()
+            applyRows(db, rows, seen)
+            for (c in changes.filter { it.has("hapus") }.sortedByDescending { order.indexOf(it.optString("t")) }) {
+                val k = c.getJSONArray("hapus")
+                applyDelete(db, c.getString("t"), k.getString(0), if (k.length() > 1) k.getString(1) else null)
+            }
+            if (full) reportLocalOnly(db, seen)
+        }
+        prefs.edit().putLong(KEY_SINCE, since).apply()
+    }
+
+    /** Baris resmi dari jawaban kirim (null = tidak ada di server). */
+    private fun applyOfficial(db: SupportSQLiteDatabase, rows: JSONArray?, excludeEvent: Long) {
+        if (rows == null) return
+        db.query("PRAGMA defer_foreign_keys = ON").close()
+        val list = (0 until rows.length()).map { rows.getJSONObject(it) }
+        val present = list.filter { !it.isNull("r") }.map { JSONObject().put("t", it.getString("t")).put("rev", it.optLong("rev")).put("r", it.getJSONObject("r")) }
+        applyRows(db, present, HashMap(), excludeEvent)
+        for (x in list.filter { it.isNull("r") }.reversed()) {
+            val k = x.getJSONArray("k")
+            applyDelete(db, x.getString("t"), k.get(0).toString(), if (k.length() > 1) k.get(1).toString() else null, excludeEvent)
+        }
+    }
+
+    private val columnCache = HashMap<String, List<Pair<String, Boolean>>>()
+
+    /** Kolom tabel lokal beserta tanda NOT NULL. */
+    private fun columns(db: SupportSQLiteDatabase, table: String) = columnCache.getOrPut(table) {
+        db.query("PRAGMA table_info(`$table`)").use { c -> buildList { while (c.moveToNext()) add(c.getString(1) to (c.getInt(3) != 0)) } }
+    }
+
+    /** Ada perubahan HP ini yang belum terkirim untuk baris ini (selain peristiwa [exclude])? Bila ya, salinan lokal tidak ditimpa. */
+    private fun pending(db: SupportSQLiteDatabase, table: String, k1: String, k2: String?, exclude: Long = -1): Boolean =
+        db.query("SELECT 1 FROM SyncOutbox WHERE tbl = ? AND k1 = ? AND (k2 IS ? OR k2 = ?) AND (ev IS NULL OR ev != ?) LIMIT 1",
+            arrayOf<Any?>(table, k1, k2, k2.orEmpty(), exclude)).use { it.moveToFirst() }
+
+    private fun applyRows(db: SupportSQLiteDatabase, rows: List<JSONObject>, seen: HashMap<String, HashSet<String>>, exclude: Long = -1) {
+        db.execSQL("INSERT INTO SyncApplying(x) VALUES (1)")
+        try {
+            for (c in rows) {
+                val table = c.getString("t")
+                val row = c.getJSONObject("r")
+                if (table == "StoreProfile") {
+                    applyStoreProfile(db, row)
+                    continue
+                }
+                val keys = SyncSchema.keysOf(table)
+                val k1 = row.opt(keys[0])?.toString() ?: continue
+                val k2 = keys.getOrNull(1)?.let { row.opt(it)?.toString() }
+                seen.getOrPut(table) { HashSet() }.add("$k1|${k2.orEmpty()}")
+                if (SyncSchema.byName.containsKey(table)) {
+                    db.execSQL("INSERT OR REPLACE INTO SyncShadow(tbl, k1, k2, rev, row) VALUES (?, ?, ?, ?, ?)",
+                        arrayOf<Any?>(table, k1, k2.orEmpty(), c.optLong("rev"), row.toString()))
+                }
+                if (pending(db, table, k1, k2, exclude)) {
+                    // Perubahan HP ini belum terkirim: salinan lokal dipertahankan, kecuali kolom milik server (nomor resmi).
+                    if (row.has("number") && !row.isNull("number")) {
+                        db.execSQL("UPDATE `$table` SET number = ? WHERE `${keys[0]}` = ?", arrayOf<Any?>(row.getString("number"), k1))
+                    }
+                    continue
+                }
+                upsert(db, table, keys, row)
+            }
+        } finally {
+            db.execSQL("DELETE FROM SyncApplying")
+        }
+    }
+
+    private fun upsert(db: SupportSQLiteDatabase, table: String, keys: List<String>, row: JSONObject) {
+        val cols = columns(db, table)
+        if (cols.isEmpty()) return
+        val names = mutableListOf<String>()
+        val values = mutableListOf<Any?>()
+        for ((name, notNull) in cols) {
+            val v = if (row.has(name)) row.opt(name).takeUnless { it == JSONObject.NULL } else null
+            if (!row.has(name) && !notNull) continue
+            names += name
+            values += when (v) {
+                null -> if (notNull) defaultFor(table, name) else null
+                is Boolean -> if (v) 1L else 0L
+                is Number -> if (v is Double || v is Float) v.toDouble() else v.toLong()
+                else -> v.toString()
+            }
+        }
+        val keyWhere = keys.joinToString(" AND ") { "`$it` = ?" }
+        val keyArgs = keys.map { row.opt(it)?.toString() }
+        val sets = names.filter { it !in keys }
+        val updated = if (sets.isEmpty()) 0 else {
+            val st = db.compileStatement("UPDATE `$table` SET ${sets.joinToString(", ") { "`$it` = ?" }} WHERE $keyWhere")
+            var i = 1
+            for (n in sets) bind(st, i++, values[names.indexOf(n)])
+            for (k in keyArgs) bind(st, i++, k)
+            st.executeUpdateDelete()
+        }
+        if (updated == 0) {
+            val st = db.compileStatement("INSERT OR IGNORE INTO `$table` (${names.joinToString(", ") { "`$it`" }}) VALUES (${names.joinToString(", ") { "?" }})")
+            values.forEachIndexed { i, v -> bind(st, i + 1, v) }
+            st.executeInsert()
+        }
+    }
+
+    private fun defaultFor(table: String, column: String): Any = when {
+        table == "Operator" -> ""
+        column in setOf("createdAt", "quantity", "price", "total", "subtotal", "discount", "cashReceived", "averageCost", "minimum",
+            "revision", "allowsDecimal", "cancelled", "quantityDelta", "amountPaid") -> 0L
+        else -> ""
+    }
+
+    private fun bind(st: androidx.sqlite.db.SupportSQLiteStatement, i: Int, v: Any?) {
+        when (v) {
+            null -> st.bindNull(i)
+            is Long -> st.bindLong(i, v)
+            is Int -> st.bindLong(i, v.toLong())
+            is Double -> st.bindDouble(i, v)
+            else -> st.bindString(i, v.toString())
+        }
+    }
+
+    private fun applyDelete(db: SupportSQLiteDatabase, table: String, k1: String, k2: String?, exclude: Long = -1) {
+        db.execSQL("DELETE FROM SyncShadow WHERE tbl = ? AND k1 = ? AND k2 = ?", arrayOf<Any?>(table, k1, k2.orEmpty()))
+        if (pending(db, table, k1, k2, exclude)) return
+        val keys = SyncSchema.keysOf(table)
+        if (columns(db, table).isEmpty()) return
+        db.execSQL("INSERT INTO SyncApplying(x) VALUES (1)")
+        try {
+            val where = keys.joinToString(" AND ") { "`$it` = ?" }
+            db.execSQL("DELETE FROM `$table` WHERE $where", if (k2 == null) arrayOf<Any?>(k1) else arrayOf<Any?>(k1, k2))
+        } finally {
+            db.execSQL("DELETE FROM SyncApplying")
+        }
+    }
+
+    /**
+     * Setelah tarik penuh pertama: data lama yang hanya ada di HP ini (migrasinya ditolak server) TIDAK dihapus, supaya tidak
+     * ada data hilang. HP hanya memberi tahu jumlahnya; pemilik memeriksa di web admin (log "Server menolak").
+     */
+    private fun reportLocalOnly(db: SupportSQLiteDatabase, seen: Map<String, Set<String>>) {
+        var count = 0
+        for (t in SyncSchema.tables) {
+            val server = seen[t.name].orEmpty()
+            val cols = t.keys.joinToString(", ") { "`$it`" }
+            db.query("SELECT $cols FROM `${t.name}`").use { c ->
+                while (c.moveToNext()) {
+                    val k1 = c.getString(0)
+                    val k2 = if (t.keys.size > 1) c.getString(1) else null
+                    if ("$k1|${k2.orEmpty()}" !in server && !pending(db, t.name, k1, k2)) count++
+                }
+            }
+        }
+        if (count > 0) notice(db, "$count data lama di HP ini belum ada di server pusat. Data tetap disimpan di HP; hubungi pemilik.", null)
+    }
+
+    /** Setelan toko bersama dari web admin: ditulis ke bagian identitas toko di setelan struk HP ini (printer tetap milik HP). */
+    private fun applyStoreProfile(db: SupportSQLiteDatabase, row: JSONObject) {
+        db.execSQL("INSERT OR IGNORE INTO ReceiptSettings(id, paperColumns, autoPrint, cutPaper, storeName, address, phone, footer, openHours, serviceWarranty) " +
+            "VALUES (1, 32, 0, 0, '', '', '', '', '', '')")
+        db.execSQL("UPDATE ReceiptSettings SET storeName = ?, address = ?, phone = ?, footer = ?, openHours = ?, serviceWarranty = ? WHERE id = 1",
+            arrayOf<Any?>(row.optString("storeName").ifBlank { DEFAULT_RECEIPT_NAME }, row.optString("address"), row.optString("phone"),
+                row.optString("footer"), row.optString("openHours"), row.optString("serviceWarranty")))
+        prefs.edit().putBoolean(KEY_SHARED_PROFILE, true).apply()
+    }
+
+    /** Setelan identitas toko sudah diatur dari web admin (HP tidak mengubahnya). */
+    val sharedProfile get() = prefs.getBoolean(KEY_SHARED_PROFILE, false)
+
+    // ---------- nomor resmi ----------
+
+    /**
+     * Setelah menyimpan nota/tiket: kirim segera dan tunggu nomor resmi paling lama [ms].
+     * Hasil: nomor resmi, null bila tidak sempat (struk sementara), atau [Rejected] bila server menolak.
+     */
+    suspend fun awaitNumber(table: String, id: String, ms: Long): NumberResult {
+        if (prefs.getString(KEY_TOKEN, null) == null) return NumberResult.Pending
+        kick()
+        val dao = database.openHelper
+        val result = withTimeoutOrNull(ms) {
+            while (true) {
+                val row = withContext(Dispatchers.IO) {
+                    dao.readableDatabase.query("SELECT number FROM `$table` WHERE id = ?", arrayOf(id)).use { c -> if (c.moveToFirst()) (if (c.isNull(0)) "" else c.getString(0)) else null }
+                }
+                when {
+                    row == null -> {
+                        val reason = withContext(Dispatchers.IO) {
+                            dao.readableDatabase.query("SELECT text FROM SyncNotice ORDER BY seq DESC LIMIT 1").use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        }
+                        return@withTimeoutOrNull NumberResult.Rejected(reason ?: "Ditolak server.")
+                    }
+                    row.isNotEmpty() -> return@withTimeoutOrNull NumberResult.Final(row)
+                }
+                delay(150)
+            }
+            @Suppress("UNREACHABLE_CODE") NumberResult.Pending
+        }
+        return result ?: NumberResult.Pending
+    }
+
+    /** Struk sementara sudah dicetak untuk peristiwa ini: tandai offline agar server menerimanya walau stok ternyata kurang. */
+    fun markOffline(table: String, id: String) {
+        val temp = prefs.getStringSet(KEY_TEMP_PRINTED, emptySet()).orEmpty()
+        prefs.edit().putStringSet(KEY_TEMP_PRINTED, (temp + "$table:$id").toList().takeLast(2000).toSet()).apply()
+        runCatching {
+            database.openHelper.writableDatabase.execSQL(
+                "UPDATE SyncEvent SET offline = 1 WHERE seq IN (SELECT ev FROM SyncOutbox WHERE tbl = ? AND k1 = ?)", arrayOf<Any?>(table, id))
+        }
+    }
+
+    /** Nota/tiket ini sempat dicetak dengan nomor sementara di HP ini. */
+    fun wasTemporary(id: String, table: String = "Sale") = "$table:$id" in prefs.getStringSet(KEY_TEMP_PRINTED, emptySet()).orEmpty()
+
+    private fun pendingEvents(): Int = runCatching {
+        database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM SyncEvent WHERE open = 0").use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }.getOrDefault(0)
+
+    fun refreshStatus() {
+        val paired = prefs.getString(KEY_TOKEN, null) != null
+        val pending = if (!paired) 0 else runCatching {
+            database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM SyncEvent WHERE open = 0").use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        }.getOrDefault(0)
+        status = status.copy(paired = paired, server = prefs.getString(KEY_SERVER, null) ?: DEFAULT_SERVER, pending = pending,
+            lastSuccessAt = prefs.getLong(KEY_LAST_OK, 0), canEnroll = autoEnroll(), ready = prefs.getBoolean(KEY_READY, false))
+    }
+
+    // ---------- HTTP ----------
+
+    class Unauthorized(message: String) : Exception(message)
+    class ServerError(message: String, val status: Int = 0) : Exception(message)
+
+    private fun rowJson(c: Cursor): JSONObject {
         val o = JSONObject()
         for (i in 0 until c.columnCount) {
             val name = c.getColumnName(i)
-            if (name in skip) continue
             when (c.getType(i)) {
                 Cursor.FIELD_TYPE_NULL -> o.put(name, JSONObject.NULL)
                 Cursor.FIELD_TYPE_INTEGER -> o.put(name, c.getLong(i))
@@ -265,49 +860,23 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
         return o
     }
 
-    /** Hubungkan HP ke server dengan kode pairing dari web admin. Seluruh data lama ikut diantrekan sekali. */
-    suspend fun pair(serverInput: String, code: String, deviceName: String) = lock.withLock {
-        withContext(Dispatchers.IO) {
-            val server = normalizeServer(serverInput)
-            val response = post("$server/api/v1/pair", JSONObject().put("code", code.trim()).put("name", deviceName), null)
-            connect(server, response)
-        }
-        kick()
-    }
+    private fun post(url: String, body: JSONObject, token: String?, session: String? = null) = request("POST", url, body, token, session)
+    private fun get(url: String, token: String?, session: String? = null) = request("GET", url, null, token, session)
 
-    /** Putuskan HP dari server. Data di HP tidak berubah; data di server tetap tersimpan. */
-    suspend fun unpair() = lock.withLock {
-        withContext(Dispatchers.IO) {
-            retryJob?.cancel()
-            database.withTransaction { SyncSchema.uninstall(database.openHelper.writableDatabase) }
-            // Diputuskan dengan sengaja: jangan langsung mendaftar otomatis lagi.
-            prefs.edit().remove(KEY_TOKEN).remove(KEY_LAST_OK).putBoolean(KEY_MANUAL_OFF, true).apply()
-            status = SyncStatus(server = prefs.getString(KEY_SERVER, "") ?: "")
-        }
-    }
-
-    fun refreshStatus() {
-        val paired = prefs.getString(KEY_TOKEN, null) != null
-        val pending = if (!paired) 0 else runCatching {
-            database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM SyncOutbox").use { if (it.moveToFirst()) it.getInt(0) else 0 }
-        }.getOrDefault(0)
-        status = status.copy(paired = paired, server = prefs.getString(KEY_SERVER, null) ?: DEFAULT_SERVER, pending = pending,
-            lastSuccessAt = prefs.getLong(KEY_LAST_OK, 0), canEnroll = autoEnroll())
-    }
-
-    private class Unauthorized(message: String) : Exception(message)
-    private class ServerError(message: String, val status: Int = 0) : Exception(message)
-
-    private fun post(url: String, body: JSONObject, token: String?): JSONObject {
+    private fun request(method: String, url: String, body: JSONObject?, token: String?, session: String?): JSONObject {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
-            conn.requestMethod = "POST"
+            conn.requestMethod = method
             conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
+            conn.readTimeout = 60_000
+            conn.setRequestProperty("Accept", "application/json")
             if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
-            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (session != null) conn.setRequestProperty("X-Sesi", session)
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
             val json = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
@@ -323,7 +892,7 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
     }
 
     private fun describe(error: Throwable?): String = when (error) {
-        is Unauthorized -> "${error.message} Hubungkan ulang dengan kode baru."
+        is Unauthorized -> "${error.message} Hubungkan ulang HP ini."
         is ServerError -> error.message ?: "Server menolak kiriman."
         is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException, is java.net.NoRouteToHostException ->
             "Tidak tersambung ke server. Data aman di HP dan akan dikirim otomatis."
@@ -332,16 +901,25 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
     }
 
     companion object {
-        const val DEFAULT_SERVER = "https://pos.ajt.my.id"
+        val DEFAULT_SERVER: String = BuildConfig.SERVER_URL
         private const val KEY_SERVER = "server"
         private const val KEY_TOKEN = "token"
         private const val KEY_LAST_OK = "terakhir-ok"
         private const val KEY_MANUAL_OFF = "diputus-manual"
+        private const val KEY_SINCE = "tarik-sejak"
+        private const val KEY_READY = "siap"
+        private const val KEY_MIGRATED = "migrasi-terpusat"
+        private const val KEY_LEGACY_ONLY = "antrean-lama"
+        private const val KEY_DEVICE_CODE = "kode-hp"
+        private const val KEY_TEMP_SEQ = "urut-sementara"
+        private const val KEY_SHARED_PROFILE = "setelan-toko-pusat"
+        private const val KEY_TEMP_PRINTED = "nota-sementara"
+        private const val PULL_EVERY_MS = 30_000L
         private val RETRY_STEPS = longArrayOf(5_000, 15_000, 30_000, 60_000, 120_000, 300_000)
 
-        fun prefsFor(context: Context) = context.getSharedPreferences("server-pusat", Context.MODE_PRIVATE)
+        private const val PREFS = "server-pusat"
+        fun prefsFor(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-        /** Alamat server dan token HP ini, atau null bila belum terhubung. Dipakai juga untuk pembaruan aplikasi. */
         fun credentials(context: Context): Pair<String, String>? {
             val prefs = prefsFor(context)
             val token = prefs.getString(KEY_TOKEN, null) ?: return null
@@ -349,7 +927,7 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
             return server to token
         }
 
-        /** Dipanggil setiap database dibuka: pastikan trigger terpasang bila HP sudah terhubung. */
+        /** Dipanggil setiap database dibuka: pastikan antrean dan trigger terpasang bila HP sudah terhubung. */
         fun onDatabaseOpen(context: Context, db: SupportSQLiteDatabase) {
             if (prefsFor(context).getString(KEY_TOKEN, null) != null) SyncSchema.install(db)
         }
@@ -361,4 +939,10 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
             return s
         }
     }
+}
+
+internal sealed interface NumberResult {
+    data class Final(val number: String) : NumberResult
+    data object Pending : NumberResult
+    data class Rejected(val reason: String) : NumberResult
 }
