@@ -56,6 +56,20 @@ assert admin.masuk("pemilik-uji", "sandi-uji-pemilik")[0] == 200
 admin.call("POST", "pengguna", {"nama": nama, "tampil": "Uji web", "peran": "pemilik", "sandi": SANDI, "ulang": SANDI})
 lokal, luar = Browser(), Browser(ip())
 
+import http.client
+from urllib.parse import urlsplit
+
+
+def polos(method, path, skema):
+    c = http.client.HTTPConnection(urlsplit(BASE).netloc, timeout=10)
+    c.request(method, path, headers={"Host": PUBLIK, "Cf-Connecting-Ip": ip(), "Cf-Visitor": json.dumps({"scheme": skema})})
+    r = c.getresponse()
+    return r.status, r.headers.get("Location")
+
+
+check("http tanpa enkripsi dialihkan ke https", polos("GET", "/?a=1", "http") == (308, f"https://{PUBLIK}/?a=1"), polos("GET", "/?a=1", "http"))
+check("login lewat http tidak diproses", polos("POST", "/api/admin/masuk", "http")[0] == 308)
+check("https tidak dialihkan", polos("GET", "/", "https")[0] == 200)
 s, r = luar.masuk(nama, SANDI)
 check("publik: sandi saja ditolak sebelum dua langkah aktif", s == 403 and "dua langkah" in r["error"], r)
 check("tailscale: masih bisa masuk dengan sandi", lokal.masuk(nama, SANDI)[0] == 200)

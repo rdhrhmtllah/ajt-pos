@@ -64,8 +64,20 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/aplikasi/unduh", get(api_app_download))
         .route("/sehat", get(|| async { "ok\n" }))
         .layer(axum::extract::DefaultBodyLimit::max(MAX_SYNC_BYTES))
+        .layer(axum::middleware::from_fn(https_only))
         .layer(axum::middleware::map_response(security_headers))
         .with_state(app)
+}
+
+/// Cloudflare juga menerima http://. Permintaan itu dialihkan ke https sebelum diproses, supaya sandi tidak dikirim tanpa enkripsi.
+async fn https_only(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let plain = req.headers().get("cf-visitor").and_then(|v| v.to_str().ok()).is_some_and(|v| v.replace(' ', "").contains("\"scheme\":\"http\""));
+    if plain {
+        let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+        let path = req.uri().path_and_query().map_or("/", |p| p.as_str());
+        return Redirect::permanent(&format!("https://{host}{path}")).into_response();
+    }
+    next.run(req).await
 }
 
 async fn security_headers(mut res: Response) -> Response {
