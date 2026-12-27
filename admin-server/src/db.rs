@@ -84,7 +84,7 @@ pub const TABLES: &[TableDef] = &[
     TableDef {
         name: "StoreProfile",
         pk: &["id"],
-        cols: &["id", "storeName", "address", "phone", "website", "footer", "receiptStyle", "showLogo"],
+        cols: &["id", "storeName", "address", "phone", "website", "footer", "receiptStyle", "showLogo", "openHours", "serviceWarranty"],
         ints: &["id", "showLogo"],
     },
 ];

@@ -286,6 +286,10 @@ async fn simpan_toko(State(app): S, headers: HeaderMap, body: Bytes) -> R {
         receipt_style: String,
         #[serde(default = "yes")]
         show_logo: bool,
+        #[serde(default)]
+        open_hours: String,
+        #[serde(default)]
+        service_warranty: String,
     }
     fn yes() -> bool {
         true
@@ -300,12 +304,15 @@ async fn simpan_toko(State(app): S, headers: HeaderMap, body: Bytes) -> R {
     let style = if b.receipt_style == "COMPACT" { "COMPACT" } else { "STANDARD" };
     let db = app.pool.get().await?;
     db.execute(
-        r#"INSERT INTO "StoreProfile" (id, "storeName", address, phone, website, footer, "receiptStyle", "showLogo", "_device", "_syncedAt")
-           VALUES (1, $1, $2, $3, $4, $5, $6, $7, 'web', $8)
+        r#"INSERT INTO "StoreProfile" (id, "storeName", address, phone, website, footer, "receiptStyle", "showLogo", "_device", "_syncedAt",
+             "openHours", "serviceWarranty")
+           VALUES (1, $1, $2, $3, $4, $5, $6, $7, 'web', $8, $9, $10)
            ON CONFLICT (id) DO UPDATE SET "storeName" = EXCLUDED."storeName", address = EXCLUDED.address, phone = EXCLUDED.phone,
              website = EXCLUDED.website, footer = EXCLUDED.footer, "receiptStyle" = EXCLUDED."receiptStyle", "showLogo" = EXCLUDED."showLogo",
-             "_device" = 'web', "_syncedAt" = EXCLUDED."_syncedAt""#,
-        &[&name, &clip(&b.address, 160), &clip(&b.phone, 40), &clip(&b.website, 80), &clip(&b.footer, 160), &style, &(b.show_logo as i64), &now_ms()],
+             "_device" = 'web', "_syncedAt" = EXCLUDED."_syncedAt", "openHours" = EXCLUDED."openHours",
+             "serviceWarranty" = EXCLUDED."serviceWarranty""#,
+        &[&name, &clip(&b.address, 160), &clip(&b.phone, 40), &clip(&b.website, 80), &clip(&b.footer, 160), &style, &(b.show_logo as i64), &now_ms(),
+          &clip(&b.open_hours, 80), &clip(&b.service_warranty, 80)],
     )
     .await?;
     ok(json!({"ok": true, "message": "Setelan toko disimpan. HP kasir memakainya saat tersambung."}))

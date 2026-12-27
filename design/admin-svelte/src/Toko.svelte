@@ -36,6 +36,10 @@
       <div><label class="lbl" for="t-p">WhatsApp / telepon</label><div class="field"><input id="t-p" inputmode="tel" bind:value={form.phone} /></div></div>
       <div><label class="lbl" for="t-w">Website</label><div class="field"><input id="t-w" inputmode="url" bind:value={form.website} placeholder="www.…" /></div></div>
     </div>
+    <div class="grid">
+      <div><label class="lbl" for="t-o">Jam buka</label><div class="field"><input id="t-o" bind:value={form.open_hours} placeholder="mis. Senin–Sabtu 08.00–21.00" /></div></div>
+      <div><label class="lbl" for="t-g">Garansi servis</label><div class="field"><input id="t-g" bind:value={form.service_warranty} placeholder="mis. 7 hari" /></div></div>
+    </div>
     <label class="lbl" for="t-f">Catatan di bawah struk</label>
     <div class="field"><input id="t-f" bind:value={form.footer} placeholder="mis. Terima kasih" /></div>
     <p class="lbl">Gaya struk</p>
@@ -43,13 +47,12 @@
       <label><input type="radio" name="gaya" value="STANDARD" bind:group={form.receipt_style} /><span>Standar</span></label>
       <label><input type="radio" name="gaya" value="COMPACT" bind:group={form.receipt_style} /><span>Ringkas</span></label>
     </div>
-    <label class="check"><input type="checkbox" bind:checked={form.show_logo} /><span>Cetak logo di struk</span></label>
   </fieldset>
   {#if msg.err}<p class="msg err" role="alert">{msg.err}</p>{/if}
   {#if msg.ok}<p class="msg ok" role="status">{msg.ok}</p>{/if}
   {#if data.bisaKelola}<button class="btn filled" type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan setelan toko'}</button>
   {:else}<p class="muted t-body-s">Hanya akun dengan izin mengatur setelan yang bisa mengubah ini.</p>{/if}
-  <p class="muted t-body-s note">Printer, lebar kertas, cetak otomatis, dan potong kertas tetap diatur di masing-masing HP.</p>
+  <p class="muted t-body-s note">Printer, lebar kertas, logo, cetak otomatis, dan potong kertas tetap diatur di masing-masing HP karena bergantung pada printernya.</p>
 </form>
 {/if}
 

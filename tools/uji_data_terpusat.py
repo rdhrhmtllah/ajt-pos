@@ -241,7 +241,17 @@ def main():
         "cashReceived": 1, "paymentMethod": "TUNAI"}}]}, a.token)
     check("sinkron v1 (aplikasi 0.8.x) tetap diterima", st == 200, r)
 
-    # 9) Dua klien melihat data yang sama.
+    # 9) Migrasi data lama HP: hanya menambah yang belum ada, tidak menimpa.
+    a.pull()
+    newp = str(uuid.uuid4())
+    stale = dict(a.state["Product"][(big,)]); stale["price"] = 1
+    x = b.send([ev("teknisi1", [ins("Product", stale), ins("Product", {"id": newp, "name": "Barang lama HP", "category": "Uji", "unit": "PCS",
+        "price": 5, "averageCost": 1, "minimum": 0, "barcode": None, "purchaseUnit": None, "purchaseFactor": None})], kind="migrasi")])[0]
+    a.pull()
+    check("migrasi: barang lama HP ditambahkan", x["status"] == "diterima" and (newp,) in a.state["Product"], x)
+    check("migrasi: tidak menimpa data server", a.state["Product"][(big,)]["price"] == 1200, a.state["Product"][(big,)])
+
+    # 10) Dua klien melihat data yang sama.
     a.pull(); b.pull()
     same = all(a.state[t] == b.state[t] for t in set(a.state) | set(b.state))
     check("A dan B melihat data yang sama persis", same)

@@ -449,6 +449,28 @@ async fn apply_change(
     }
     set.retain(|col, _| t.cols.contains(&col.as_str()) && !t.pk.contains(&col.as_str()));
     let cur = current(tx, t, &key, true).await?;
+    // Migrasi data lama dari HP saat pertama pindah ke data terpusat: hanya menambah baris yang belum ada di server,
+    // tidak pernah menimpa atau menghapus. Tanpa cek izin agar data toko yang hanya ada di HP itu tidak hilang.
+    if ev.kind == "migrasi" {
+        if c.op != "i" {
+            return Err(Reject("Migrasi hanya boleh menambah data.".into()));
+        }
+        if matches!(t.name, "Operator" | "StoreProfile" | "ReceiptSettings") {
+            return Ok(());
+        }
+        if cur.is_none() {
+            let mut row = set.clone();
+            for (j, p) in t.pk.iter().enumerate() {
+                row.insert((*p).into(), c.k[j].clone());
+            }
+            if let Some(Value::String(tn)) = c.set.get("tempNumber") {
+                row.insert("tempNumber".into(), Value::String(tn.clone()));
+            }
+            insert(tx, t, &row, device, now).await?;
+            out.keys.push((t, key));
+        }
+        return Ok(());
+    }
     let mut approved = false;
     for p in needed(t.name, &c.op, &set, cur.as_ref())? {
         if user.can(p) {
@@ -781,7 +803,7 @@ pub async fn push(db: &mut deadpool_postgres::Object, device: &str, events: Vec<
                     .filter(|p| applied.stock_products.contains(p))
                     .collect();
                 let mut short = None;
-                for p in &sold {
+                for p in sold.iter().filter(|_| ev.kind != "migrasi") {
                     let (avail, name) = available(&*tx, p).await?;
                     if avail < 0 {
                         if ev.offline {

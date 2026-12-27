@@ -605,6 +605,8 @@ pub struct Store {
     pub website: String,
     pub receipt_style: String,
     pub show_logo: bool,
+    pub open_hours: String,
+    pub service_warranty: String,
 }
 
 /// Setelan toko bersama (diatur dari web admin, ditarik semua HP).
@@ -612,7 +614,8 @@ pub async fn store(db: &impl GenericClient) -> Result<Store, Error> {
     let r = db
         .query_opt(
             r#"SELECT COALESCE("storeName",''), COALESCE(address,''), COALESCE(phone,''), COALESCE(footer,''), COALESCE(website,''),
-                      COALESCE("receiptStyle",'STANDARD'), COALESCE("showLogo",1) <> 0 FROM "StoreProfile" WHERE id = 1"#,
+                      COALESCE("receiptStyle",'STANDARD'), COALESCE("showLogo",1) <> 0,
+                      COALESCE("openHours",''), COALESCE("serviceWarranty",'') FROM "StoreProfile" WHERE id = 1"#,
             &[],
         )
         .await?;
@@ -627,6 +630,8 @@ pub async fn store(db: &impl GenericClient) -> Result<Store, Error> {
                 website: r.get(4),
                 receipt_style: r.get(5),
                 show_logo: r.get(6),
+                open_hours: r.get(7),
+                service_warranty: r.get(8),
             }
         }
         None => Store {
@@ -637,6 +642,8 @@ pub async fn store(db: &impl GenericClient) -> Result<Store, Error> {
             website: String::new(),
             receipt_style: "STANDARD".into(),
             show_logo: true,
+            open_hours: String::new(),
+            service_warranty: String::new(),
         },
     })
 }
