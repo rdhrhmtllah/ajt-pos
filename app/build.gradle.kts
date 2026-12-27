@@ -29,6 +29,9 @@ android {
     // sehingga data aplikasi toko di HP yang sama tidak tersentuh. Rilis selalu ke server produksi.
     val ujiServer = (findProperty("ujiServer") as String?)?.trim().orEmpty()
     val ujiKey = (findProperty("ujiKeyFile") as String?)?.let { file(it).readText().trim() }.orEmpty()
+    gradle.taskGraph.whenReady {
+        require(ujiServer.isBlank() || allTasks.none { it.name.contains("Release") }) { "Build rilis selalu ke server produksi; jangan pakai -PujiServer." }
+    }
     defaultConfig.buildConfigField("String", "ENROLL_KEY", "\"" + ujiKey.ifBlank { enroll.getProperty("key", "").trim() } + "\"")
     defaultConfig.buildConfigField("String", "SERVER_URL", "\"" + ujiServer.ifBlank { "https://pos.ajt.my.id" } + "\"")
     buildFeatures { buildConfig = true }
@@ -51,7 +54,6 @@ android {
             }
         }
         release {
-            require(ujiServer.isBlank()) { "Build rilis selalu ke server produksi; jangan pakai -PujiServer." }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
