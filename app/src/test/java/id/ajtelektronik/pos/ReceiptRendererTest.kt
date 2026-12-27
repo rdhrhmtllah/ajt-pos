@@ -148,6 +148,13 @@ class ReceiptRendererTest {
         assertTrue(ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Test(TestKind.SALE, TestLength.SHORT)).preview().contains("Rp23.750"))
     }
 
+    @Test fun longReceiptsAreSentInPacedChunksWithTimeToFinish() {
+        val longest = ReceiptRenderer.render(header, PaperWidth.MM80, ReceiptContent.Test(TestKind.BOTH, TestLength.LONG), logo = true)
+        val bytes = EscPos.encode(longest, true).size
+        assertEquals(3_820L, SendPacing.millis(7_176)) // 29 potong x 80 ms + 1,5 detik
+        assertTrue("$bytes byte", SendPacing.millis(bytes) < 15_000)
+    }
+
     @Test fun otherPaymentMethodsShowNoChange() {
         val cash = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, ReceiptContent.SaleNote(sale, listOf(line), "1")).preview()
         assertTrue(cash.contains("Kembali"))

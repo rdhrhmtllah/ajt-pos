@@ -52,7 +52,7 @@ internal class BluetoothReceiptPrinter(private val context: Context) : ReceiptPr
         if (address == null) throw PrinterFailure(PrinterProblem.NO_PRINTER)
         val writing = AtomicBoolean(false)
         try {
-            val completed = withTimeoutOrNull(10_000) {
+            val completed = withTimeoutOrNull(CONNECT_LIMIT + SendPacing.millis(data.size)) {
                 coroutineScope {
                     val socket = checkAdapter { bluetooth ->
                         val device = bluetooth.bondedDevices.firstOrNull { it.address == address }
@@ -70,8 +70,15 @@ internal class BluetoothReceiptPrinter(private val context: Context) : ReceiptPr
                                     onConnected()
                                     checkPaper(socket)
                                     writing.set(true)
-                                    socket.outputStream.write(data)
-                                    socket.outputStream.flush()
+                                    // Kirim bertahap lalu tunggu sebentar sebelum menutup sambungan. Tanpa ini, struk panjang
+                                    // terpotong: close() memutus Bluetooth saat sisa data masih di jalan, dan printer murah
+                                    // dengan buffer kecil membuang data yang datang lebih cepat dari yang bisa dicetak.
+                                    for (start in data.indices step SendPacing.CHUNK) {
+                                        socket.outputStream.write(data, start, minOf(SendPacing.CHUNK, data.size - start))
+                                        socket.outputStream.flush()
+                                        delay(SendPacing.PAUSE)
+                                    }
+                                    delay(SendPacing.LINGER)
                                     continuation.resume(Unit)
                                 } catch (error: IOException) {
                                     continuation.resumeWithException(error)
@@ -109,6 +116,17 @@ internal class BluetoothReceiptPrinter(private val context: Context) : ReceiptPr
     private fun BluetoothSocket.closeQuietly() { runCatching { close() } }
 
     private companion object {
+        const val CONNECT_LIMIT = 10_000L
         val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
+}
+
+/** Laju kirim ke printer: 256 byte tiap 80 ms (sekitar 3 KB/detik, masih lebih cepat dari kecepatan cetak), lalu jeda 1,5 detik. */
+internal object SendPacing {
+    const val CHUNK = 256
+    const val PAUSE = 80L
+    const val LINGER = 1_500L
+
+    /** Lama pengiriman [bytes] byte termasuk jeda akhir, untuk batas waktu. */
+    fun millis(bytes: Int): Long = (bytes + CHUNK - 1) / CHUNK * PAUSE + LINGER
 }
