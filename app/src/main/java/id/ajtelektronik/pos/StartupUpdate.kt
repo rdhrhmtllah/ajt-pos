@@ -1,7 +1,6 @@
 package id.ajtelektronik.pos
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -76,7 +76,7 @@ internal fun StartupUpdateGate(sync: ServerSync?, content: @Composable () -> Uni
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(Space.lg), contentAlignment = Alignment.Center) {
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                Image(painterResource(if (isSystemInDarkTheme()) R.drawable.ajt_logo_gelap else R.drawable.ajt_logo_utama), "AJT",
+                Image(painterResource(if (MaterialTheme.colorScheme.background.luminance() < 0.5f) R.drawable.ajt_logo_gelap else R.drawable.ajt_logo_utama), "AJT",
                     Modifier.widthIn(max = 220.dp).fillMaxWidth())
                 val note: @Composable (String) -> Unit = {
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
