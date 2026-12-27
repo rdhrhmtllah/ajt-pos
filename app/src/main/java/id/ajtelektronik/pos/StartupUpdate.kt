@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +44,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val CHECK_LIMIT_MS = 8_000L
 /** HP yang baru dipasang mendaftar ke server pusat dulu; tunggu sebentar sebelum memeriksa versi. */
 private const val ENROLL_WAIT_MS = 6_000L
+/** Lama layar "Berhasil diperbarui" tampil setelah pembaruan. */
+private const val UPDATED_SHOWN_MS = 2_000L
 
 /**
  * Pemeriksaan versi saat aplikasi dibuka: cek server pusat dulu, baru masuk. Bila ada versi baru, langsung unduh dan
@@ -55,8 +61,23 @@ internal fun StartupUpdateGate(sync: ServerSync?, content: @Composable () -> Uni
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var updatedTo by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         val app = context.applicationContext
+        // Baru saja diperbarui (versi terpasang lebih tinggi dari pembukaan terakhir): tampilkan sebentar.
+        val prefs = app.getSharedPreferences("pembaruan", android.content.Context.MODE_PRIVATE)
+        val installed = AppUpdater.installedVersionCode(app)
+        val last = prefs.getLong("versi-dibuka", 0)
+        prefs.edit().putLong("versi-dibuka", installed).apply()
+        // Belum ada catatan (pembaruan dari versi sebelum 0.8.12): pakai waktu pembaruan dari Android, 10 menit terakhir.
+        val recentlyReplaced = last == 0L && runCatching {
+            val p = app.packageManager.getPackageInfo(app.packageName, 0)
+            p.lastUpdateTime > p.firstInstallTime && System.currentTimeMillis() - p.lastUpdateTime < 10 * 60_000L
+        }.getOrDefault(false)
+        if (last in 1 until installed || recentlyReplaced) {
+            updatedTo = BuildConfig.VERSION_NAME
+            delay(UPDATED_SHOWN_MS)
+        }
         var waited = 0L
         while (ServerSync.credentials(app) == null && sync?.status?.let { it.enrolling || it.canEnroll } == true && waited < ENROLL_WAIT_MS) {
             delay(300); waited += 300
@@ -111,7 +132,11 @@ internal fun StartupUpdateGate(sync: ServerSync?, content: @Composable () -> Uni
                         phase.info?.let { info -> Button(onClick = { scope.launch { AppUpdater.update(context, info) } }, modifier = wide) { Text("Coba lagi") } }
                         OutlinedButton(onClick = enter, modifier = wide) { Text("Masuk tanpa memperbarui") }
                     }
-                    else -> {
+                    else -> if (updatedTo != null) {
+                        Icon(Icons.Filled.CheckCircle, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text("Berhasil diperbarui ke versi $updatedTo", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                        note("Data toko di HP tetap aman.")
+                    } else {
                         CircularProgressIndicator()
                         note("Memeriksa pembaruan…")
                     }

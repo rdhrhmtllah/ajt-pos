@@ -150,7 +150,7 @@ internal class ServerSync(context: Context, private val database: StoreDatabase,
     /** Unit test (Robolectric) tidak boleh mendaftar ke server pusat sungguhan walau kuncinya tertanam di build. */
     val hasEnrollKey get() = BuildConfig.ENROLL_KEY.isNotBlank() && !underTest
 
-    private fun autoEnroll() = BuildConfig.ENROLL_KEY.isNotBlank() && prefs.getString(KEY_TOKEN, null) == null && !prefs.getBoolean(KEY_MANUAL_OFF, false)
+    private fun autoEnroll() = hasEnrollKey && prefs.getString(KEY_TOKEN, null) == null && !prefs.getBoolean(KEY_MANUAL_OFF, false)
 
     private suspend fun enroll() = lock.withLock {
         withContext(Dispatchers.IO) {
