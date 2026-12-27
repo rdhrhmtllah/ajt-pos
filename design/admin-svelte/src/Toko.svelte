@@ -17,6 +17,7 @@
   async function save(e) {
     e.preventDefault(); msg = { ok: '', err: '' }
     if (!form.name.trim()) { msg.err = 'Isi nama toko.'; return }
+    if (!Number.isInteger(form.return_days) || form.return_days < 0 || form.return_days > 365) { msg.err = 'Batas retur 0–365 hari.'; return }
     busy = true
     try { const r = await post('toko', form); msg.ok = r.message; await load(); onchange?.() }
     catch (err) { msg.err = err.message } finally { busy = false }
@@ -39,6 +40,9 @@
     <div class="grid">
       <div><label class="lbl" for="t-o">Jam buka</label><div class="field"><input id="t-o" bind:value={form.open_hours} placeholder="mis. Senin–Sabtu 08.00–21.00" /></div></div>
       <div><label class="lbl" for="t-g">Garansi servis</label><div class="field"><input id="t-g" bind:value={form.service_warranty} placeholder="mis. 7 hari" /></div></div>
+    </div>
+    <div class="grid">
+      <div><label class="lbl" for="t-r">Batas retur barang (hari)</label><div class="field"><input id="t-r" type="number" min="0" max="365" bind:value={form.return_days} /></div></div>
     </div>
     <label class="lbl" for="t-f">Catatan di bawah struk</label>
     <div class="field"><input id="t-f" bind:value={form.footer} placeholder="mis. Terima kasih" /></div>

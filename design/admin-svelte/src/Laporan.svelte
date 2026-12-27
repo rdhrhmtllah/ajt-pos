@@ -25,10 +25,10 @@
   const b = $derived(data?.base)
   const fmtD = (d) => (d === null ? 'baru' : `${Math.abs(d)}%`)
   const rows = $derived(data ? [
-    { k: 'Penjualan', v: rp(s.sales), d: delta(s.sales, b.sales) },
+    { k: 'Penjualan', v: rp(s.sales), d: delta(s.sales, b.sales), sub: s.returned ? `sudah dikurangi retur ${rp(s.returned)}` : '' },
     { k: 'Laba kotor', v: rp(s.profit), d: delta(s.profit, b.profit), sub: s.sales ? `margin ${pct(s.profit, s.sales)}` : '' },
     { k: 'Transaksi', v: s.count.toLocaleString('id-ID'), d: delta(s.count, b.count), sub: s.count ? `rata-rata ${rp(s.sales / s.count)}` : '' },
-    { k: 'Pendapatan servis', v: rp(data.collected.income), d: delta(data.collected.income, b.service), sub: `${data.collected.count} perangkat diambil` },
+    { k: 'Pendapatan servis', v: rp(s.service), d: delta(s.service, b.service), sub: `${data.collected.count} perangkat diambil` },
     { k: 'Diskon diberikan', v: rp(s.discount), sub: s.sales ? `${pct(s.discount, s.sales + s.discount)} dari penjualan` : '' },
     { k: 'Penjualan dibatalkan', v: `${data.voided.count} transaksi`, sub: data.voided.count ? rp(data.voided.total) : '' },
   ] : [])
@@ -99,7 +99,7 @@
 
 <div class="grid two">
   <section class="card dl cats" aria-labelledby="h-cat">
-    <div class="card-head pad"><h2 id="h-cat">Per kategori</h2><span class="muted t-body-s">nilai barang sebelum diskon nota</span></div>
+    <div class="card-head pad"><h2 id="h-cat">Per kategori</h2><span class="muted t-body-s">nilai barang sebelum diskon nota dan retur</span></div>
     <div class="dl-head"><span>Kategori</span><span>Porsi</span><span class="r">Penjualan</span><span class="r">Margin</span><span class="r">Laba kotor</span></div>
     {#each data.categories as c}
       <div class="dl-row">
@@ -112,9 +112,9 @@
     {:else}<div class="dl-empty">Belum ada penjualan di bulan ini.</div>{/each}
   </section>
   <section class="card card-pad" aria-labelledby="h-pay">
-    <div class="card-head"><h2 id="h-pay">Cara bayar</h2></div>
+    <div class="card-head"><h2 id="h-pay">Cara bayar</h2><span class="muted t-body-s">sebelum retur</span></div>
     {#each data.payments as p}
-      <div class="bar-row"><div class="row"><span>{p.name}</span><b>{rp(p.total)}</b></div><span class="meter"><i style="width:{(p.total / Math.max(1, s.sales)) * 100}%"></i></span><small class="muted">{pct(p.total, s.sales)} · {p.count} transaksi</small></div>
+      <div class="bar-row"><div class="row"><span>{p.name}</span><b>{rp(p.total)}</b></div><span class="meter"><i style="width:{(p.total / Math.max(1, s.sales + s.returned)) * 100}%"></i></span><small class="muted">{pct(p.total, s.sales + s.returned)} · {p.count} transaksi</small></div>
     {:else}<p class="muted">Belum ada penjualan.</p>{/each}
   </section>
 </div>

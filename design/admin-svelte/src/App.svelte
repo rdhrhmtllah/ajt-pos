@@ -9,13 +9,14 @@
   import Servis from './Servis.svelte'
   import Pelanggan from './Pelanggan.svelte'
   import Laporan from './Laporan.svelte'
+  import Kas from './Kas.svelte'
   import Pengaturan from './Pengaturan.svelte'
   import { get, post, setCsrf, whenLoggedOut } from './api.js'
   import { ago } from './fmt.js'
 
   const NAV = [
     ['ringkasan', 'Ringkasan', 'dashboard'], ['transaksi', 'Transaksi', 'receipt'], ['stok', 'Stok', 'inventory'],
-    ['servis', 'Servis', 'build'], ['pelanggan', 'Pelanggan', 'people'], ['laporan', 'Laporan', 'report'], ['pengaturan', 'Pengaturan', 'settings'],
+    ['servis', 'Servis', 'build'], ['pelanggan', 'Pelanggan', 'people'], ['kas', 'Kas', 'wallet'], ['laporan', 'Laporan', 'report'], ['pengaturan', 'Pengaturan', 'settings'],
   ]
   const parse = () => {
     const [path, query = ''] = location.hash.slice(1).split('?')
@@ -148,6 +149,7 @@
         {:else if loc.route === 'stok'}<Stok {version} {now} id={loc.id} q={loc.q} />
         {:else if loc.route === 'servis'}<Servis {version} {now} id={loc.id} q={loc.q} />
         {:else if loc.route === 'pelanggan'}<Pelanggan {version} {now} id={loc.id} />
+        {:else if loc.route === 'kas'}<Kas {version} {now} />
         {:else if loc.route === 'laporan'}<Laporan {version} {now} q={loc.q} />
         {:else}<Pengaturan {version} {now} tab={loc.id} onchange={loadSession} />{/if}
       {/key}

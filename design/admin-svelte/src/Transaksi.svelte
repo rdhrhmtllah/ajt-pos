@@ -120,7 +120,7 @@
     {#each rows as s (s.id)}
       <button class="dl-row" aria-current={selId === s.id} onclick={() => open(s)}>
         <span class="muted m-sub">{time(s)}<span class="m-only">{' · '}{s.operator}</span></span>
-        <span class="m-main"><span class="strong" class:void={s.voided_at}>{lineItems(s)}</span>{#if s.voided_at}<span class="badge danger tag">Batal</span>{:else if s.discount}<span class="badge tag">Diskon</span>{/if}<small>{s.number || 'Menunggu nomor'}{s.temp_number ? ` (${s.temp_number})` : ''} · {s.operator} · {s.payment_method || 'Tunai'}</small></span>
+        <span class="m-main"><span class="strong" class:void={s.voided_at}>{lineItems(s)}</span>{#if s.voided_at}<span class="badge danger tag">Batal</span>{:else if s.returns.length}<span class="badge warning tag">Retur</span>{:else if s.discount}<span class="badge tag">Diskon</span>{/if}<small>{s.number || 'Menunggu nomor'}{s.temp_number ? ` (${s.temp_number})` : ''} · {s.operator} · {s.payment_method || 'Tunai'}</small></span>
         <span class="r m-num strong" class:void={s.voided_at}>{rp(s.total)}</span>
         <span class="r m-num2"><span class="m-only">{s.voided_at ? '' : 'laba '}</span>{s.voided_at ? '—' : rp(s.profit)}{' '}<small class="hide-m">{s.voided_at ? '' : pct(s.profit, s.total)}</small></span>
       </button>
@@ -171,6 +171,14 @@
           <li><a class="tx line-link" href={l.product_id ? `#stok/${encodeURIComponent(l.product_id)}` : undefined}><span class="strong">{l.name}</span><small>{qtyUnit(l.quantity, l.unit)} × {rp(l.price)} · modal {rp(l.cost)}</small></a><span class="r"><b>{rp(l.total)}</b><small class="tone-success">laba {rp(l.total - l.cost)}</small></span></li>
         {/each}
       </ul>
+      {#if sel.returns.length}
+        <h3 class="section-title">Retur (−{rp(sel.returns.reduce((a, r) => a + r.amount, 0))})</h3>
+        <ul class="lines">
+          {#each sel.returns as r}
+            <li><span class="tx"><span class="strong">{r.name}</span><small>{qtyUnit(r.quantity, r.unit)} · {r.resellable ? 'kembali ke stok' : 'rusak'} · {r.reason}</small><small>{r.operator}, {when(r.at, now)}</small></span><span class="r"><b>−{rp(r.amount)}</b></span></li>
+          {/each}
+        </ul>
+      {/if}
     {/if}
   </Sheet>
 {/if}

@@ -42,7 +42,7 @@ export const STAGES = [
   { key: 'COLLECTED', label: 'Sudah diambil', tone: '' },
 ]
 export const stage = (k) => STAGES.find((s) => s.key === k) ?? { key: k, label: k, tone: '' }
-export const KIND = { MASUK: 'Barang masuk', PENJUALAN: 'Penjualan', SERVIS: 'Dipakai servis', KOREKSI: 'Koreksi', OPNAME: 'Stok opname' }
+export const KIND = { MASUK: 'Barang masuk', PENJUALAN: 'Penjualan', SERVIS: 'Dipakai servis', KOREKSI: 'Koreksi', OPNAME: 'Stok opname', RETUR: 'Retur pelanggan', 'BATAL JUAL': 'Nota dibatalkan' }
 
 /** Status stok seperti di aplikasi: habis bila tersedia ≤ 0, menipis bila ≤ minimum. */
 export function stockStatus(p) {

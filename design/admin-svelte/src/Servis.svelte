@@ -114,6 +114,9 @@
         <div><dt>Nomor HP</dt><dd>{sel.phone || '—'}</dd></div>
         {#if sel.address}<div class="wide"><dt>Alamat</dt><dd>{sel.address}</dd></div>{/if}
         <div><dt>Teknisi</dt><dd>{sel.technician || 'belum ditentukan'}</dd></div>
+        {#if sel.warranty_of}<div><dt>Klaim garansi dari</dt><dd>{sel.warranty_of}</dd></div>{/if}
+        {#if sel.dp}<div><dt>DP</dt><dd>{rp(sel.dp)}</dd></div>{/if}
+        {#if sel.refunded}<div><dt>Uang dikembalikan</dt><dd>−{rp(sel.refunded)}</dd></div>{/if}
         <div><dt>{sel.price ? 'Harga' : sel.approved ? 'Disetujui' : 'Perkiraan biaya'}</dt><dd>{sel.price ? rp(sel.price) : sel.approved ? rp(sel.approved) : sel.estimate ? rp(sel.estimate) : '—'}</dd></div>
       </dl>
       {#if sel.phone}<a class="btn tonal call" href="tel:{sel.phone.replace(/[^\d+]/g, '')}"><Icon name="phone" />Telepon {sel.customer}</a>{/if}
