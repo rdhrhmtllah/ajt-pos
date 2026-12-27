@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 9,
-    "identityHash": "8f638a1a819b00cf5eef9bc93be68271",
+    "identityHash": "d75b8008a96678c6aaf3d6ce90c14457",
     "entities": [
       {
         "tableName": "Operator",
@@ -532,7 +532,7 @@
       },
       {
         "tableName": "Ticket",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `customer` TEXT NOT NULL, `phone` TEXT NOT NULL, `address` TEXT NOT NULL, `device` TEXT NOT NULL, `complaint` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `stage` TEXT NOT NULL, `technician` TEXT NOT NULL, `estimate` INTEGER, `approved` INTEGER, `price` INTEGER, `cancelled` INTEGER NOT NULL, `cash` INTEGER, `pickedAt` INTEGER, `revision` INTEGER NOT NULL, `paymentMethod` TEXT, `stageChangedAt` INTEGER, `number` TEXT, `tempNumber` TEXT, `tempPrinted` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `customer` TEXT NOT NULL, `phone` TEXT NOT NULL, `address` TEXT NOT NULL, `device` TEXT NOT NULL, `complaint` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `stage` TEXT NOT NULL, `technician` TEXT NOT NULL, `estimate` INTEGER, `approved` INTEGER, `price` INTEGER, `cancelled` INTEGER NOT NULL, `cash` INTEGER, `pickedAt` INTEGER, `revision` INTEGER NOT NULL, `paymentMethod` TEXT, `stageChangedAt` INTEGER, `number` TEXT, `tempNumber` TEXT, `tempPrinted` INTEGER, `warrantyOf` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -649,6 +649,11 @@
             "fieldPath": "tempPrinted",
             "columnName": "tempPrinted",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "warrantyOf",
+            "columnName": "warrantyOf",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -808,7 +813,7 @@
       },
       {
         "tableName": "ReceiptSettings",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `printerAddress` TEXT, `printerName` TEXT, `paperColumns` INTEGER NOT NULL, `autoPrint` INTEGER NOT NULL, `cutPaper` INTEGER NOT NULL, `storeName` TEXT NOT NULL, `address` TEXT NOT NULL, `phone` TEXT NOT NULL, `footer` TEXT NOT NULL, `openHours` TEXT NOT NULL DEFAULT '', `serviceWarranty` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `printerAddress` TEXT, `printerName` TEXT, `paperColumns` INTEGER NOT NULL, `autoPrint` INTEGER NOT NULL, `cutPaper` INTEGER NOT NULL, `storeName` TEXT NOT NULL, `address` TEXT NOT NULL, `phone` TEXT NOT NULL, `footer` TEXT NOT NULL, `openHours` TEXT NOT NULL DEFAULT '', `serviceWarranty` TEXT NOT NULL DEFAULT '', `returnDays` INTEGER NOT NULL DEFAULT 7, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -881,6 +886,13 @@
             "affinity": "TEXT",
             "notNull": true,
             "defaultValue": "''"
+          },
+          {
+            "fieldPath": "returnDays",
+            "columnName": "returnDays",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "7"
           }
         ],
         "primaryKey": {
@@ -889,11 +901,269 @@
             "id"
           ]
         }
+      },
+      {
+        "tableName": "CashEntry",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `amount` INTEGER NOT NULL, `method` TEXT NOT NULL, `referenceId` TEXT, `note` TEXT, `operatorId` TEXT NOT NULL, `operatorName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amount",
+            "columnName": "amount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "method",
+            "columnName": "method",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "referenceId",
+            "columnName": "referenceId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "operatorId",
+            "columnName": "operatorId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operatorName",
+            "columnName": "operatorName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_CashEntry_referenceId",
+            "unique": false,
+            "columnNames": [
+              "referenceId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_CashEntry_referenceId` ON `${TABLE_NAME}` (`referenceId`)"
+          },
+          {
+            "name": "index_CashEntry_createdAt",
+            "unique": false,
+            "columnNames": [
+              "createdAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_CashEntry_createdAt` ON `${TABLE_NAME}` (`createdAt`)"
+          }
+        ]
+      },
+      {
+        "tableName": "CashCount",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `counted` INTEGER NOT NULL, `expected` INTEGER NOT NULL, `note` TEXT, `operatorId` TEXT NOT NULL, `operatorName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "counted",
+            "columnName": "counted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expected",
+            "columnName": "expected",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "operatorId",
+            "columnName": "operatorId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operatorName",
+            "columnName": "operatorName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_CashCount_createdAt",
+            "unique": false,
+            "columnNames": [
+              "createdAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_CashCount_createdAt` ON `${TABLE_NAME}` (`createdAt`)"
+          }
+        ]
+      },
+      {
+        "tableName": "SaleReturn",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `groupId` TEXT NOT NULL, `saleId` TEXT NOT NULL, `saleLineId` TEXT NOT NULL, `productId` TEXT NOT NULL, `productName` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `amount` INTEGER NOT NULL, `resellable` INTEGER NOT NULL, `reason` TEXT NOT NULL, `operatorId` TEXT NOT NULL, `operatorName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "groupId",
+            "columnName": "groupId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "saleId",
+            "columnName": "saleId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "saleLineId",
+            "columnName": "saleLineId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "productId",
+            "columnName": "productId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "productName",
+            "columnName": "productName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quantity",
+            "columnName": "quantity",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amount",
+            "columnName": "amount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "resellable",
+            "columnName": "resellable",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reason",
+            "columnName": "reason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operatorId",
+            "columnName": "operatorId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operatorName",
+            "columnName": "operatorName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_SaleReturn_saleId",
+            "unique": false,
+            "columnNames": [
+              "saleId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_SaleReturn_saleId` ON `${TABLE_NAME}` (`saleId`)"
+          },
+          {
+            "name": "index_SaleReturn_createdAt",
+            "unique": false,
+            "columnNames": [
+              "createdAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_SaleReturn_createdAt` ON `${TABLE_NAME}` (`createdAt`)"
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8f638a1a819b00cf5eef9bc93be68271')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd75b8008a96678c6aaf3d6ce90c14457')"
     ]
   }
 }

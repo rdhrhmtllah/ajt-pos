@@ -135,6 +135,7 @@
   .s { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; line-height: 16px }
   .d { display: inline-flex; align-items: center; gap: 2px; color: var(--success); font-weight: 500 } .d.down { color: var(--danger) }
   .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--s4); margin-bottom: var(--s4); align-items: start }
+  .grid > section { overflow-x: clip } /* label grafik di tepi kanan tidak melebarkan halaman di HP */
   .empty { padding: var(--s6) 0; text-align: center }
   .week li { display: grid; grid-template-columns: 36px minmax(0, 1fr) 100px; gap: var(--s3); align-items: center; padding: 7px 0 }
   .week b { text-align: right; font-weight: 500; font-size: 13px }

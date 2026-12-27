@@ -38,7 +38,7 @@
   {#each days as d (d.day)}
     {@const other = Object.entries(d.methods).filter(([k]) => k !== 'Tunai')}
     <div class="dl-row">
-      <span class="m-main strong">{dayLabel(isoToMs(d.day), now)} <span class="badge {STATUS[d.status][1]} tag">{STATUS[d.status][0]}</span></span>
+      <span class="m-main strong"><span class="day">{dayLabel(isoToMs(d.day), now)}</span> <span class="badge {STATUS[d.status][1]} tag">{STATUS[d.status][0]}</span></span>
       <span class="r hide-m">{rp(d.in)}</span>
       <span class="r hide-m">{d.out ? `−${rp(d.out)}` : '—'}</span>
       <span class="r m-num strong">{d.status === 'sebelum_mulai' ? '—' : rp(d.closing)}</span>
@@ -76,8 +76,9 @@
   .moves { --cols: 160px minmax(0, 1fr) 140px }
   .pad { padding: var(--s4) var(--s5) var(--s2); margin: 0 }
   .sel { width: 200px }
-  .tag { margin-left: var(--s2); height: 20px }
+  .tag { height: 20px; white-space: nowrap }
   .strong { font-weight: 500 }
+  .day { margin-right: var(--s1) }
   .days small { display: block; font-size: 12px; line-height: 18px }
   .count b { font-weight: 600 }
   .bad { color: var(--danger) } .more { color: var(--success) }
