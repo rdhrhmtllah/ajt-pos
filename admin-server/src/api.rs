@@ -2,6 +2,7 @@
 //! Semua endpoint butuh sesi masuk. POST butuh Origin yang sama dan token CSRF di header `x-csrf`.
 
 use crate::auth::{self, now_ms};
+use crate::dua_langkah;
 use crate::fmt::{self, DAY_MS};
 use crate::queries as qy;
 use crate::web::{cookie, jerr, same_origin, App, WebError, R, S, SESSION_COOKIE};
@@ -39,6 +40,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/admin/perangkat/kode", post(kode))
         .route("/api/admin/perangkat/{id}/cabut", post(cabut))
         .merge(crate::api_akses::routes())
+        .merge(crate::dua_langkah::routes())
 }
 
 // ---------- sesi ----------
@@ -53,7 +55,11 @@ pub(crate) struct Me {
 pub(crate) async fn me(app: &App, headers: &HeaderMap) -> Result<Me, axum::response::Response> {
     let session = cookie(headers, SESSION_COOKIE).unwrap_or_default();
     let db = app.pool.get().await.map_err(|e| WebError::from(e).into_response())?;
-    let Some(user) = auth::session_user(&**db, &session).await else { return Err(jerr(StatusCode::UNAUTHORIZED, "Silakan masuk.")) };
+    let user = match auth::session_user(&**db, &session).await {
+        // Sesi tanpa dua langkah (dibuat lewat Tailscale) tidak berlaku di alamat publik.
+        Some((user, mfa)) if mfa || !dua_langkah::is_public(headers) => user,
+        _ => return Err(jerr(StatusCode::UNAUTHORIZED, "Silakan masuk.")),
+    };
     match crate::akses::access(&**db, &user).await.map_err(|e| WebError::from(e).into_response())? {
         Some(acc) if acc.can("web_admin") => Ok(Me { user, session, acc }),
         _ => Err(jerr(StatusCode::FORBIDDEN, "Akun ini tidak punya akses web admin. Hubungi pemilik toko.")),
@@ -121,6 +127,8 @@ async fn masuk(State(app): S, headers: HeaderMap, body: Bytes) -> R {
         nama: String,
         #[serde(default)]
         sandi: String,
+        #[serde(default)]
+        kode: String,
     }
     // JSON + Origin sama: formulir dari situs lain tidak bisa mengirim permintaan ini.
     if !same_origin(&headers) || !is_json(&headers) {
@@ -128,22 +136,55 @@ async fn masuk(State(app): S, headers: HeaderMap, body: Bytes) -> R {
     }
     let Ok(b) = serde_json::from_slice::<B>(&body) else { return Ok(jerr(StatusCode::BAD_REQUEST, "Permintaan tidak valid.")) };
     let db = app.pool.get().await?;
-    match auth::check_login(&**db, b.nama.trim(), &b.sandi).await {
-        Err(e) => Ok(jerr(StatusCode::UNAUTHORIZED, &e)),
-        Ok(user) => {
-            if !crate::akses::access(&**db, &user).await?.map(|a| a.can("web_admin")).unwrap_or(false) {
-                return Ok(jerr(StatusCode::FORBIDDEN, "Akun ini hanya untuk aplikasi kasir. Hubungi pemilik toko untuk akses web admin."));
-            }
-            let token = auth::create_session(&**db, &user).await?;
-            let secure = headers.get("x-forwarded-proto").map(|v| v == "https").unwrap_or(false);
-            let c = format!(
-                "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{}",
-                auth::SESSION_MS / 1000,
-                if secure { "; Secure" } else { "" }
-            );
-            Ok(([(header::SET_COOKIE, c)], Json(json!({"ok": true}))).into_response())
-        }
+    let public = dua_langkah::is_public(&headers);
+    let ip = dua_langkah::client_ip(&headers);
+    let name = b.nama.trim().to_lowercase();
+    let (lock, lock_ms) = if public { (format!("web-publik:{name}"), auth::PUBLIC_LOCKOUT_MS) } else { (name.clone(), 5 * 60 * 1000) };
+    let ip_lock = format!("ip:{ip}");
+    let denied = |msg: &str| Ok(jerr(StatusCode::UNAUTHORIZED, msg));
+    if public && auth::locked(&**db, &ip_lock).await {
+        return denied(auth::LOCKED);
     }
+    let user = match auth::check_login_keyed(&**db, &b.nama, &b.sandi, &lock, lock_ms).await {
+        Ok(user) => user,
+        Err(e) => {
+            if e != auth::LOCKED {
+                dua_langkah::log(&**db, &name, &ip, "sandi salah").await;
+                if public {
+                    auth::note_failure(&**db, &ip_lock, 10, auth::PUBLIC_LOCKOUT_MS).await;
+                }
+            }
+            return denied(&e);
+        }
+    };
+    if !crate::akses::access(&**db, &user).await?.map(|a| a.can("web_admin")).unwrap_or(false) {
+        return Ok(jerr(StatusCode::FORBIDDEN, "Akun ini hanya untuk aplikasi kasir. Hubungi pemilik toko untuk akses web admin."));
+    }
+    let mfa = dua_langkah::enabled(&**db, &user).await?;
+    if mfa {
+        // Batas tebakan kode terpisah dari sandi: sandi yang benar tidak menghapus hitungan tebakan kode.
+        let code_lock = format!("kode:{}", user.to_lowercase());
+        if auth::locked(&**db, &code_lock).await {
+            return denied(auth::LOCKED);
+        }
+        if b.kode.trim().is_empty() {
+            return Ok((StatusCode::UNAUTHORIZED, Json(json!({"error": "Masukkan kode dari aplikasi authenticator.", "perlu_kode": true}))).into_response());
+        }
+        if !dua_langkah::verify(&**db, &user, &b.kode).await? {
+            auth::note_failure(&**db, &code_lock, auth::MAX_LOGIN_FAILURE, auth::PUBLIC_LOCKOUT_MS).await;
+            dua_langkah::log(&**db, &user, &ip, "kode salah").await;
+            return Ok((StatusCode::UNAUTHORIZED, Json(json!({"error": "Kode salah atau sudah dipakai.", "perlu_kode": true}))).into_response());
+        }
+        db.execute("DELETE FROM login_failures WHERE key = $1", &[&code_lock]).await?;
+    } else if public {
+        return Ok(jerr(StatusCode::FORBIDDEN, "Akun ini belum memakai verifikasi dua langkah. Aktifkan dulu lewat alamat Tailscale di Pengaturan > Keamanan."));
+    }
+    let ms = if public { auth::PUBLIC_SESSION_MS } else { auth::SESSION_MS };
+    let token = auth::create_session(&**db, &user, mfa, ms).await?;
+    dua_langkah::log(&**db, &user, &ip, "berhasil").await;
+    let secure = public || headers.get("x-forwarded-proto").map(|v| v == "https").unwrap_or(false);
+    let c = format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{}", ms / 1000, if secure { "; Secure" } else { "" });
+    Ok(([(header::SET_COOKIE, c)], Json(json!({"ok": true}))).into_response())
 }
 
 async fn keluar(State(app): S, headers: HeaderMap) -> R {

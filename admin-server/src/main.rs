@@ -6,6 +6,7 @@ mod api;
 mod api_akses;
 mod auth;
 mod db;
+mod dua_langkah;
 mod fmt;
 mod hp;
 mod kas;
@@ -38,6 +39,7 @@ pub async fn connect(url: &str, max: usize) -> Result<Pool, String> {
     let client = pool.get().await.map_err(|e| format!("tidak bisa terhubung ke database: {e}"))?;
     client.batch_execute(&db::schema_sql()).await.map_err(|e| format!("membuat skema: {e:?}"))?;
     client.batch_execute(akses::SCHEMA).await.map_err(|e| format!("skema akun: {e:?}"))?;
+    client.batch_execute(dua_langkah::SCHEMA).await.map_err(|e| format!("skema dua langkah: {e:?}"))?;
     client.batch_execute(&pusat::schema_sql()).await.map_err(|e| format!("skema data terpusat: {e:?}"))?;
     client.batch_execute(&pusat::backfill_rev_sql()).await.map_err(|e| format!("isi versi baris: {e:?}"))?;
     client.batch_execute(pusat::BACKFILL).await.map_err(|e| format!("isi nomor dan setelan toko: {e:?}"))?;

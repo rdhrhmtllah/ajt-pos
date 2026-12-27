@@ -5,7 +5,7 @@ export const setCsrf = (t) => (csrf = t)
 export const whenLoggedOut = (fn) => (onUnauthorized = fn)
 
 export class ApiError extends Error {
-  constructor(status, message) { super(message); this.status = status }
+  constructor(status, message, needCode = false) { super(message); this.status = status; this.needCode = needCode }
 }
 
 async function req(method, path, body) {
@@ -22,7 +22,7 @@ async function req(method, path, body) {
   let data = null
   try { data = await res.json() } catch { /* bukan JSON */ }
   if (res.status === 401 && path !== 'masuk') onUnauthorized()
-  if (!res.ok) throw new ApiError(res.status, data?.error || `Server menjawab ${res.status}.`)
+  if (!res.ok) throw new ApiError(res.status, data?.error || `Server menjawab ${res.status}.`, !!data?.perlu_kode)
   return data
 }
 

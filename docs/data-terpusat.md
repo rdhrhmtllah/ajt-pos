@@ -99,3 +99,12 @@ Keputusan Tuan 2026-12-27 15:29 dan 15:34 WIB (lewat Joko, tugas T16).
 - Uji: `SyncEngineTest` (dua klien Robolectric dengan mesin sinkron sungguhan terhadap server uji; dilewati tanpa `AJT_UJI_SERVER`),
   `tools/uji_data_terpusat.py` (server, 37 pemeriksaan).
 - Urutan rilis: server (v2 + migrasi DB) harus dipasang di produksi sebelum APK 0.9.0 diterbitkan; APK 0.9.0 tidak bisa login ke server lama.
+
+## Web admin dari internet (pos.ajt.my.id)
+
+- Permintaan dianggap publik kecuali Host `*.ts.net`/localhost tanpa header Cloudflare (`dua_langkah::is_public`). Jangan ubah Host di tunnel.
+- Publik: dua langkah (TOTP) wajib, sesi 12 jam, cookie Secure, sandi salah 5x per akun atau 10x per IP dikunci 15 menit. Kunci publik terpisah
+  dari login HP dan Tailscale. Kode authenticator dan kode cadangan hanya sekali pakai.
+- Mengaktifkan, mematikan, dan mereset dua langkah hanya lewat Tailscale. Ganti sandi mengeluarkan sesi web lain.
+- Urutan pasang: server produksi, aktifkan dua langkah tiap akun lewat Tailscale, baru buka path panel di tunnel
+  (`^/(api/|assets/|$)`; sebelumnya hanya `^/api/v1/`). Uji: `tools/uji_login_publik.py` dengan server uji.

@@ -74,7 +74,8 @@ async fn pengguna(State(app): S, headers: HeaderMap) -> R {
             "SELECT u.username, COALESCE(u.display_name,''), COALESCE(u.role,''), u.created_at, u.disabled_at,
                     (SELECT COUNT(*) FROM sessions s WHERE s.username = u.username AND s.expires_at > $1),
                     (SELECT COUNT(DISTINCT device) FROM mobile_sessions ms WHERE lower(ms.username) = lower(u.username) AND ms.revoked_at IS NULL),
-                    (SELECT MAX(last_used_at) FROM mobile_sessions ms WHERE lower(ms.username) = lower(u.username))
+                    (SELECT MAX(last_used_at) FROM mobile_sessions ms WHERE lower(ms.username) = lower(u.username)),
+                    u.totp_secret IS NOT NULL
              FROM users u ORDER BY u.disabled_at IS NOT NULL, lower(u.username)",
             &[&now_ms()],
         )
@@ -83,7 +84,7 @@ async fn pengguna(State(app): S, headers: HeaderMap) -> R {
         .map(|r| {
             json!({"name": r.get::<_, String>(0), "tampil": r.get::<_, String>(1), "peran": r.get::<_, String>(2),
                    "created_at": r.get::<_, i64>(3), "disabled_at": r.get::<_, Option<i64>>(4), "sessions": r.get::<_, i64>(5),
-                   "hp": r.get::<_, i64>(6), "hp_terakhir": r.get::<_, Option<i64>>(7)})
+                   "hp": r.get::<_, i64>(6), "hp_terakhir": r.get::<_, Option<i64>>(7), "dua_langkah": r.get::<_, bool>(8)})
         })
         .collect();
     ok(json!({"users": users, "roles": roles_json(&**db).await?, "me": m.user, "bisaKelola": m.acc.can("admin_kelola")}))
@@ -131,6 +132,8 @@ async fn simpan_pengguna(State(app): S, headers: HeaderMap, body: Bytes) -> R {
         if let Err(e) = auth::set_password(&*tx, &name, &b.sandi).await {
             return bad(&e);
         }
+        // Sandi diganti: perangkat lain yang memakai akun ini harus masuk ulang.
+        tx.execute("DELETE FROM sessions WHERE lower(username) = lower($1) AND token_hash <> $2", &[&name, &auth::hash_token(&m.session)]).await?;
     }
     let username: String = tx.query_one("SELECT username FROM users WHERE lower(username) = lower($1)", &[&name]).await?.get(0);
     if let Some(t) = &b.tampil {

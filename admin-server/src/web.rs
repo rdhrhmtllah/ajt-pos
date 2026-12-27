@@ -77,6 +77,8 @@ async fn security_headers(mut res: Response) -> Response {
              connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
         ),
     );
+    // Browser mengabaikan HSTS untuk http, jadi aman dikirim selalu.
+    h.insert("strict-transport-security", HeaderValue::from_static("max-age=31536000"));
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
     h.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));

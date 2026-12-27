@@ -9,6 +9,10 @@ use tokio_postgres::GenericClient;
 
 pub const PBKDF_ITERATIONS: u32 = 310_000;
 pub const SESSION_MS: i64 = 30 * 24 * 3600 * 1000;
+/// Sesi dari alamat publik: harus masuk ulang tiap 12 jam.
+pub const PUBLIC_SESSION_MS: i64 = 12 * 3600 * 1000;
+pub const PUBLIC_LOCKOUT_MS: i64 = 15 * 60 * 1000;
+pub const LOCKED: &str = "Terlalu banyak percobaan. Coba lagi beberapa menit lagi.";
 const PAIR_MS: i64 = 10 * 60 * 1000;
 pub const MAX_LOGIN_FAILURE: i32 = 5;
 const LOCKOUT_MS: i64 = 5 * 60 * 1000;
@@ -62,7 +66,7 @@ pub async fn set_password(db: &impl GenericClient, username: &str, password: &st
     Ok(())
 }
 
-async fn note_failure(db: &impl GenericClient, key: &str, max: i32, lock_ms: i64) {
+pub async fn note_failure(db: &impl GenericClient, key: &str, max: i32, lock_ms: i64) {
     let row = db.query_opt("SELECT failures FROM login_failures WHERE key = $1", &[&key]).await.ok().flatten();
     let mut failures: i32 = row.map(|r| r.get(0)).unwrap_or(0) + 1;
     let mut until = 0i64;
@@ -79,7 +83,7 @@ async fn note_failure(db: &impl GenericClient, key: &str, max: i32, lock_ms: i64
         .await;
 }
 
-async fn locked(db: &impl GenericClient, key: &str) -> bool {
+pub async fn locked(db: &impl GenericClient, key: &str) -> bool {
     db.query_opt("SELECT until FROM login_failures WHERE key = $1", &[&key])
         .await
         .ok()
@@ -90,9 +94,14 @@ async fn locked(db: &impl GenericClient, key: &str) -> bool {
 
 /// Mengembalikan nama pengguna resmi bila cocok. Percobaan gagal dibatasi per nama pengguna.
 pub async fn check_login(db: &impl GenericClient, username: &str, password: &str) -> Result<String, String> {
+    check_login_keyed(db, username, password, &username.trim().to_lowercase(), LOCKOUT_MS).await
+}
+
+/// [lock]: kunci pembatas percobaan. Login publik memakai kunci sendiri supaya tebakan dari internet tidak mengunci HP kasir.
+pub async fn check_login_keyed(db: &impl GenericClient, username: &str, password: &str, lock: &str, lock_ms: i64) -> Result<String, String> {
     let key = username.trim().to_lowercase();
-    if locked(db, &key).await {
-        return Err("Terlalu banyak percobaan. Coba lagi beberapa menit lagi.".into());
+    if locked(db, lock).await {
+        return Err(LOCKED.into());
     }
     let row = db
         .query_opt("SELECT username, salt, hash FROM users WHERE lower(username) = $1", &[&key])
@@ -105,37 +114,38 @@ pub async fn check_login(db: &impl GenericClient, username: &str, password: &str
     let pw = password.to_string();
     let computed = tokio::task::block_in_place(|| hash_password(&pw, &salt));
     if row.is_some() && bool::from(computed.ct_eq(&hash)) {
-        let _ = db.execute("DELETE FROM login_failures WHERE key = $1", &[&key]).await;
+        let _ = db.execute("DELETE FROM login_failures WHERE key = $1", &[&lock]).await;
         Ok(name)
     } else {
-        note_failure(db, &key, MAX_LOGIN_FAILURE, LOCKOUT_MS).await;
+        note_failure(db, lock, MAX_LOGIN_FAILURE, lock_ms).await;
         Err("Nama pengguna atau sandi salah.".into())
     }
 }
 
-pub async fn create_session(db: &impl GenericClient, username: &str) -> Result<String, tokio_postgres::Error> {
+pub async fn create_session(db: &impl GenericClient, username: &str, mfa: bool, ms: i64) -> Result<String, tokio_postgres::Error> {
     let token = random_token(32);
     db.execute("DELETE FROM sessions WHERE expires_at < $1", &[&now_ms()]).await?;
     db.execute(
-        "INSERT INTO sessions (token_hash, username, expires_at) VALUES ($1, $2, $3)",
-        &[&hash_token(&token), &username, &(now_ms() + SESSION_MS)],
+        "INSERT INTO sessions (token_hash, username, expires_at, mfa) VALUES ($1, $2, $3, $4)",
+        &[&hash_token(&token), &username, &(now_ms() + ms), &mfa],
     )
     .await?;
     Ok(token)
 }
 
-pub async fn session_user(db: &impl GenericClient, token: &str) -> Option<String> {
+/// Pemilik sesi dan apakah sesi itu dibuat dengan dua langkah.
+pub async fn session_user(db: &impl GenericClient, token: &str) -> Option<(String, bool)> {
     if token.is_empty() {
         return None;
     }
     db.query_opt(
-        "SELECT s.username FROM sessions s JOIN users u ON u.username = s.username WHERE s.token_hash = $1 AND s.expires_at > $2",
+        "SELECT s.username, s.mfa FROM sessions s JOIN users u ON u.username = s.username WHERE s.token_hash = $1 AND s.expires_at > $2",
         &[&hash_token(token), &now_ms()],
     )
     .await
     .ok()
     .flatten()
-    .map(|r| r.get(0))
+    .map(|r| (r.get(0), r.get(1)))
 }
 
 pub fn normalize_code(code: &str) -> String {

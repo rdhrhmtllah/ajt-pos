@@ -5,12 +5,13 @@
   import { get, post } from './api.js'
   import Akun from './Akun.svelte'
   import Peran from './Peran.svelte'
+  import Keamanan from './Keamanan.svelte'
   import Toko from './Toko.svelte'
   import StokMinus from './StokMinus.svelte'
   import { when, dateFull, ago, hhmm, dayLabel } from './fmt.js'
   let { version, now, tab = '', onchange } = $props()
 
-  const TABS = [['perangkat', 'Perangkat'], ['pengguna', 'Akun'], ['peran', 'Peran'], ['toko', 'Toko'], ['stok-minus', 'Stok minus'], ['log', 'Log']]
+  const TABS = [['perangkat', 'Perangkat'], ['pengguna', 'Akun'], ['peran', 'Peran'], ['keamanan', 'Keamanan'], ['toko', 'Toko'], ['stok-minus', 'Stok minus'], ['log', 'Log']]
   const active = $derived(TABS.some((t) => t[0] === tab) ? tab : 'perangkat')
 
   // ---- perangkat ----
@@ -75,7 +76,8 @@
   {#each TABS as [k, l]}<a role="tab" href="#pengaturan/{k}" aria-selected={active === k}>{l}</a>{/each}
 </div>
 
-{#if active === 'perangkat'}
+{#if active === 'keamanan'}<Keamanan {version} {now} />
+{:else if active === 'perangkat'}
   {#if !dev}<Status error={devError} onretry={loadDev} rows={3} />
   {:else}
   <div class="two">

@@ -33,6 +33,12 @@
     try { const r = await post('pengguna', body); msg.ok = r.message; form = blank(); await load() }
     catch (err) { msg.err = err.message } finally { busy = '' }
   }
+  let resetFor = $state('')
+  async function reset2(u) {
+    busy = u.name
+    try { await post('dua-langkah/reset', { nama: u.name }); resetFor = ''; error = ''; await load() }
+    catch (err) { error = err.message } finally { busy = '' }
+  }
   async function setActive(u, aktif) {
     busy = u.name
     try { await post('pengguna', { nama: u.name, aktif }); await load() }
@@ -50,11 +56,15 @@
         <span class="m-main"><span class="strong">{u.tampil || u.name}</span>
           <small>{u.name}{u.name === data.me ? ' (akun Anda)' : ''}</small>
           <small>{u.disabled_at ? `Nonaktif sejak ${dateFull(u.disabled_at)}` : u.hp ? `Login di ${u.hp} HP, terakhir dipakai ${u.hp_terakhir ? ago(u.hp_terakhir, now) : '—'}` : 'Belum login di HP'}</small></span>
-        <span class="m-sub"><span class="badge">{roleName(u.peran)}</span></span>
+        <span class="m-sub"><span class="badge">{roleName(u.peran)}</span>{#if u.dua_langkah} <span class="badge success">2 langkah</span>{/if}</span>
         <span class="r acts">
           {#if data.bisaKelola}
             <button class="btn text" onclick={() => edit(u)}>Ubah</button>
             {#if u.name !== data.me}
+              {#if u.dua_langkah}
+                {#if resetFor === u.name}<button class="btn text danger-t" disabled={busy === u.name} onclick={() => reset2(u)}>Ya, reset</button>
+                {:else}<button class="btn text" onclick={() => (resetFor = u.name)}>Reset 2 langkah</button>{/if}
+              {/if}
               {#if u.disabled_at}<button class="btn text" disabled={busy === u.name} onclick={() => setActive(u, true)}>Aktifkan</button>
               {:else}<button class="btn text danger-t" disabled={busy === u.name} onclick={() => setActive(u, false)}>Nonaktifkan</button>{/if}
             {/if}
