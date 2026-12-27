@@ -43,8 +43,9 @@ class ReceiptPreviewExport {
     private fun render(width: PaperWidth, content: ReceiptContent, copy: Boolean = false) =
         ReceiptRenderer.render(header, width, content, copy, logo = true)
 
-    private fun cases(width: PaperWidth): List<Pair<String, RenderedReceipt>> = listOf(
-        "Cetak tes" to render(width, ReceiptContent.Test),
+    private fun cases(width: PaperWidth): List<Pair<String, RenderedReceipt>> = TestKind.entries.flatMap { kind ->
+        TestLength.entries.map { length -> "Cetak tes ${kind.label} ${length.label.lowercase()}" to render(width, ReceiptContent.Test(kind, length)) }
+    } + listOf(
         "Nota biasa" to render(width, ReceiptContent.SaleNote(simpleSale, simple, "2026-12-24 #001")),
         "Nota dengan diskon, barang meter, nama panjang" to
             render(width, ReceiptContent.SaleNote(busySale, busy, "2026-12-24 #002")),

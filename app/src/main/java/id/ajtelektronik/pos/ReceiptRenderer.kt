@@ -30,8 +30,14 @@ internal sealed interface ReceiptContent {
     data class Service(val ticket: Ticket, val pickup: Boolean, val staff: String) : ReceiptContent
     /** Belanja dan pengambilan servis dibayar dalam satu struk. */
     data class Combined(val note: SaleNote, val service: Service) : ReceiptContent
-    data object Test : ReceiptContent
+    /** Cetak tes dari Setelan > Printer struk: contoh [kind] sepanjang [length]. Ditandai jelas sebagai contoh. */
+    data class Test(val kind: TestKind = TestKind.BOTH, val length: TestLength = TestLength.MEDIUM) : ReceiptContent
 }
+
+internal enum class TestKind(val label: String) { SALE("Belanja"), SERVICE("Servis"), BOTH("Keduanya") }
+
+/** Banyaknya isi contoh: pendek 1 barang, sedang 3 barang + diskon, panjang 8 barang + diskon + keluhan panjang. */
+internal enum class TestLength(val label: String, val items: Int) { SHORT("Pendek", 1), MEDIUM("Sedang", 3), LONG("Panjang", 8) }
 
 /**
  * TEXT = baris teks; DOUBLE_RULE = garis dobel selebar isi; THICK_RULE = garis tebal selebar isi (di bawah judul bagian).
@@ -106,7 +112,7 @@ internal object ReceiptRenderer {
                 is ReceiptContent.SaleNote -> { saleReceipt(content); false }
                 is ReceiptContent.Service -> { serviceReceipt(content); content.pickup }
                 is ReceiptContent.Combined -> { combined(content); true }
-                ReceiptContent.Test -> { test(width); true }
+                is ReceiptContent.Test -> { test(width, content); content.kind != TestKind.SALE }
             }
             closing(header, service)
         }
@@ -218,25 +224,55 @@ internal object ReceiptRenderer {
         warranty?.let { text("Garansi servis $it", centered = true) }
     }
 
-    /** Cetak tes: penggaris kolom, lalu contoh struk gabungan dengan susunan yang sama. Ditandai jelas sebagai contoh. */
-    private fun Layout.test(width: PaperWidth) {
+    /** Cetak tes: penggaris kolom, lalu contoh struk dengan susunan yang sama seperti transaksi asli. */
+    private fun Layout.test(width: PaperWidth, test: ReceiptContent.Test) {
         text("CETAK TES", centered = true, bold = true)
         text("${width.label} / ${width.columns} kolom", centered = true)
         full("0123456789".repeat(5).take(width.columns)) // Penggaris selebar area cetak penuh, tanpa margin.
         text("Angka di atas harus 1 baris", centered = true)
-        text("Contoh, bukan transaksi", centered = true)
+        text("Contoh ${test.kind.label.lowercase()}, ${test.length.label.lowercase()}", centered = true)
+        text("Bukan transaksi", centered = true)
         val at = 1_767_229_200_000L // 01/01/2026 08:00 WIB
-        val lines = listOf(
-            SaleLine("c1", "contoh", "c1", "Contoh kabel", 250, "METER", 9_500, 0, 23_750),
-            SaleLine("c2", "contoh", "c2", "Contoh lampu", 200, "PCS", 38_000, 0, 76_000),
-            SaleLine("c3", "contoh", "c3", "Contoh barang dengan nama yang panjang sekali", 100, "PCS", 45_000, 0, 45_000),
-        )
-        val sale = Sale("contoh", "contoh", "Contoh", at, 144_750, 4_750, "Contoh diskon", 140_000, 150_000)
-        val ticket = Ticket("CONTOH-S1", "Contoh", "", "", "Contoh barang servis", "Contoh keluhan yang cukup panjang", at,
-            price = 75_000, cash = 100_000, pickedAt = at, paymentMethod = CASH_METHOD)
-        combined(ReceiptContent.Combined(ReceiptContent.SaleNote(sale, lines, "CONTOH-001"),
-            ReceiptContent.Service(ticket, true, "Contoh")))
+        val lines = sampleItems.take(test.length.items).mapIndexed { i, (name, quantity, unit, price) ->
+            SaleLine("c$i", "contoh", "c$i", name, quantity, unit, price, 0, quantity * price / 100)
+        }
+        val gross = lines.sumOf { it.total }
+        val discount = if (test.length == TestLength.SHORT) 0L else gross % 10_000 + if (test.length == TestLength.LONG) 10_000 else 0
+        val total = gross - discount
+        val sale = Sale("contoh", "contoh", "Contoh", at, gross, discount, if (discount > 0) "Contoh diskon" else null, total,
+            roundUp(total))
+        val complaint = when (test.length) {
+            TestLength.SHORT -> "Mati total"
+            TestLength.MEDIUM -> "Contoh keluhan yang cukup panjang"
+            TestLength.LONG -> "Contoh keluhan panjang: suara kadang hilang, tombol volume macet, dan lampu indikator berkedip saat dinyalakan"
+        }
+        val price = if (test.length == TestLength.LONG) 185_000L else 75_000L
+        val ticket = Ticket("CONTOH-S1", "Contoh", "", "", "Contoh barang servis", complaint, at,
+            price = price, cash = roundUp(price), pickedAt = at, paymentMethod = CASH_METHOD)
+        val note = ReceiptContent.SaleNote(sale, lines, "CONTOH-001")
+        val service = ReceiptContent.Service(ticket, true, "Contoh")
+        when (test.kind) {
+            TestKind.SALE -> saleReceipt(note)
+            TestKind.SERVICE -> serviceReceipt(service)
+            TestKind.BOTH -> combined(ReceiptContent.Combined(note, service))
+        }
     }
+
+    private fun roundUp(value: Long) = (value + 49_999) / 50_000 * 50_000
+
+    /** Nama, jumlah (seperseratus), satuan, harga. Sengaja ada satuan desimal dan nama panjang untuk menguji lipatan baris. */
+    private val sampleItems = listOf(
+        SampleItem("Contoh kabel", 250, "METER", 9_500),
+        SampleItem("Contoh lampu", 200, "PCS", 38_000),
+        SampleItem("Contoh barang dengan nama yang panjang sekali", 100, "PCS", 45_000),
+        SampleItem("Contoh stop kontak", 100, "PCS", 27_500),
+        SampleItem("Contoh isolasi", 300, "PCS", 6_000),
+        SampleItem("Contoh remote TV", 100, "PCS", 55_000),
+        SampleItem("Contoh baterai AA", 400, "PCS", 4_500),
+        SampleItem("Contoh kabel antena", 1_000, "METER", 3_500),
+    )
+
+    private data class SampleItem(val name: String, val quantity: Long, val unit: String, val price: Long)
 
     /** [columns] = kolom kertas; isi memakai [columns] dikurangi [margin] di kiri dan kanan. */
     private class Layout(private val columns: Int, private val margin: Int) {

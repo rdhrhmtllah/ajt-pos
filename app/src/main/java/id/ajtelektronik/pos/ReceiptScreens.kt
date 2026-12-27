@@ -145,8 +145,27 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PrintStatus(testState)
                 if (testState?.problem != setupProblem) PrinterHelp(testState?.problem, refresh)
+                var testKind by remember { mutableStateOf(TestKind.BOTH) }
+                var testLength by remember { mutableStateOf(TestLength.MEDIUM) }
+                Text("Contoh struk untuk Cetak tes", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    TestKind.entries.forEach { kind ->
+                        FilterChip(selected = testKind == kind, onClick = { testKind = kind }, label = { Text(kind.label, maxLines = 1) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    TestLength.entries.forEach { length ->
+                        FilterChip(selected = testLength == length, onClick = { testLength = length }, label = { Text(length.label, maxLines = 1) })
+                    }
+                }
+                Text(when (testLength) {
+                    TestLength.SHORT -> "Pendek: 1 barang, tanpa diskon."
+                    TestLength.MEDIUM -> "Sedang: 3 barang dengan diskon."
+                    TestLength.LONG -> "Panjang: 8 barang, diskon, dan keluhan servis panjang."
+                } + " Data contoh, tidak tercatat sebagai transaksi.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedButton(onClick = {
-                    model.printReceipt(PrintRequest(ReceiptContent.Test, "", testKey), draft, logo)
+                    model.printReceipt(PrintRequest(ReceiptContent.Test(testKind, testLength), "", testKey), draft, logo)
                 }, enabled = chosen != null && testState?.inProgress != true,
                     modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) {
                     Text(if (testState?.problem != null) "Coba lagi" else "Cetak tes")

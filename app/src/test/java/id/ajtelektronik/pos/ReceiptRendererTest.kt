@@ -64,12 +64,12 @@ class ReceiptRendererTest {
         // Kepala, pembuka BELANJA, TOTAL; penutup kosong: tidak ada garis dobel penutup.
         assertEquals(3, empty.lines.count { it.style == LineStyle.DOUBLE_RULE })
         // Tanpa logo: nama toko jadi kepala struk.
-        val noLogo = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Test)
+        val noLogo = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Test())
         assertEquals(DEFAULT_RECEIPT_NAME, noLogo.lines.first().text)
         assertTrue(noLogo.lines.first().tall)
         // Nomor WA dan jam yang tidak muat satu baris dipecah, tidak terpotong.
         val long = ReceiptRenderer.render(header.copy(phone = "0812-3456-7890", hours = "Senin-Sabtu 08.00-17.00"), PaperWidth.MM58,
-            ReceiptContent.Test, logo = true)
+            ReceiptContent.Test(), logo = true)
         assertEquals(listOf("WA 0812-3456-7890", "Senin-Sabtu 08.00-17.00"), long.lines.drop(1).take(2).map { it.text })
     }
 
@@ -117,15 +117,35 @@ class ReceiptRendererTest {
 
     @Test fun testPrintShowsRulerAndClearlyMarkedSampleNote() {
         for (width in PaperWidth.entries) {
-            val test = ReceiptRenderer.render(header, width, ReceiptContent.Test)
+            val test = ReceiptRenderer.render(header, width, ReceiptContent.Test())
             val text = test.preview()
             assertTrue(test.lines.any { it.text == "0123456789".repeat(5).take(width.columns) })
-            for (value in listOf("CETAK TES", "bukan transaksi", "Angka di atas harus 1 baris", "CONTOH-001", "2,5 m x 9.500", "23.750",
+            for (value in listOf("CETAK TES", "Bukan transaksi", "Contoh keduanya, sedang", "Angka di atas harus 1 baris", "CONTOH-001", "2,5 m x 9.500", "23.750",
                 "-4.750", "Subtotal belanja", "Subtotal servis", "TOTAL BAYAR", "Rp215.000", "Kembali", "35.000"))
                 assertTrue("$value ${width.label}", text.contains(value))
             assertTrue(test.fits())
             assertFalse(text.contains("Rp-"))
         }
+    }
+
+    @Test fun testPrintOffersSaleServiceOrBothInThreeLengths() {
+        for (width in PaperWidth.entries) for (kind in TestKind.entries) for (length in TestLength.entries) {
+            val test = ReceiptRenderer.render(header, width, ReceiptContent.Test(kind, length), logo = true)
+            val text = test.preview()
+            val name = "${kind.label} ${length.label} ${width.label}"
+            assertTrue(name, test.fits())
+            assertTrue(name, text.contains("CETAK TES") && text.contains("Bukan transaksi") && text.contains("TOTAL BAYAR"))
+            assertEquals(name, kind != TestKind.SERVICE, text.contains("BELANJA"))
+            assertEquals(name, kind != TestKind.SALE, text.contains("SERVIS"))
+            if (kind != TestKind.SERVICE) {
+                assertEquals(name, length.items, Regex("Contoh (kabel|lampu|barang dengan|stop|isolasi|remote|baterai)").findAll(text).count())
+                assertEquals(name, length != TestLength.SHORT, text.contains("Diskon"))
+            }
+        }
+        val short = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Test(TestKind.SALE, TestLength.SHORT), logo = true)
+        val long = ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Test(TestKind.BOTH, TestLength.LONG), logo = true)
+        assertTrue(long.lines.size > short.lines.size + 20)
+        assertTrue(ReceiptRenderer.render(header, PaperWidth.MM58, ReceiptContent.Test(TestKind.SALE, TestLength.SHORT)).preview().contains("Rp23.750"))
     }
 
     @Test fun otherPaymentMethodsShowNoChange() {

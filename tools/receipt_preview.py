@@ -121,8 +121,12 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     pick = {"Nota dengan diskon, barang meter, nama panjang": "penjualan", "Nota biasa": "penjualan-biasa",
             "Tanda terima servis": "servis-penerimaan", "Bukti pengambilan servis": "servis-pengambilan",
-            "Cetak tes": "cetak-tes", "Salinan nota": "salinan-nota", "Nota dibatalkan": "nota-batal",
+"Salinan nota": "salinan-nota", "Nota dibatalkan": "nota-batal",
             "Belanja dan servis": "gabungan"}
+    kinds = {"Belanja": "belanja", "Servis": "servis", "Keduanya": "keduanya"}
+    for kind, slug in kinds.items():
+        for length, short in (("pendek", "pendek"), ("sedang", "sedang"), ("panjang", "panjang")):
+            pick[f"Cetak tes {kind} {length}"] = f"tes-{slug}-{short}"
     for r in json.loads(src.read_text()):
         if r["name"] not in pick:
             continue

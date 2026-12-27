@@ -80,10 +80,10 @@ internal class ReceiptPrinting(
                     " servis ${content.ticket.id}" + if (content.ticket.cancelled) " BATAL" else ""
                 is ReceiptContent.Combined -> "nota ${content.note.number} dan servis ${content.service.ticket.id}" +
                     if (content.note.sale.voidedAt != null) " BATAL" else ""
-                ReceiptContent.Test -> "tes printer"
+                is ReceiptContent.Test -> "tes printer"
             }
             val description = if (request.copy) "Cetak ulang (SALINAN) $label" else "Cetak $label"
-            val test = request.content == ReceiptContent.Test
+            val test = request.content is ReceiptContent.Test
             val rendered = ReceiptRenderer.render(settings.header, settings.width, request.content, request.copy,
                 logo = testLogo ?: printLogo())
             val bytes = EscPos.encode(rendered, settings.cutPaper)
