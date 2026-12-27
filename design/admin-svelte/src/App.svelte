@@ -149,7 +149,7 @@
         {:else if loc.route === 'servis'}<Servis {version} {now} id={loc.id} q={loc.q} />
         {:else if loc.route === 'pelanggan'}<Pelanggan {version} {now} id={loc.id} />
         {:else if loc.route === 'laporan'}<Laporan {version} {now} q={loc.q} />
-        {:else}<Pengaturan {version} {now} tab={loc.id} user={session.user} store={session.store} onchange={loadSession} />{/if}
+        {:else}<Pengaturan {version} {now} tab={loc.id} onchange={loadSession} />{/if}
       {/key}
     </main>
   </div>

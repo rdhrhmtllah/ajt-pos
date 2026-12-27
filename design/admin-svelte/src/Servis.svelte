@@ -68,6 +68,7 @@
         <button class="ticket card" aria-current={selId === t.id} onclick={() => choose(t)}>
           <span class="row"><b>{t.device || 'Perangkat'}</b>{#if t.age >= 3}<span class="badge {ageTone(t.age)}"><Icon name="clock" size={14} />{t.age} hari</span>{/if}</span>
           {#if t.complaint}<span class="muted t-body-s">{t.complaint}</span>{/if}
+          <span class="muted t-body-s">{t.number}{t.temp_number ? ` (${t.temp_number})` : ''}</span>
           <span class="row foot"><span>{t.customer}</span><span class="muted">{money(t)}</span></span>
         </button>
       {:else}
@@ -85,6 +86,7 @@
       {@const st = stage(sel.stage)}
       <div class="status"><span class="badge {st.tone}">{st.label}</span>{#if sel.stage !== 'COLLECTED'}<span class="muted t-body-s">{days(daysSince(sel.stage_changed_at ?? sel.created_at, now))} di tahap ini</span>{:else if sel.picked_at}<span class="muted t-body-s">diambil {when(sel.picked_at, now)}</span>{/if}</div>
       <dl class="facts">
+        <div><dt>No. servis</dt><dd>{sel.number}{sel.temp_number ? ` (sementara ${sel.temp_number})` : ''}</dd></div>
         <div class="wide"><dt>Keluhan</dt><dd>{sel.complaint || '—'}</dd></div>
         <div><dt>Pelanggan</dt><dd>{sel.customer || '—'}</dd></div>
         <div><dt>Nomor HP</dt><dd>{sel.phone || '—'}</dd></div>

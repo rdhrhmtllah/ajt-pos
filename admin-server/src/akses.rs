@@ -4,7 +4,7 @@
 
 use crate::auth::{self, now_ms};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use tokio_postgres::GenericClient;
 
 /// Izin yang dikenal. Urutan ini juga urutan tampil di web admin.
@@ -190,8 +190,4 @@ pub async fn refresh_directory(db: &impl GenericClient) -> Result<(), tokio_post
              ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name WHERE "Operator".name IS DISTINCT FROM EXCLUDED.name;"#,
     )
     .await
-}
-
-pub fn permissions_json() -> Value {
-    Value::Array(PERMISSIONS.iter().map(|(k, d)| json!({"id": k, "label": d})).collect())
 }

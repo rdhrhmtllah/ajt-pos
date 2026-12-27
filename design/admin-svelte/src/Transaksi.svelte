@@ -89,7 +89,7 @@
     {#each rows as s (s.id)}
       <button class="dl-row" aria-current={selId === s.id} onclick={() => open(s)}>
         <span class="muted m-sub">{time(s)}<span class="m-only">{' · '}{s.operator}</span></span>
-        <span class="m-main"><span class="strong" class:void={s.voided_at}>{lineItems(s)}</span>{#if s.voided_at}<span class="badge danger tag">Batal</span>{:else if s.discount}<span class="badge tag">Diskon</span>{/if}<small>{s.operator} · {s.payment_method || 'Tunai'}</small></span>
+        <span class="m-main"><span class="strong" class:void={s.voided_at}>{lineItems(s)}</span>{#if s.voided_at}<span class="badge danger tag">Batal</span>{:else if s.discount}<span class="badge tag">Diskon</span>{/if}<small>{s.number || 'Menunggu nomor'}{s.temp_number ? ` (${s.temp_number})` : ''} · {s.operator} · {s.payment_method || 'Tunai'}</small></span>
         <span class="r m-num strong" class:void={s.voided_at}>{rp(s.total)}</span>
         <span class="r m-num2"><span class="m-only">{s.voided_at ? '' : 'laba '}</span>{s.voided_at ? '—' : rp(s.profit)}{' '}<small class="hide-m">{s.voided_at ? '' : pct(s.profit, s.total)}</small></span>
       </button>
@@ -120,10 +120,11 @@
 {/if}
 
 {#if selId && (sel || sheetError)}
-  <Sheet title={sel ? rp(sel.total) : 'Transaksi'} subtitle={sel ? `${when(sel.created_at, now)} · ${sel.operator} · ${sel.payment_method || 'Tunai'}` : ''} onclose={close}>
+  <Sheet title={sel ? rp(sel.total) : 'Transaksi'} subtitle={sel ? `${sel.number || 'Menunggu nomor'} · ${when(sel.created_at, now)} · ${sel.operator} · ${sel.payment_method || 'Tunai'}` : ''} onclose={close}>
     {#if !sel}<p class="muted">{sheetError}</p>
     {:else}
       {#if sel.voided_at}<p class="void-note"><Icon name="cancel" size={20} />Dibatalkan {sel.voided_by ? `oleh ${sel.voided_by}` : ''}{sel.void_reason ? `: ${sel.void_reason}` : ''}. Tidak dihitung di penjualan.</p>{/if}
+      {#if sel.temp_number}<p class="muted t-body-s">Dibuat saat HP offline dengan nota sementara {sel.temp_number}. Nomor resmi {sel.number}.</p>{/if}
       <dl class="facts">
         <div><dt>Subtotal</dt><dd>{rp(sel.subtotal)}</dd></div>
         <div><dt>Diskon</dt><dd>{sel.discount ? `−${rp(sel.discount)}` : '—'}</dd></div>

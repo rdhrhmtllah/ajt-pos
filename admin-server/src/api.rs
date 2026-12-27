@@ -36,26 +36,38 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/admin/perangkat", get(perangkat))
         .route("/api/admin/perangkat/kode", post(kode))
         .route("/api/admin/perangkat/{id}/cabut", post(cabut))
-        .route("/api/admin/pengguna", get(pengguna).post(simpan_pengguna))
+        .merge(crate::api_akses::routes())
 }
 
 // ---------- sesi ----------
 
-struct Me {
-    user: String,
-    session: String,
+pub(crate) struct Me {
+    pub user: String,
+    pub session: String,
+    pub acc: crate::akses::Access,
 }
 
-async fn me(app: &App, headers: &HeaderMap) -> Result<Me, axum::response::Response> {
+/// Akun web yang masuk dan punya izin web admin (peran diatur di Pengaturan > Akun).
+pub(crate) async fn me(app: &App, headers: &HeaderMap) -> Result<Me, axum::response::Response> {
     let session = cookie(headers, SESSION_COOKIE).unwrap_or_default();
     let db = app.pool.get().await.map_err(|e| WebError::from(e).into_response())?;
-    match auth::session_user(&**db, &session).await {
-        Some(user) => Ok(Me { user, session }),
-        None => Err(jerr(StatusCode::UNAUTHORIZED, "Silakan masuk.")),
+    let Some(user) = auth::session_user(&**db, &session).await else { return Err(jerr(StatusCode::UNAUTHORIZED, "Silakan masuk.")) };
+    match crate::akses::access(&**db, &user).await.map_err(|e| WebError::from(e).into_response())? {
+        Some(acc) if acc.can("web_admin") => Ok(Me { user, session, acc }),
+        _ => Err(jerr(StatusCode::FORBIDDEN, "Akun ini tidak punya akses web admin. Hubungi pemilik toko.")),
     }
 }
 
-async fn me_post(app: &App, headers: &HeaderMap) -> Result<Me, axum::response::Response> {
+/// Seperti me_post, ditambah izin mengatur akun, peran, setelan toko, dan HP.
+pub(crate) async fn me_admin(app: &App, headers: &HeaderMap) -> Result<Me, axum::response::Response> {
+    let m = me_post(app, headers).await?;
+    if !m.acc.can("admin_kelola") {
+        return Err(jerr(StatusCode::FORBIDDEN, "Hanya akun dengan izin mengatur akun dan setelan yang bisa melakukan ini."));
+    }
+    Ok(m)
+}
+
+pub(crate) async fn me_post(app: &App, headers: &HeaderMap) -> Result<Me, axum::response::Response> {
     let m = me(app, headers).await?;
     let token = headers.get("x-csrf").and_then(|v| v.to_str().ok()).unwrap_or("");
     let ok: bool = subtle::ConstantTimeEq::ct_eq(token.as_bytes(), auth::csrf_for(&m.session).as_bytes()).into();
@@ -65,6 +77,7 @@ async fn me_post(app: &App, headers: &HeaderMap) -> Result<Me, axum::response::R
     Ok(m)
 }
 
+#[macro_export]
 macro_rules! need {
     ($e:expr) => {
         match $e {
@@ -91,7 +104,8 @@ async fn sesi(State(app): S, headers: HeaderMap) -> R {
     let db = app.pool.get().await?;
     let devices = qy::devices(&**db).await?;
     ok(json!({
-        "user": m.user, "csrf": auth::csrf_for(&m.session), "now": now_ms(),
+        "user": m.user, "name": m.acc.name, "role": m.acc.role_name, "izin": m.acc.permissions,
+        "csrf": auth::csrf_for(&m.session), "now": now_ms(),
         "store": qy::store(&**db).await?, "last_sync": qy::last_sync(&**db).await,
         "active_devices": devices.iter().filter(|d| d.revoked_at.is_none()).count(),
         "activity": qy::last_activity(&**db).await?,
@@ -115,6 +129,9 @@ async fn masuk(State(app): S, headers: HeaderMap, body: Bytes) -> R {
     match auth::check_login(&**db, b.nama.trim(), &b.sandi).await {
         Err(e) => Ok(jerr(StatusCode::UNAUTHORIZED, &e)),
         Ok(user) => {
+            if !crate::akses::access(&**db, &user).await?.map(|a| a.can("web_admin")).unwrap_or(false) {
+                return Ok(jerr(StatusCode::FORBIDDEN, "Akun ini hanya untuk aplikasi kasir. Hubungi pemilik toko untuk akses web admin."));
+            }
             let token = auth::create_session(&**db, &user).await?;
             let secure = headers.get("x-forwarded-proto").map(|v| v == "https").unwrap_or(false);
             let c = format!(
@@ -417,14 +434,14 @@ async fn perangkat(State(app): S, headers: HeaderMap) -> R {
 }
 
 async fn kode(State(app): S, headers: HeaderMap) -> R {
-    let m = need!(me_post(&app, &headers).await);
+    let m = need!(me_admin(&app, &headers).await);
     let db = app.pool.get().await?;
     let (code, exp) = auth::create_pair_code(&**db, &m.user).await?;
     ok(json!({"code": code, "expires_at": exp, "now": now_ms()}))
 }
 
 async fn cabut(State(app): S, headers: HeaderMap, Path(id): Path<String>) -> R {
-    let _m = need!(me_post(&app, &headers).await);
+    let _m = need!(me_admin(&app, &headers).await);
     let db = app.pool.get().await?;
     let n = db
         .execute("UPDATE devices SET revoked_at = $1, token_hash = NULL WHERE id = $2 AND revoked_at IS NULL", &[&now_ms(), &id])
@@ -433,34 +450,4 @@ async fn cabut(State(app): S, headers: HeaderMap, Path(id): Path<String>) -> R {
         return Ok(jerr(StatusCode::NOT_FOUND, "Perangkat tidak ditemukan atau sudah dicabut."));
     }
     ok(json!({"ok": true}))
-}
-
-async fn pengguna(State(app): S, headers: HeaderMap) -> R {
-    let m = need!(me(&app, &headers).await);
-    let db = app.pool.get().await?;
-    ok(json!({"users": qy::user_rows(&**db).await?, "me": m.user}))
-}
-
-async fn simpan_pengguna(State(app): S, headers: HeaderMap, body: Bytes) -> R {
-    #[derive(serde::Deserialize)]
-    struct B {
-        #[serde(default)]
-        nama: String,
-        #[serde(default)]
-        sandi: String,
-        #[serde(default)]
-        ulang: String,
-    }
-    let m = need!(me_post(&app, &headers).await);
-    let Ok(b) = serde_json::from_slice::<B>(&body) else { return Ok(jerr(StatusCode::BAD_REQUEST, "Permintaan tidak valid.")) };
-    if b.sandi != b.ulang {
-        return Ok(jerr(StatusCode::BAD_REQUEST, "Ulangi sandi tidak sama."));
-    }
-    let name = b.nama.trim();
-    let db = app.pool.get().await?;
-    if let Err(e) = auth::set_password(&**db, name, &b.sandi).await {
-        return Ok(jerr(StatusCode::BAD_REQUEST, &e));
-    }
-    let msg = if name.eq_ignore_ascii_case(&m.user) { "Sandi Anda diganti.".to_string() } else { format!("Pengguna {name} disimpan.") };
-    ok(json!({"ok": true, "message": msg}))
 }

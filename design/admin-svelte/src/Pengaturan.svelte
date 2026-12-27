@@ -3,10 +3,14 @@
   import Icon from './Icon.svelte'
   import Status from './Status.svelte'
   import { get, post } from './api.js'
+  import Akun from './Akun.svelte'
+  import Peran from './Peran.svelte'
+  import Toko from './Toko.svelte'
+  import StokMinus from './StokMinus.svelte'
   import { when, dateFull, ago, hhmm, dayLabel } from './fmt.js'
-  let { version, now, tab = '', user, store, onchange } = $props()
+  let { version, now, tab = '', onchange } = $props()
 
-  const TABS = [['perangkat', 'Perangkat'], ['pengguna', 'Pengguna'], ['log', 'Log'], ['toko', 'Toko']]
+  const TABS = [['perangkat', 'Perangkat'], ['pengguna', 'Akun'], ['peran', 'Peran'], ['toko', 'Toko'], ['stok-minus', 'Stok minus'], ['log', 'Log']]
   const active = $derived(TABS.some((t) => t[0] === tab) ? tab : 'perangkat')
 
   // ---- perangkat ----
@@ -33,22 +37,6 @@
   }
   let copied = $state(false)
   async function copyServer() { try { await navigator.clipboard.writeText(dev.server); copied = true; setTimeout(() => (copied = false), 2000) } catch { /* tidak tersedia */ } }
-
-  // ---- pengguna ----
-  let users = $state(null)
-  let userError = $state('')
-  const loadUsers = async () => { try { users = await get('pengguna'); userError = '' } catch (e) { if (!users) userError = e.message } }
-  let form = $state({ nama: '', sandi: '', ulang: '' })
-  let formMsg = $state({ ok: '', err: '' })
-  async function saveUser(e) {
-    e.preventDefault(); formMsg = { ok: '', err: '' }
-    if (!form.nama.trim()) { formMsg.err = 'Isi nama pengguna.'; return }
-    if (form.sandi.length < 10) { formMsg.err = 'Sandi minimal 10 karakter.'; return }
-    if (form.sandi !== form.ulang) { formMsg.err = 'Ulangi sandi tidak sama.'; return }
-    busy = 'user'
-    try { const r = await post('pengguna', { ...form, nama: form.nama.trim() }); formMsg.ok = r.message; form = { nama: '', sandi: '', ulang: '' }; await loadUsers() }
-    catch (err) { formMsg.err = err.message } finally { busy = '' }
-  }
 
   // ---- log ----
   let log = $state(null)
@@ -79,7 +67,7 @@
 
   $effect(() => {
     const a = active; void version
-    untrack(() => { if (a === 'perangkat') loadDev(); else if (a === 'pengguna') loadUsers(); else if (a === 'log') loadLog(true) })
+    untrack(() => { if (a === 'perangkat') loadDev(); else if (a === 'log') loadLog(true) })
   })
 </script>
 
@@ -115,7 +103,8 @@
     <section class="card card-pad pair" aria-labelledby="h-pair">
       <div class="card-head"><h2 id="h-pair">Hubungkan HP kasir</h2></div>
       <ol class="steps">
-        <li>Di HP kasir, buka tab Setelan, tekan Buka mode pemilik, lalu cari bagian Server pusat.</li>
+        <li>HP dengan aplikasi AJT POS resmi tersambung sendiri saat dibuka, lalu petugas tinggal login dengan akunnya. Langkah di bawah hanya untuk HP yang tidak tersambung otomatis.</li>
+        <li>Di HP kasir, buka Setelan lalu cari bagian Server pusat.</li>
         <li>Isi alamat server: <button class="addr" onclick={copyServer} title="Salin alamat">{dev.server}<Icon name={copied ? 'check' : 'copy'} size={16} /></button></li>
         <li>Buat kode pairing di bawah, isi di kolom Kode pairing, lalu tekan Hubungkan. Kode berlaku 10 menit dan hanya bisa dipakai sekali.</li>
       </ol>
@@ -130,37 +119,11 @@
   </div>
   {/if}
 {:else if active === 'pengguna'}
-  {#if !users}<Status error={userError} onretry={loadUsers} rows={3} />
-  {:else}
-  <div class="two">
-    <section class="card dl ulist" aria-label="Pengguna web">
-      <div class="dl-head"><span>Nama pengguna</span><span>Dibuat</span><span class="r">Sesi aktif</span></div>
-      {#each users.users as u}
-        <div class="dl-row">
-          <span class="m-main"><span class="strong">{u.name}</span>{#if u.name === users.me}<small>akun Anda</small>{/if}</span>
-          <span class="m-sub">{dateFull(u.created_at)}</span>
-          <span class="r m-num">{u.sessions}</span>
-        </div>
-      {/each}
-    </section>
-    <form class="card card-pad" onsubmit={saveUser} novalidate aria-labelledby="h-user">
-      <div class="card-head"><h2 id="h-user">Tambah pengguna atau ganti sandi</h2></div>
-      <p class="muted t-body-s hint">Isi nama yang sudah ada untuk mengganti sandinya.</p>
-      <label class="lbl" for="u-n">Nama pengguna</label>
-      <div class="field"><input id="u-n" autocomplete="off" autocapitalize="none" bind:value={form.nama} placeholder={user} /></div>
-      <label class="lbl" for="u-p">Sandi baru (minimal 10 karakter)</label>
-      <div class="field"><input id="u-p" type="password" autocomplete="new-password" bind:value={form.sandi} /></div>
-      <label class="lbl" for="u-r">Ulangi sandi</label>
-      <div class="field"><input id="u-r" type="password" autocomplete="new-password" bind:value={form.ulang} /></div>
-      {#if formMsg.err}<p class="msg err" role="alert">{formMsg.err}</p>{/if}
-      {#if formMsg.ok}<p class="msg ok" role="status">{formMsg.ok}</p>{/if}
-      <button class="btn filled" type="submit" disabled={busy === 'user'}>{busy === 'user' ? 'Menyimpan…' : 'Simpan'}</button>
-    </form>
-  </div>
-  {#if users.users.some((u) => u.name.toLowerCase() === 'admin')}
-    <p class="warn"><Icon name="warning" size={20} /><span>Akun <b>admin</b> dibuat untuk uji. Ganti sandinya sebelum web admin dipakai toko.</span></p>
-  {/if}
-  {/if}
+  <Akun {version} {now} />
+{:else if active === 'peran'}
+  <Peran {version} />
+{:else if active === 'stok-minus'}
+  <StokMinus {version} {now} />
 {:else if active === 'log'}
   <div class="toolbar">
     <label class="field search"><Icon name="search" /><input type="search" placeholder="Cari aktivitas atau nama petugas" bind:value={search} oninput={onSearch} /></label>
@@ -182,16 +145,7 @@
   {#if log.more}<button class="btn outlined more" onclick={() => loadLog(false)}>Muat lebih banyak</button>{/if}
   {/if}
 {:else}
-  <section class="card card-pad toko" aria-labelledby="h-toko">
-    <div class="card-head"><h2 id="h-toko">Data toko</h2><span class="muted t-body-s">diatur di aplikasi kasir</span></div>
-    <dl class="facts">
-      <div><dt>Nama toko</dt><dd>{store.name}</dd></div>
-      <div><dt>Telepon</dt><dd>{store.phone || '—'}</dd></div>
-      <div class="wide"><dt>Alamat</dt><dd>{store.address || '—'}</dd></div>
-      <div class="wide"><dt>Catatan di struk</dt><dd>{store.footer || '—'}</dd></div>
-      <div class="wide"><dt>Zona waktu</dt><dd>WIB (UTC+7)</dd></div>
-    </dl>
-  </section>
+  <Toko {version} {onchange} />
 {/if}
 
 <style>
@@ -216,17 +170,12 @@
   .msg { margin-top: var(--s3); padding: var(--s3); border-radius: var(--r-m); font-size: 14px }
   .msg.err { background: var(--danger-c); color: var(--on-danger-c) } .msg.ok { background: var(--success-c); color: var(--on-success-c) }
   form .msg { margin: 0 0 var(--s3) }
-  .ulist { --cols: minmax(0, 1fr) 160px 96px }
-  .hint { margin: calc(-1 * var(--s2)) 0 var(--s3) }
   .lbl { display: block; font-size: 13px; font-weight: 500; margin: 0 0 6px }
   form .field { margin-bottom: var(--s3) }
-  .warn { display: flex; gap: var(--s2); align-items: flex-start; margin-top: var(--s4); padding: var(--s3) var(--s4); border-radius: var(--r-m); background: var(--warning-c); color: var(--on-warning-c); max-width: 70ch }
-  .warn :global(svg) { flex: none; margin-top: 1px }
   .toolbar { margin-bottom: var(--s3) } .search { max-width: 420px }
   .log-chips { margin-bottom: var(--s3) }
   .lg { --cols: 150px 90px minmax(0, 1fr) 120px }
   .more { margin: var(--s4) auto 0; display: flex }
-  .toko { max-width: 720px }
   .strong { font-weight: 500 }
   @media (max-width: 1199px) { .two { grid-template-columns: minmax(0, 1fr) } }
   @media (max-width: 599px) { .tabs { margin: 0 calc(-1 * var(--s4)) var(--s4); padding: 0 var(--s2) } .tabs a { flex: 1; justify-content: center; padding: 0 var(--s2) } }

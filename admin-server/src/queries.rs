@@ -212,6 +212,9 @@ pub struct SaleRow {
     pub items: i64,
     pub profit: i64,
     pub change: i64,
+    /// Nomor nota resmi dari server (PJ-YYMM-NNNN) dan nomor sementara bila nota dibuat saat HP offline.
+    pub number: String,
+    pub temp_number: String,
 }
 
 fn sale_sql() -> String {
@@ -220,7 +223,7 @@ fn sale_sql() -> String {
            COALESCE(s."voidReason",''), COALESCE(s."voidedBy",''), COALESCE(s."createdAt",0), COALESCE(s.subtotal,0),
            COALESCE(s.discount,0), COALESCE(s.total,0), COALESCE(s."cashReceived",0),
            COALESCE((SELECT SUM({LINE_COST}) FROM "SaleLine" l WHERE l."saleId" = s.id), 0)::bigint, s."voidedAt",
-           (SELECT COUNT(*) FROM "SaleLine" l WHERE l."saleId" = s.id) FROM "Sale" s"#
+           (SELECT COUNT(*) FROM "SaleLine" l WHERE l."saleId" = s.id), COALESCE(s.number,''), COALESCE(s."tempNumber",'') FROM "Sale" s"#
     )
 }
 
@@ -243,6 +246,8 @@ fn sale_row(r: &Row) -> SaleRow {
         items: r.get(13),
         profit: total - cost,
         change: cash - total,
+        number: r.get(14),
+        temp_number: r.get(15),
     }
 }
 
@@ -326,11 +331,14 @@ pub struct TicketRow {
     pub picked_at: Option<i64>,
     pub stage_changed_at: Option<i64>,
     pub cancelled: bool,
+    pub number: String,
+    pub temp_number: String,
 }
 
 const TICKET: &str = r#"SELECT id, COALESCE(customer,''), COALESCE(phone,''), COALESCE(address,''), COALESCE(device,''),
     COALESCE(complaint,''), COALESCE(stage,''), COALESCE(technician,''), COALESCE("paymentMethod",''), COALESCE("createdAt",0),
-    estimate, approved, price, cash, "pickedAt", "stageChangedAt", COALESCE(cancelled,0) <> 0 FROM "Ticket""#;
+    estimate, approved, price, cash, "pickedAt", "stageChangedAt", COALESCE(cancelled,0) <> 0,
+    COALESCE(number, id), COALESCE("tempNumber",'') FROM "Ticket""#;
 
 fn ticket_row(r: &Row) -> TicketRow {
     TicketRow {
@@ -351,13 +359,16 @@ fn ticket_row(r: &Row) -> TicketRow {
         picked_at: r.get(14),
         stage_changed_at: r.get(15),
         cancelled: r.get(16),
+        number: r.get(17),
+        temp_number: r.get(18),
     }
 }
 
 pub async fn tickets(db: &impl GenericClient, stage: &str, q: &str, limit: i64) -> Result<Vec<TicketRow>, Error> {
     let sql = format!(
         r#"{TICKET} WHERE ($1 = '' OR stage = $1) AND ($2 = '' OR customer ILIKE '%' || $2 || '%' OR phone ILIKE '%' || $2 || '%'
-           OR device ILIKE '%' || $2 || '%') ORDER BY "createdAt" DESC LIMIT $3"#
+           OR device ILIKE '%' || $2 || '%' OR number ILIKE '%' || $2 || '%' OR "tempNumber" ILIKE '%' || $2 || '%' OR id ILIKE '%' || $2 || '%')
+           ORDER BY "createdAt" DESC LIMIT $3"#
     );
     Ok(db.query(&sql, &[&stage, &q, &limit]).await?.iter().map(ticket_row).collect())
 }
@@ -461,7 +472,7 @@ pub async fn last_sync(db: &impl GenericClient) -> Option<i64> {
 }
 
 pub async fn store_name(db: &impl GenericClient) -> String {
-    db.query_opt(r#"SELECT "storeName" FROM "ReceiptSettings" WHERE id = 1"#, &[])
+    db.query_opt(r#"SELECT "storeName" FROM "StoreProfile" WHERE id = 1"#, &[])
         .await
         .ok()
         .flatten()
@@ -591,21 +602,42 @@ pub struct Store {
     pub address: String,
     pub phone: String,
     pub footer: String,
+    pub website: String,
+    pub receipt_style: String,
+    pub show_logo: bool,
 }
 
+/// Setelan toko bersama (diatur dari web admin, ditarik semua HP).
 pub async fn store(db: &impl GenericClient) -> Result<Store, Error> {
     let r = db
         .query_opt(
-            r#"SELECT COALESCE("storeName",''), COALESCE(address,''), COALESCE(phone,''), COALESCE(footer,'') FROM "ReceiptSettings" WHERE id = 1"#,
+            r#"SELECT COALESCE("storeName",''), COALESCE(address,''), COALESCE(phone,''), COALESCE(footer,''), COALESCE(website,''),
+                      COALESCE("receiptStyle",'STANDARD'), COALESCE("showLogo",1) <> 0 FROM "StoreProfile" WHERE id = 1"#,
             &[],
         )
         .await?;
     Ok(match r {
         Some(r) => {
             let name: String = r.get(0);
-            Store { name: if name.is_empty() { "AJT POS".into() } else { name }, address: r.get(1), phone: r.get(2), footer: r.get(3) }
+            Store {
+                name: if name.is_empty() { "AJT POS".into() } else { name },
+                address: r.get(1),
+                phone: r.get(2),
+                footer: r.get(3),
+                website: r.get(4),
+                receipt_style: r.get(5),
+                show_logo: r.get(6),
+            }
         }
-        None => Store { name: "AJT POS".into(), address: String::new(), phone: String::new(), footer: String::new() },
+        None => Store {
+            name: "AJT POS".into(),
+            address: String::new(),
+            phone: String::new(),
+            footer: String::new(),
+            website: String::new(),
+            receipt_style: "STANDARD".into(),
+            show_logo: true,
+        },
     })
 }
 
