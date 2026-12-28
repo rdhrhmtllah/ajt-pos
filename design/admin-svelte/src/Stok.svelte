@@ -34,6 +34,10 @@
   const count = (s) => items.filter((p) => (s === 'beli' ? p.buy > 0 : p.status === s)).length
   const toBuy = $derived(items.filter((p) => p.buy > 0))
   const buyTotal = $derived(toBuy.reduce((a, p) => a + p.buyCost, 0))
+  // Dikelompokkan menurut pemasok terakhir; yang pemasoknya tidak tercatat di akhir.
+  const NO_SUPPLIER = 'Pemasok belum tercatat'
+  const bySupplier = $derived(Object.entries(Object.groupBy(toBuy, (p) => p.supplier || NO_SUPPLIER))
+    .sort(([a], [b]) => (a === NO_SUPPLIER) - (b === NO_SUPPLIER) || a.localeCompare(b, 'id')))
   const stockValue = $derived(items.reduce((a, p) => a + p.value, 0))
   const by = (key) => (sort = { key, dir: sort.key === key ? -sort.dir : key === 'value' || key === 'margin' ? -1 : 1 })
   const fill = (p) => Math.min(100, (Math.max(0, p.available) / Math.max(1, p.minimum * 2)) * 100)
@@ -41,7 +45,7 @@
 
   let copied = $state('')
   async function copy() {
-    const text = `Daftar belanja ${new Date(now).toLocaleDateString('id-ID')}\n` + toBuy.map((p) => `- ${p.name}: ${qtyUnit(p.buy, p.unit)}`).join('\n')
+    const text = `Daftar belanja ${new Date(now).toLocaleDateString('id-ID')}\n` + bySupplier.map(([s, l]) => `\n${s}\n` + l.map((p) => `- ${p.name}: ${qtyUnit(p.buy, p.unit)}`).join('\n')).join('\n')
     try { await navigator.clipboard.writeText(text); copied = 'Tersalin' } catch { copied = 'Tidak bisa menyalin' }
     setTimeout(() => (copied = ''), 2500)
   }
@@ -82,7 +86,7 @@
 {#if (status === 'beli' || status === 'habis' || status === 'menipis') && toBuy.length}
   <section class="card buy" aria-label="Daftar belanja">
     <span class="ic"><Icon name="cart" size={20} /></span>
-    <div><b>Perkiraan belanja {rp(buyTotal)}</b><small>{toBuy.length} barang, sampai dua kali stok minimum, dengan harga modal rata-rata</small></div>
+    <div><b>Perkiraan belanja {rp(buyTotal)}</b><small>{toBuy.length} barang dari {bySupplier.length} pemasok, cukup untuk 14 hari menurut penjualan 30 hari terakhir (paling sedikit dua kali stok minimum), dengan harga modal rata-rata</small></div>
     <button class="btn tonal" onclick={copy}><Icon name={copied === 'Tersalin' ? 'check' : 'copy'} />{copied || 'Salin daftar belanja'}</button>
   </section>
 {/if}
@@ -91,7 +95,7 @@
   <div class="dl-head"><span>{@render sortBtn('name', 'Barang')}</span><span>{@render sortBtn('status', 'Tersedia')}</span><span class="r c-opt">Ditahan servis</span><span class="r">Harga jual</span><span class="r c-opt">{@render sortBtn('margin', 'Margin')}</span><span class="r">{#if status === 'beli'}Saran beli{:else}{@render sortBtn('value', 'Nilai stok')}{/if}</span></div>
   {#each rows as p (p.id)}
     <button class="dl-row" aria-current={selId === p.id} onclick={() => open(p)}>
-      <span class="m-main"><span class="strong">{p.name}</span><small>{p.category || 'Tanpa kategori'}{p.reserved ? ` · ${qtyUnit(p.reserved, p.unit)} ditahan servis` : ''}</small></span>
+      <span class="m-main"><span class="strong">{p.name}</span><small>{#if status === 'beli'}{p.supplier || NO_SUPPLIER} · terjual {qtyUnit(p.sold30, p.unit)} dalam 30 hari{:else}{p.category || 'Tanpa kategori'}{p.reserved ? ` · ${qtyUnit(p.reserved, p.unit)} ditahan servis` : ''}{/if}</small></span>
       <span class="m-num avail">
         <span class="line"><b class="tone-{tone[p.status]}">{p.status === 'habis' ? 'Habis' : qtyUnit(p.available, p.unit)}</b><small class="hide-m">{p.minimum ? `min ${qty(p.minimum)}` : 'tanpa minimum'}</small></span>
         <span class="meter hide-m"><i class={tone[p.status]} style="width:{fill(p)}%"></i></span>
@@ -100,7 +104,7 @@
       <span class="r m-num2">{rp(p.price)}</span>
       <span class="r c-opt">{pc(p.margin)}</span>
       <span class="r">{status === 'beli' ? qtyUnit(p.buy, p.unit) : rp(p.value)}</span>
-      <span class="m-sub m-only">{p.category || 'Tanpa kategori'}{p.minimum ? ` · min ${qtyUnit(p.minimum, p.unit)}` : ''}{p.reserved ? ` · ditahan ${qty(p.reserved)}` : ''}</span>
+      <span class="m-sub m-only">{status === 'beli' ? `${p.supplier || NO_SUPPLIER} · beli ${qtyUnit(p.buy, p.unit)} · ` : ''}{p.category || 'Tanpa kategori'}{p.minimum ? ` · min ${qtyUnit(p.minimum, p.unit)}` : ''}{p.reserved ? ` · ditahan ${qty(p.reserved)}` : ''}</span>
     </button>
   {:else}
     <div class="dl-empty">
@@ -125,6 +129,8 @@
         <div><dt>Ditahan servis</dt><dd>{qtyUnit(p.reserved, p.unit)}</dd></div>
         <div><dt>Harga jual</dt><dd>{rp(p.price)}</dd></div>
         <div><dt>Modal rata-rata</dt><dd>{rp(p.average_cost)}</dd></div>
+        <div><dt>Terjual 30 hari</dt><dd>{qtyUnit(p.sold30, p.unit)}</dd></div>
+        <div><dt>Pemasok terakhir</dt><dd>{p.supplier || '—'}</dd></div>
         <div><dt>Margin</dt><dd>{p.price ? pct(p.price - p.average_cost, p.price) : '—'}</dd></div>
         <div><dt>Nilai stok</dt><dd>{rp((Math.max(0, p.stock) * p.average_cost) / 100)}</dd></div>
       </dl>

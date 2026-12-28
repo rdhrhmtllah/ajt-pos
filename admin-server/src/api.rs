@@ -41,6 +41,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/admin/perangkat/{id}/cabut", post(cabut))
         .merge(crate::api_akses::routes())
         .merge(crate::dua_langkah::routes())
+        .merge(crate::kabar::routes())
 }
 
 // ---------- sesi ----------

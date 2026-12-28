@@ -85,6 +85,9 @@ fun RepairScreen(model: StoreViewModel) {
     val results by remember(query, stage, limit) {
         model.repairs.tickets(query, stage, limit + 1)
     }.collectAsStateWithLifecycle(null)
+    val ready by model.repairs.ready.collectAsStateWithLifecycle(emptyList())
+    var toTell by rememberSaveable { mutableStateOf(false) }
+    val due = ready.filter { newsDue(it.ticket.readyAt, it.told, System.currentTimeMillis()) != null }.map { it.ticket }
     val stageCounts by model.repairs.stageCounts.collectAsStateWithLifecycle(emptyList())
     androidx.activity.compose.BackHandler(enabled = active != null && !newTicket) { active = null }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -92,23 +95,27 @@ fun RepairScreen(model: StoreViewModel) {
         Row(Modifier.fillMaxSize()) {
             if (wide || active == null) {
                 Column(Modifier.weight(1f).padding(horizontal = Space.lg).padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    SearchRow(query, { query = it }, "Cari tiket, nama, telepon",
+                    SearchRow(query, { query = it; toTell = false }, "Cari tiket, nama, telepon",
                         actionLabel = "Tiket baru", onAction = { model.clearError(); newTicket = true })
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         item {
-                            FilterChip(selected = stage == null, onClick = { stage = null },
+                            FilterChip(selected = stage == null && !toTell, onClick = { stage = null; toTell = false },
                                 label = { Text("Semua (${stageCounts.sumOf { it.n }})") })
+                        }
+                        if (due.isNotEmpty() || toTell) item {
+                            FilterChip(selected = toTell, onClick = { toTell = !toTell; stage = null; query = "" }, label = { Text("Perlu dikabari (${due.size})") })
                         }
                         items(Stage.entries.toList()) { option ->
                             val n = stageCounts.firstOrNull { it.stage == option.name }?.n ?: 0
-                            FilterChip(selected = stage == option, onClick = { stage = option }, label = { Text("${option.label} ($n)") })
+                            FilterChip(selected = stage == option, onClick = { stage = option; toTell = false }, label = { Text("${option.label} ($n)") })
                         }
                     }
-                    val rows = results
+                    val rows = if (toTell) due else results
                     if (rows == null) LoadingList(5, Modifier.padding(top = Space.md))
                     else LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                         if (rows.isEmpty()) item {
-                            if (query.isBlank() && stage == null) EmptyState(Icons.Default.Add, "Belum ada tiket servis",
+                            if (toTell) EmptyState(Icons.Default.Call, "Semua pelanggan sudah dikabari", "Servis yang siap diambil muncul di sini sampai pelanggannya dikabari.")
+                            else if (query.isBlank() && stage == null) EmptyState(Icons.Default.Add, "Belum ada tiket servis",
                                 "Terima barang pelanggan untuk membuat nomor servis dan label.", actionLabel = "Tiket baru",
                                 onAction = { model.clearError(); newTicket = true })
                             else EmptyState(Icons.Default.Search, "Tiket tidak ditemukan", "Ubah nama, nomor, atau pilih tahap lain.")
@@ -199,6 +206,41 @@ private fun InfoBlock(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** Pesan siap diambil: membuka WhatsApp di HP ini dengan isi terisi, lalu bertanya apakah sudah terkirim. */
+@Composable
+private fun CustomerNews(model: StoreViewModel, t: Ticket, held: Long, ready: Boolean) {
+    val context = LocalContext.current
+    val store by model.receiptSettings.collectAsStateWithLifecycle(null)
+    val all by model.repairs.ready.collectAsStateWithLifecycle(null)
+    var opened by rememberSaveable(t.id) { mutableStateOf(false) }
+    val told = all?.firstOrNull { it.ticket.id == t.id }?.told
+    val number = whatsappNumber(t.phone)
+    InfoBlock("Kabar pelanggan") {
+        Text(told?.let { "Terakhir dikabari ${dateFormat.format(Instant.ofEpochMilli(it))}" } ?: "Pelanggan belum dikabari.",
+            style = MaterialTheme.typography.bodyMedium)
+        if (number == null) {
+            Text("Nomor ini bukan nomor WhatsApp. Kabari lewat telepon.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = { model.newsSent(t) {} }, enabled = !model.busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) { Text("Sudah dikabari") }
+        }
+        else if (opened) {
+            Text("Pesan sudah terkirim di WhatsApp?", style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Button(onClick = { model.newsSent(t) { opened = false } }, enabled = !model.busy,
+                    modifier = Modifier.weight(1f).heightIn(min = Space.tap)) { Text("Sudah") }
+                OutlinedButton(onClick = { opened = false }, modifier = Modifier.weight(1f).heightIn(min = Space.tap)) { Text("Belum") }
+            }
+        } else OutlinedButton(onClick = {
+            val message = newsMessage(t, store ?: return@OutlinedButton, held, System.currentTimeMillis())
+            val link = Uri.parse("https://wa.me/$number").buildUpon().appendQueryParameter("text", message).build()
+            opened = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link)) }.isSuccess
+        }, enabled = ready && store != null && all != null, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) {
+            Text(if (told == null) "Kirim lewat WhatsApp" else "Kirim WhatsApp lagi")
+        }
+    }
+}
+
 @Composable
 private fun TicketDetail(model: StoreViewModel, t: Ticket, claim: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
@@ -284,6 +326,7 @@ private fun TicketDetail(model: StoreViewModel, t: Ticket, claim: () -> Unit, cl
                     }
                 }
             }
+            if (stage == Stage.READY) CustomerNews(model, t, held, ready = loadedHeld != null)
             InfoBlock("Barang dan keluhan") {
                 Text(t.device, style = MaterialTheme.typography.titleMedium)
                 Text(t.complaint, style = MaterialTheme.typography.bodyMedium)

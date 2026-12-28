@@ -50,6 +50,6 @@ export function stockStatus(p) {
   if (p.minimum > 0 && p.available <= p.minimum) return 'menipis'
   return 'aman'
 }
-/** Saran beli sampai dua kali stok minimum, dibulatkan ke satuan utuh. */
-export const suggestBuy = (p) => (stockStatus(p) === 'aman' ? 0 : Math.max(100, Math.ceil((p.minimum * 2 - Math.max(0, p.available)) / 100) * 100))
+/** Saran beli dihitung server dari kecepatan jual dan stok minimum (suggest_buy di queries.rs). */
+export const suggestBuy = (p) => p.buy ?? 0
 export const lineItems = (s) => (s.lines?.length ? s.lines[0].name + (s.lines.length > 1 ? ` +${s.lines.length - 1} barang` : ` · ${qtyUnit(s.lines[0].quantity, s.lines[0].unit)}`) : 'Tanpa barang')

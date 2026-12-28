@@ -56,6 +56,10 @@ interface RepairDao {
             OR instr(lower(COALESCE(tempNumber, '')), lower(:query)) > 0 OR instr(lower(customer), lower(:query)) > 0 OR instr(phone, :query) > 0)
         ORDER BY createdAt DESC, id LIMIT :limit""")
     fun tickets(query: String, stage: String, limit: Int): Flow<List<Ticket>>
+    @Query("""SELECT t.*, MAX(a.createdAt) AS told FROM Ticket t
+        LEFT JOIN AuditEvent a ON a.referenceId = t.id AND a.description LIKE '%$NEWS_MARK%'
+        WHERE t.stage = 'READY' GROUP BY t.id ORDER BY COALESCE(t.stageChangedAt, t.createdAt), t.id""")
+    fun ready(): Flow<List<ReadyTicket>>
     @Query("SELECT * FROM Ticket WHERE id=:id")
     fun observeTicket(id: String): Flow<Ticket?>
     @Query("SELECT * FROM Ticket WHERE id=:id")

@@ -1,0 +1,8 @@
+[Unit]
+Description=Ringkasan harian AJT POS pukul 21.30 WIB
+
+[Timer]
+OnCalendar=*-*-* 21:30:00 Asia/Jakarta
+
+[Install]
+WantedBy=timers.target

@@ -63,6 +63,19 @@ Keputusan Tuan 2026-12-27 15:29 dan 15:34 WIB (lewat Joko, tugas T16).
 - Izin baru `kas` dan `retur` diberikan sekali ke semua peran yang boleh jualan, lalu diatur dari web admin.
 - Penjualan bersih di laporan = penjualan dikurangi retur pada hari retur terjadi.
 
+## Kabar pelanggan, saran belanja, dan ringkasan harian
+
+- **Kabar pelanggan** (`kabar.rs`, `Kabar.kt`, aturan dan kalimatnya harus sama): servis berstatus Siap diambil ditagih
+  untuk dikabari saat siap, lalu lagi setelah 7 dan 30 hari. Pesan dikirim orang dari WhatsApp-nya sendiri lewat tautan
+  `wa.me`; WhatsApp tidak memberi tahu apakah pesannya terkirim, jadi orangnya ditanya lalu dicatat sebagai baris
+  `AuditEvent` "Pelanggan dikabari: …". Baris itu ikut sinkron, sehingga HP dan web tidak menagih dua kali.
+  Pengiriman tanpa disentuh orang perlu WhatsApp Business Platform resmi; belum dibuat.
+- **Saran belanja** (`suggest_buy` di `queries.rs`): dibeli bila habis, menipis, atau tinggal cukup 7 hari menurut penjualan
+  dan pemakaian servis 30 hari terakhir; jumlahnya cukup untuk 14 hari, paling sedikit dua kali stok minimum. Dikelompokkan
+  menurut pemasok pada barang masuk terakhir.
+- **Ringkasan harian**: `ajt-admin ringkasan-harian` (hanya membaca, tidak menyentuh skema) dikirim `ops/ringkasan-harian.sh`
+  ke HP pemilik pukul 21.30 oleh `ajt-pos-ringkasan.timer`. Bila gagal dibuat, yang terkirim adalah pesan gagal.
+
 ## Migrasi
 
 - Server: hanya ADD COLUMN / CREATE ... IF NOT EXISTS + backfill `_rev`. Cadangan pg_dump sebelum deploy. Sinkron lama tetap diterima.

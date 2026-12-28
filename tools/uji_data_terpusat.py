@@ -472,6 +472,52 @@ def main():
     any_entry = next(iter(a.state["CashEntry"]))
     check("catatan kas tidak bisa dihapus", ok1(a, "pemilik-uji", [{"t": "CashEntry", "op": "d", "k": [any_entry[0]], "base": a.rev[("CashEntry", any_entry)]}])["status"] == "ditolak")
 
+    # 9c) Kabar pelanggan: kapan harus dikabari, isi pesan WhatsApp, dan catatan "sudah dikirim" dari web maupun HP.
+    print("Kabar pelanggan dan servis lama belum diambil")
+    HARI = 86400000
+    def siap(phone, hari, price=150000, cancelled=0):
+        i = str(uuid.uuid4())
+        x = ok1(a, "kasir1", [ins("Ticket", {"id": i, "customer": "Dewi", "phone": phone, "address": "", "device": "Radio", "complaint": "mati", "createdAt": now() - (hari + 1) * HARI,
+            "stage": "READY", "stageChangedAt": now() - hari * HARI, "price": price, "technician": "", "cancelled": cancelled, "revision": 0})])
+        assert x["status"] == "diterima", x
+        return i
+    kabar = lambda i: next((x for x in admin.get("/api/admin/kabar")[1].get("items", []) if x["ticket"]["id"] == i), {})
+    k_baru, k_lama, k_tua, k_batal = siap("0812-3456-7890", 0), siap("+62 812 3456 7891", 8), siap("0800", 31), siap("081234567892", 1, 0, 1)
+    ok1(a, "kasir1", [kas("kasir1", "DP", 50000, k_baru)])
+    x = kabar(k_baru)
+    check("servis siap langsung perlu dikabari", x.get("jenis") == "siap" and x["wa"] == "6281234567890", x)
+    check("isi pesan memuat nomor servis, biaya, DP, dan sisa", x and all(p in x["teks"] for p in ["Dewi", "Radio", x["ticket"]["number"], "Rp150.000", "Rp50.000", "Sisa bayar: Rp100.000"]), x)
+    x = kabar(k_lama)
+    check("lewat 7 hari menjadi pengingat", x.get("jenis") == "ingat7" and x["hari"] == 8 and x["wa"] == "6281234567891" and "8 hari" in x["teks"], x)
+    x = kabar(k_tua)
+    check("lewat 30 hari, nomor tidak lengkap tidak diberi tautan", x.get("jenis") == "ingat30" and x["wa"] is None, x)
+    x = kabar(k_batal)
+    check("servis batal: pesan tanpa biaya", x.get("jenis") == "siap" and "Biaya" not in x["teks"] and "tidak jadi" in x["teks"], x)
+    st, r = admin.post(f"/api/admin/servis/{k_baru}/kabar", {})
+    x = kabar(k_baru)
+    check("ditandai terkirim dari web: tidak ditagih lagi", st == 200 and x["jenis"] is None and x["terakhir"], (st, r, x))
+    ok1(b, "kasir1", [ins("AuditEvent", {"id": str(uuid.uuid4()), "operatorId": "kasir1", "operatorName": "kasir1", "referenceId": k_lama,
+        "description": f"{k_lama} · Pelanggan dikabari: pengingat 7 hari", "createdAt": now()})])
+    check("ditandai terkirim dari HP: tidak ditagih lagi", kabar(k_lama).get("jenis", "x") is None, kabar(k_lama))
+    a.pull()
+    check("HP menerima catatan kabar dari web", any(v["referenceId"] == k_baru and "Pelanggan dikabari" in v["description"] for v in a.state["AuditEvent"].values()))
+    check("kabar untuk servis yang belum siap ditolak", admin.post(f"/api/admin/servis/{tk}/kabar", {})[0] == 400)
+    check("daftar kabar butuh login", call("GET", "/api/admin/kabar")[0] == 401)
+
+    # 9d) Saran belanja dari kecepatan jual, dengan pemasok terakhir.
+    print("Saran belanja")
+    laku = str(uuid.uuid4())
+    mv = lambda q, kind, ref: ins("StockMovement", {"id": str(uuid.uuid4()), "productId": laku, "quantityDelta": q, "kind": kind, "referenceId": ref, "operatorId": "pemilik-uji", "createdAt": now()})
+    rc = str(uuid.uuid4())
+    x = ok1(a, "pemilik-uji", [ins("Product", {"id": laku, "name": "Uji Laku " + laku[:6], "category": "Uji", "unit": "PCS", "price": 1000, "averageCost": 500, "minimum": 0, "barcode": None, "purchaseUnit": None, "purchaseFactor": None}),
+        ins("StockReceipt", {"id": rc, "productId": laku, "quantity": 10000, "amountPaid": 50000, "supplier": "Toko Sumber", "operatorId": "pemilik-uji", "createdAt": now(), "priorCost": 0, "reversalReason": None}), mv(10000, "BARANG MASUK", rc)])
+    assert x["status"] == "diterima", x
+    barang_laku = lambda: next(i for i in admin.get("/api/admin/stok")[1]["items"] if i["id"] == laku)
+    check("belum laku: tidak disarankan beli", barang_laku().get("buy") == 0, barang_laku())
+    ok1(a, "kasir1", sale_changes("kasir1", laku, qty=7000)[1])
+    x = barang_laku()
+    check("laku 70 dalam 7 hari, sisa 30: beli 110 dari pemasok terakhir", x.get("sold30") == 7000 and x["buy"] == 11000 and x["supplier"] == "Toko Sumber", x)
+
     # 10) Dua klien melihat data yang sama.
     a.pull(); b.pull()
     same = all(a.state[t] == b.state[t] for t in set(a.state) | set(b.state))

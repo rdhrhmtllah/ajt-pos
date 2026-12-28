@@ -9,6 +9,8 @@ mod db;
 mod dua_langkah;
 mod fmt;
 mod hp;
+mod harian;
+mod kabar;
 mod kas;
 mod pusat;
 mod queries;
@@ -27,16 +29,20 @@ fn usage() -> ! {
                                   AJT_ENROLL_KEY_FILE = kunci pendaftaran otomatis HP (bawaan: ~/.config/ajt-pos-admin/enroll.key)
   ajt-admin user add NAMA         sandi dibaca dari stdin (minimal 10 karakter)
   ajt-admin user list
+  ajt-admin ringkasan-harian      cetak ringkasan toko hari ini (dikirim ke HP pemilik oleh timer)
   ajt-admin pair-code             buat kode pairing HP (berlaku 10 menit)"
     );
     std::process::exit(2)
 }
 
-pub async fn connect(url: &str, max: usize) -> Result<Pool, String> {
+pub async fn connect(url: &str, max: usize, prepare: bool) -> Result<Pool, String> {
     let cfg: tokio_postgres::Config = url.parse().map_err(|e| format!("DATABASE_URL tidak valid: {e}"))?;
     let mgr = Manager::from_config(cfg, tokio_postgres::NoTls, ManagerConfig { recycling_method: RecyclingMethod::Fast });
     let pool = Pool::builder(mgr).max_size(max).build().map_err(|e| e.to_string())?;
     let client = pool.get().await.map_err(|e| format!("tidak bisa terhubung ke database: {e}"))?;
+    if !prepare {
+        return Ok(pool);
+    }
     client.batch_execute(&db::schema_sql()).await.map_err(|e| format!("membuat skema: {e:?}"))?;
     client.batch_execute(akses::SCHEMA).await.map_err(|e| format!("skema akun: {e:?}"))?;
     client.batch_execute(dua_langkah::SCHEMA).await.map_err(|e| format!("skema dua langkah: {e:?}"))?;
@@ -54,7 +60,8 @@ async fn main() {
         eprintln!("DATABASE_URL belum diatur");
         std::process::exit(2)
     });
-    let pool = match connect(&url, 4).await {
+    // Ringkasan hanya membaca, jadi tidak menyentuh skema yang sedang dipakai server.
+    let pool = match connect(&url, 4, args.first().map(String::as_str) != Some("ringkasan-harian")).await {
         Ok(p) => p,
         Err(e) => {
             eprintln!("{e}");
@@ -110,6 +117,13 @@ async fn main() {
                 println!("{u}");
             }
         }
+        ["ringkasan-harian"] => match harian::text(&**db, auth::now_ms()).await {
+            Ok(t) => println!("{t}"),
+            Err(e) => {
+                eprintln!("ringkasan gagal: {e}");
+                std::process::exit(1)
+            }
+        },
         ["pair-code"] => {
             let (code, _) = auth::create_pair_code(&**db, "cli").await.expect("kode pairing");
             println!("{code}");

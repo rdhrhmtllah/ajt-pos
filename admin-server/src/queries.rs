@@ -107,6 +107,23 @@ pub struct StockRow {
     pub decimal: bool,
     pub available: i64,
     pub low: bool,
+    /// Terjual dan terpakai servis 30 hari terakhir (dikurangi retur dan nota batal), pemasok terakhir, dan saran jumlah beli.
+    pub sold30: i64,
+    pub supplier: String,
+    pub buy: i64,
+}
+
+/// Saran beli, satuan utuh. Dibeli bila stok habis atau menipis, atau tinggal cukup untuk 7 hari menurut kecepatan jual;
+/// jumlahnya sampai cukup 14 hari, paling sedikit dua kali stok minimum. [days] = umur data barang, 7 sampai 30 hari.
+fn suggest_buy(available: i64, minimum: i64, sold: i64, days: i64) -> i64 {
+    let (have, sold, days) = (available.max(0), sold.max(0), days.clamp(7, 30));
+    let low = available <= 0 || (minimum > 0 && available <= minimum);
+    if !low && have * days > sold * 7 {
+        return 0;
+    }
+    let target = ((sold * 14 + days - 1) / days).max(minimum * 2);
+    let units = ((target - have).max(0) + 99) / 100 * 100;
+    if low { units.max(100) } else { units }
 }
 
 const INVENTORY: &str = r#"SELECT p.id, p.name, p.category, p.unit, COALESCE(p.barcode,''), p.price, p."averageCost", p.minimum,
@@ -114,7 +131,12 @@ const INVENTORY: &str = r#"SELECT p.id, p.name, p.category, p.unit, COALESCE(p.b
     COALESCE((SELECT SUM(COALESCE(r.consumed, r.quantity)) FROM "RepairPart" r JOIN "Ticket" t ON t.id = r."ticketId"
         WHERE r."productId" = p.id AND t.stage <> 'COLLECTED'), 0)::bigint,
     CASE p.unit WHEN 'PCS' THEN false WHEN 'METER' THEN true
-        ELSE COALESCE((SELECT u."allowsDecimal" <> 0 FROM "UnitDef" u WHERE u.code = p.unit), false) END
+        ELSE COALESCE((SELECT u."allowsDecimal" <> 0 FROM "UnitDef" u WHERE u.code = p.unit), false) END,
+    COALESCE((SELECT -SUM(m."quantityDelta") FROM "StockMovement" m WHERE m."productId" = p.id AND (m.kind ILIKE '%JUAL%' OR m.kind IN ('SERVIS','RETUR'))
+        AND m."createdAt" >= (extract(epoch FROM now()) * 1000)::bigint - 30 * 86400000::bigint), 0)::bigint,
+    COALESCE(((extract(epoch FROM now()) * 1000)::bigint - (SELECT MIN(m."createdAt") FROM "StockMovement" m WHERE m."productId" = p.id)) / 86400000, 0)::bigint,
+    COALESCE((SELECT r.supplier FROM "StockReceipt" r WHERE r."productId" = p.id AND r."reversalReason" IS NULL AND COALESCE(r.supplier,'') <> ''
+        ORDER BY r."createdAt" DESC LIMIT 1), '')
     FROM "Product" p"#;
 
 fn stock_row(r: &Row) -> StockRow {
@@ -134,6 +156,9 @@ fn stock_row(r: &Row) -> StockRow {
         decimal: r.get(10),
         available,
         low: available <= 0 || (minimum > 0 && available <= minimum),
+        sold30: r.get::<_, i64>(11).max(0),
+        supplier: r.get(13),
+        buy: suggest_buy(available, minimum, r.get(11), r.get(12)),
     }
 }
 
@@ -595,6 +620,12 @@ pub async fn all_tickets(db: &impl GenericClient, limit: i64) -> Result<Vec<Tick
     Ok(db.query(&sql, &[&limit]).await?.iter().map(ticket_row).collect())
 }
 
+/// Barang servis yang menunggu diambil, termasuk servis yang batal, paling lama dulu.
+pub async fn ready_tickets(db: &impl GenericClient) -> Result<Vec<TicketRow>, Error> {
+    let sql = format!(r#"{TICKET} WHERE stage = 'READY' ORDER BY COALESCE("stageChangedAt","createdAt")"#);
+    Ok(db.query(&sql, &[]).await?.iter().map(ticket_row).collect())
+}
+
 /// Nilai modal suku cadang yang ditahan tiket yang belum diambil.
 pub async fn reserved_value(db: &impl GenericClient) -> Result<i64, Error> {
     let r = db
@@ -788,4 +819,20 @@ pub async fn user_rows(db: &impl GenericClient) -> Result<Vec<UserRow>, Error> {
         .iter()
         .map(|r| UserRow { name: r.get(0), created_at: r.get(1), sessions: r.get(2) })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::suggest_buy;
+
+    #[test]
+    fn saran_beli_mengikuti_kecepatan_jual() {
+        assert_eq!(suggest_buy(10_000, 0, 0, 30), 0, "tidak laku dan masih ada");
+        assert_eq!(suggest_buy(3_000, 0, 7_000, 1), 11_000, "barang baru dihitung paling sedikit 7 hari");
+        assert_eq!(suggest_buy(3_000, 0, 3_000, 30), 0, "cukup untuk 30 hari");
+        assert_eq!(suggest_buy(600, 0, 3_000, 30), 800, "sisa 6 hari, isi sampai 14 hari");
+        assert_eq!(suggest_buy(200, 500, 0, 30), 800, "menipis tanpa penjualan: dua kali minimum");
+        assert_eq!(suggest_buy(0, 0, 0, 30), 100, "habis tanpa minimum: satu");
+        assert_eq!(suggest_buy(-300, 100, 50, 30), 200, "stok minus dihitung nol");
+    }
 }

@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte'
   import Sheet from './Sheet.svelte'
   import Status from './Status.svelte'
+  import Kabar from './Kabar.svelte'
   import { get } from './api.js'
   import { rp, qtyUnit, when, dateFull, daysSince, stage, STAGES } from './fmt.js'
   let { version, now, id = '', q: query = {} } = $props()
@@ -61,6 +62,8 @@
   <div><span>Menunggu persetujuan</span><b>{rp(sumBy('WAITING'))}</b><small>harga sudah disampaikan</small></div>
   <div><span>Diambil bulan ini</span><b>{rp(data.collected_month.income)}</b><small>{data.collected_month.count} perangkat</small></div>
 </section>
+
+<Kabar {version} {now} onopen={choose} onsent={load} />
 
 <div class="toolbar">
   <div class="chips" role="group" aria-label="Tahap">

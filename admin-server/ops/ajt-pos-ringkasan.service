@@ -1,0 +1,7 @@
+[Unit]
+Description=Ringkasan harian AJT POS ke HP pemilik
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/ajt-pos-admin/db.env
+ExecStart=%h/services/ajt-pos-admin/ringkasan-harian.sh

@@ -307,6 +307,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         done()
     }
 
+    fun newsSent(ticket: Ticket, done: () -> Unit) = runAction {
+        repairs.newsSent(ticket.id, staff())
+        notice = "Kabar ke ${ticket.customer} tercatat"
+        done()
+    }
+
     fun createTicket(id: String, name: String, phone: String, address: String, device: String,
                      complaint: String, deposit: String = "", depositMethod: String = CASH_METHOD, warrantyOf: String? = null,
                      done: () -> Unit) = runAction {

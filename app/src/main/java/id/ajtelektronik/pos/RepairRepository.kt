@@ -20,6 +20,7 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
     private val dao = db.repairs()
     fun tickets(query: String, stage: Stage?, limit: Int) = dao.tickets(query.trim(), stage?.name.orEmpty(), limit)
     val stageCounts = dao.stageCounts()
+    val ready = dao.ready()
     fun oldest(stage: Stage, limit: Int) = dao.oldest(stage.name, limit)
     fun observeTicket(id: String) = dao.observeTicket(id)
     fun parts(id: String) = dao.parts(id)
@@ -178,6 +179,13 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
                 log(operator, t.id, Stage.valueOf(next.stage).label + detail)
             }
         }
+    }
+
+    /** Dicatat setelah petugas menyatakan pesannya terkirim; aplikasi tidak bisa mengetahuinya sendiri. */
+    suspend fun newsSent(id: String, operator: Staff) = db.event("kabar", operator.id) {
+        val t = requireNotNull(dao.ticket(id)) { "Tiket tidak ditemukan." }
+        require(t.stage == Stage.READY.name) { "Servis ini tidak sedang menunggu diambil." }
+        log(operator, id, "$NEWS_MARK: ${newsStep(t.readyAt, System.currentTimeMillis()).label}")
     }
 
     private suspend fun log(operator: Staff, ticket: String, text: String) {
