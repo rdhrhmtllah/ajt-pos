@@ -55,6 +55,23 @@ class KabarTest {
             "DP Rp50.000 dikembalikan saat barang diambil.\n\nTerima kasih.", cancelled)
     }
 
+    /** Isi nota WhatsApp harus sama angkanya dengan struk cetak. */
+    @Test fun serviceNoteAsMessage() = runBlocking {
+        val store = ReceiptSettings(storeName = "AJT Elektronik", address = "Jl. Yos Sudarso", footer = "Terima kasih", serviceWarranty = "30 hari")
+        val intake = serviceNoteMessage(ReceiptContent.Service(ticket.copy(stage = Stage.RECEIVED.name, price = null), false, "Rina", 50_000), store)
+        assertEquals("*AJT Elektronik*\nJl. Yos Sudarso\n\n*Nota penerimaan servis*\nNo. servis: *SV-00012*\nTanggal: 01/01/1970 07:00\nPelanggan: Dewi\n" +
+            "Barang: Radio\nKeluhan: Mati\nPetugas: Rina\n\nDP diterima: Rp50.000\n\nSimpan pesan ini dan tunjukkan nomor servisnya saat mengambil barang.\n\nTerima kasih", intake)
+        val done = ticket.copy(stage = Stage.COLLECTED.name, pickedAt = 0, cash = 100_000, paymentMethod = QRIS_METHOD)
+        val pickup = serviceNoteMessage(ReceiptContent.Service(done, true, "Rina", 50_000), store)
+        assertTrue(pickup, "Biaya servis: Rp150.000\nDP sudah dibayar: Rp50.000\n*Dibayar saat pengambilan: Rp100.000* ($QRIS_METHOD)\nGaransi servis: 30 hari" in pickup)
+        val over = serviceNoteMessage(ReceiptContent.Service(done.copy(price = 30_000, cash = 0), true, "Rina", 50_000), store)
+        assertTrue(over, "DP dikembalikan: Rp20.000" in over && "pengambilan: Rp0*" in over)
+        val void = serviceNoteMessage(ReceiptContent.Service(done.copy(price = 0, cash = 0, cancelled = true), true, "Rina"), store)
+        assertTrue(void, "Servis dibatalkan" in void && "Garansi" !in void)
+        val temporary = serviceNoteMessage(ReceiptContent.Service(ticket.copy(number = null, tempNumber = "S-A-0001"), false, "Rina"), store)
+        assertTrue(temporary, "S-A-0001* (sementara, nomor resmi menyusul)" in temporary)
+    }
+
     @Test fun sentNewsIsRememberedForTheTicket() = runBlocking {
         repairs.create("AJT-9", "Dewi", "081234567890", "Alamat", "Radio", "Mati", staff)
         try { repairs.newsSent("AJT-9", staff); fail("belum siap diambil") } catch (_: IllegalArgumentException) { }

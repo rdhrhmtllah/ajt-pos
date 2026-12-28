@@ -233,8 +233,7 @@ private fun CustomerNews(model: StoreViewModel, t: Ticket, held: Long, ready: Bo
             }
         } else OutlinedButton(onClick = {
             val message = newsMessage(t, store ?: return@OutlinedButton, held, System.currentTimeMillis())
-            val link = Uri.parse("https://wa.me/$number").buildUpon().appendQueryParameter("text", message).build()
-            opened = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link)) }.isSuccess
+            opened = openWhatsapp(context, number, message)
         }, enabled = ready && store != null && all != null, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) {
             Text(if (told == null) "Kirim lewat WhatsApp" else "Kirim WhatsApp lagi")
         }

@@ -188,6 +188,11 @@ class RepairRepository(private val db: StoreDatabase, private val store: StoreRe
         log(operator, id, "$NEWS_MARK: ${newsStep(t.readyAt, System.currentTimeMillis()).label}")
     }
 
+    /** Nota dibuka di WhatsApp; terkirim atau tidaknya hanya terlihat di WhatsApp petugas. */
+    suspend fun noteOpened(id: String, pickup: Boolean, operator: Staff) = db.event("nota-wa", operator.id) {
+        log(operator, id, "Nota ${if (pickup) "pengambilan" else "penerimaan"} dibuka di WhatsApp")
+    }
+
     private suspend fun log(operator: Staff, ticket: String, text: String) {
         db.dao().insertAudit(AuditEvent(UUID.randomUUID().toString(), operator.id, operator.name, ticket,
             "$ticket · $text", System.currentTimeMillis()))

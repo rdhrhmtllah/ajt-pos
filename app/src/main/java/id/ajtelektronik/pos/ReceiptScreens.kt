@@ -290,6 +290,13 @@ internal fun ServiceReceiptScreen(model: StoreViewModel, request: PrintRequest, 
                     AmountRow("Kembalian", moneyLabel(requireNotNull(content.ticket.cash) - maxOf(price - content.deposit, 0)), emphasis = true)
                     if (content.deposit > price) AmountRow("DP dikembalikan", moneyLabel(content.deposit - price), emphasis = true)
                 }
+                val context = LocalContext.current
+                val settings by model.receiptSettings.collectAsStateWithLifecycle()
+                val number = whatsappNumber(content.ticket.phone)
+                Button(onClick = { if (number != null && openWhatsapp(context, number, serviceNoteMessage(content, settings))) model.noteOpened(content) },
+                    enabled = number != null && !model.busy, modifier = Modifier.fillMaxWidth().heightIn(min = Space.tap)) {
+                    Text(if (number != null) "Kirim nota lewat WhatsApp" else "Nomor pelanggan bukan WhatsApp")
+                }
                 ReceiptPrintSection(model, request)
             }
         }

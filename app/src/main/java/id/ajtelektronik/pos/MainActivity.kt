@@ -307,6 +307,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         done()
     }
 
+    internal fun noteOpened(content: ReceiptContent.Service) = runAction { repairs.noteOpened(content.ticket.id, content.pickup, staff()) }
+
     fun newsSent(ticket: Ticket, done: () -> Unit) = runAction {
         repairs.newsSent(ticket.id, staff())
         notice = "Kabar ke ${ticket.customer} tercatat"

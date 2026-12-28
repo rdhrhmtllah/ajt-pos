@@ -1,6 +1,11 @@
 package id.ajtelektronik.pos
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.room.Embedded
+import java.time.Instant
+import java.time.format.DateTimeFormatter
 
 /**
  * Kabar pelanggan lewat WhatsApp saat servis siap diambil. Dikirim petugas dari WhatsApp di HP-nya; setelah dikonfirmasi
@@ -57,3 +62,46 @@ internal fun newsMessage(t: Ticket, store: ReceiptSettings, held: Long, now: Lon
     }
     return listOf("Halo Kak ${t.customer.trim()}, $opening", details.joinToString("\n"), "Terima kasih.").filter { it.isNotEmpty() }.joinToString("\n\n")
 }
+
+private val noteDate = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm").withZone(storeZone)
+
+/** Nota servis (penerimaan atau pengambilan) sebagai teks WhatsApp; isinya sama dengan struk cetak. */
+internal fun serviceNoteMessage(content: ReceiptContent.Service, store: ReceiptSettings): String {
+    val t = content.ticket
+    val head = listOf("*${store.storeName}*", store.address.trim(), store.phone.trim())
+    val facts = buildList {
+        add(if (content.pickup) "*Nota pengambilan servis*" else "*Nota penerimaan servis*")
+        add("No. servis: *${t.displayNumber}*" + if (t.numberFinal) "" else " (sementara, nomor resmi menyusul)")
+        if (t.number != null && t.tempPrinted == 1L && t.tempNumber != null) add("Pengganti nomor sementara ${t.tempNumber}")
+        add("Tanggal: ${noteDate.format(Instant.ofEpochMilli(if (content.pickup) requireNotNull(t.pickedAt) else t.createdAt))}")
+        add("Pelanggan: ${t.customer.trim()}")
+        add("Barang: ${t.device.trim()}")
+        add("Keluhan: ${t.complaint.trim()}")
+        add("${if (content.pickup) "Kasir" else "Petugas"}: ${content.staff}")
+    }
+    val money = buildList {
+        if (t.cancelled) add("Servis dibatalkan")
+        if (!content.pickup) {
+            t.estimate?.let { add("Estimasi biaya: ${moneyLabel(it)}") }
+            if (content.deposit > 0) add("DP diterima: ${moneyLabel(content.deposit)}")
+        } else {
+            val price = requireNotNull(t.price)
+            add("Biaya servis: ${moneyLabel(price)}")
+            if (content.deposit > 0) add("DP sudah dibayar: ${moneyLabel(content.deposit)}")
+            if (content.deposit > price) add("DP dikembalikan: ${moneyLabel(content.deposit - price)}")
+            add("*Dibayar saat pengambilan: ${moneyLabel(maxOf(price - content.deposit, 0))}* (${t.paymentMethod ?: CASH_METHOD})")
+            if (!t.cancelled && store.serviceWarranty.isNotBlank()) add("Garansi servis: ${store.serviceWarranty.trim()}")
+        }
+    }
+    val closing = buildList {
+        if (!content.pickup) add("Simpan pesan ini dan tunjukkan nomor servisnya saat mengambil barang.")
+        if (store.openHours.isNotBlank()) add("Jam buka: ${store.openHours.trim()}")
+    }
+    return listOf(head, facts, money, closing, listOf(store.footer.trim()))
+        .map { part -> part.filter { it.isNotBlank() }.joinToString("\n") }.filter { it.isNotEmpty() }.joinToString("\n\n")
+}
+
+/** Buka WhatsApp di HP ini dengan pesan terisi. False bila tidak ada aplikasi yang bisa membukanya. */
+internal fun openWhatsapp(context: Context, number: String, message: String): Boolean = runCatching {
+    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number").buildUpon().appendQueryParameter("text", message).build()))
+}.isSuccess
