@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val testEnvironment = environmentForTest
     private val database = Room.databaseBuilder(application, StoreDatabase::class.java, testEnvironment?.name ?: "ajt-pos.db")
-        .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9)
+        .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10)
         .apply {
             // Trigger antrean sinkron dipasang ulang setiap database dibuka selama HP terhubung ke server pusat.
             if (testEnvironment == null) addCallback(object : androidx.room.RoomDatabase.Callback() {
@@ -220,7 +220,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         val days = database.dao().receiptSettings()?.returnDays ?: DEFAULT_RETURN_DAYS
         database.dao().saveReceiptSettings(settings.copy(returnDays = days, storeName = settings.storeName.trim().ifBlank { DEFAULT_RECEIPT_NAME },
             address = settings.address.trim(), phone = settings.phone.trim(), footer = settings.footer.trim(),
-            openHours = settings.openHours.trim(), serviceWarranty = settings.serviceWarranty.trim()))
+            openHours = settings.openHours.trim(), serviceWarranty = settings.serviceWarranty.trim(), website = settings.website.trim()))
         done()
     }
 

@@ -141,6 +141,9 @@ def receipt():
     pad = 4
     h58, height58, data58 = pack("ajt-logo-hitam", LOGO_VB, 384, 296, pad)
     h80, height80, data80 = pack("ajt-logo-hitam", LOGO_VB, 576, 448, pad)
+    # Struk ringkas (mock-struk-ringkas-final): logo 45% lebar kertas, 260 dari 576 titik; 58 mm sebanding 174 dari 384.
+    hs58, heights58, datas58 = pack("ajt-logo-hitam", LOGO_VB, 384, 174, 0)
+    hs80, heights80, datas80 = pack("ajt-logo-hitam", LOGO_VB, 576, 260, 0)
     write(KT / "ReceiptLogo.kt", f'''package id.ajtelektronik.pos
 
 import java.util.Base64
@@ -150,19 +153,23 @@ import java.util.Base64
  * 58 mm: kanvas 384 titik, logo 296 x {h58} titik (37 x {h58 / 8:.1f} mm).
  * 80 mm: kanvas 576 titik, logo 448 x {h80} titik (56 x {h80 / 8:.1f} mm).
  * Ruang kosong {pad} titik atas dan bawah. Bit 1 = titik hitam, bit tertinggi = kiri.
+ * Versi kecil untuk struk ringkas (45% lebar kertas, tanpa ruang kosong): 58 mm 174 x {hs58}, 80 mm 260 x {hs80} titik.
  * {GENERATED}
  */
 internal object ReceiptLogo {{
     private val narrow: ByteArray by lazy {{ Base64.getDecoder().decode(DATA_58) }}
     private val wide: ByteArray by lazy {{ Base64.getDecoder().decode(DATA_80) }}
+    private val narrowSmall: ByteArray by lazy {{ Base64.getDecoder().decode(DATA_58_SMALL) }}
+    private val wideSmall: ByteArray by lazy {{ Base64.getDecoder().decode(DATA_80_SMALL) }}
 
     /** Tinggi gambar (titik) untuk printer selebar [dots] titik. */
-    fun height(dots: Int): Int = if (dots >= 576) {height80} else {height58}
+    fun height(dots: Int, small: Boolean = false): Int =
+        if (small) (if (dots >= 576) {heights80} else {heights58}) else if (dots >= 576) {height80} else {height58}
 
     /** Baris gambar selebar [dots] titik (384 atau 576), logo di tengah. */
-    fun raster(dots: Int): ByteArray {{
+    fun raster(dots: Int, small: Boolean = false): ByteArray {{
         require(dots == 384 || dots == 576) {{ "Lebar printer $dots titik" }}
-        return (if (dots == 576) wide else narrow).copyOf()
+        return (if (small) (if (dots == 576) wideSmall else narrowSmall) else if (dots == 576) wide else narrow).copyOf()
     }}
 
     private const val DATA_58 =
@@ -170,6 +177,12 @@ internal object ReceiptLogo {{
 
     private const val DATA_80 =
 {data80}
+
+    private const val DATA_58_SMALL =
+{datas58}
+
+    private const val DATA_80_SMALL =
+{datas80}
 }}
 ''')
 

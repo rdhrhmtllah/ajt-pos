@@ -158,6 +158,14 @@ val migration8To9 = object : Migration(8, 9) {
     }
 }
 
+/** Gaya struk (GARIS/RINGKAS) dan alamat situs di setelan struk. */
+val migration9To10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE ReceiptSettings ADD COLUMN receiptStyle TEXT NOT NULL DEFAULT 'GARIS'")
+        db.execSQL("ALTER TABLE ReceiptSettings ADD COLUMN website TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 /** Kategori dan satuan yang sudah dipakai barang selalu tercatat di master (migrasi, pulihkan cadangan lama). */
 fun backfillMasters(db: SupportSQLiteDatabase) {
     db.execSQL("INSERT OR IGNORE INTO Category(name) SELECT DISTINCT TRIM(category) FROM Product WHERE TRIM(category) != ''")

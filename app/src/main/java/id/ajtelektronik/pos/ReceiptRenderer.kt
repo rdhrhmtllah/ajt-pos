@@ -23,7 +23,22 @@ internal data class ReceiptHeader(
     val footer: String = "",
     val hours: String = "",
     val warranty: String = "",
+    val style: ReceiptStyle = ReceiptStyle.LINES,
+    /** Alamat situs toko; dicetak di gaya ringkas setelah nomor WA. */
+    val website: String = "",
 )
+
+/** Gaya struk di Setelan > Printer struk. [code] disimpan di database. */
+internal enum class ReceiptStyle(val label: String, val code: String) {
+    LINES("Garis", "GARIS"), COMPACT("Ringkas", "RINGKAS");
+
+    companion object {
+        fun of(code: String?) = entries.firstOrNull { it.code == code } ?: LINES
+
+        /** Pilihan di web admin (Pengaturan > Toko): STANDARD atau COMPACT. */
+        fun ofServer(value: String?) = if (value == "COMPACT") COMPACT else LINES
+    }
+}
 
 internal sealed interface ReceiptContent {
     /** [replaces]: nomor nota sementara yang digantikan nota bernomor resmi ini (dicetak saat cetak ulang). */
@@ -49,7 +64,7 @@ internal enum class TestLength(val label: String, val items: Int) { SHORT("Pende
  * TEXT = baris teks; DOUBLE_RULE = garis dobel selebar isi; THICK_RULE = garis tebal selebar isi (di bawah judul bagian).
  * Garis dicetak sebagai gambar tipis, bukan blok hitam, supaya cetak tetap cepat (mock struk v13).
  */
-internal enum class LineStyle { TEXT, DOUBLE_RULE, THICK_RULE }
+internal enum class LineStyle { TEXT, DOUBLE_RULE, THICK_RULE, DASHED }
 
 /**
  * Satu baris struk. [indent] = kolom kosong di kiri (margin), selalu ukuran huruf biasa. [wide] = lebar ganda
@@ -65,13 +80,22 @@ internal data class ReceiptLine(
     val indent: Int = 0,
     val wide: Boolean = false,
     val style: LineStyle = LineStyle.TEXT,
+    /** Huruf kecil (Font B, 9 titik per huruf) untuk baris kedua kepala struk ringkas. */
+    val small: Boolean = false,
 ) {
-    /** Kolom kertas yang dipakai baris ini. */
-    val span get() = indent + text.length * (if (wide) 2 else 1)
+    /** Kolom kertas (Font A, 12 titik) yang dipakai baris ini. */
+    val span get() = indent + if (small) (text.length * SMALL_CELL + CELL - 1) / CELL else text.length * (if (wide) 2 else 1)
+
+    companion object {
+        const val CELL = 12
+        const val SMALL_CELL = 9
+    }
 }
 
 /** [logo] = cetak logo AJT (gambar 1-bit, [ReceiptLogo]) di atas baris pertama. */
-internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLine>, val logo: Boolean = false, val margin: Int = 0) {
+/** [smallLogo] = logo versi kecil (gaya ringkas); [lineSpacing] = jarak baris teks biasa dalam titik (null = bawaan printer). */
+internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLine>, val logo: Boolean = false, val margin: Int = 0,
+                                    val smallLogo: Boolean = false, val lineSpacing: Int? = null) {
     val contentWidth get() = columns - 2 * margin
 
     /** Tampilan teks polos untuk layar (pratinjau di aplikasi dan test). */
@@ -80,6 +104,7 @@ internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLin
         when {
             line.style == LineStyle.DOUBLE_RULE -> pad + "=".repeat(contentWidth)
             line.style == LineStyle.THICK_RULE -> pad + "#".repeat(contentWidth)
+            line.style == LineStyle.DASHED -> pad + "-".repeat(contentWidth)
             line.wide -> {
                 val parts = line.text.trim().split(Regex(" {2,}"))
                 pad + if (parts.size == 2) parts[0] + parts[1].padStart(contentWidth - parts[0].length) else line.text
@@ -106,6 +131,7 @@ internal object ReceiptRenderer {
     private val unsafe = Regex("[^ -~]")
 
     fun render(header: ReceiptHeader, width: PaperWidth, content: ReceiptContent, copy: Boolean = false, logo: Boolean = false): RenderedReceipt {
+        if (header.style == ReceiptStyle.COMPACT) return CompactReceipt.render(header, width, content, copy, logo)
         val out = Layout(width.columns, width.margin)
         with(out) {
             // Dengan logo, nama toko tidak dicetak lagi (sudah diwakili logo). Tanpa logo, nama toko jadi kepala struk.
@@ -125,10 +151,10 @@ internal object ReceiptRenderer {
         return RenderedReceipt(width.columns, out.lines, logo, width.margin)
     }
 
-    private fun time(epochMillis: Long) = date.format(Instant.ofEpochMilli(epochMillis))
+    internal fun time(epochMillis: Long) = date.format(Instant.ofEpochMilli(epochMillis))
 
     /** Nominal tanpa "Rp" untuk kolom kanan; "Rp" hanya di TOTAL BAYAR. */
-    private fun number(value: Long) = if (value < 0) "-" + moneyLabel(-value).removePrefix("Rp") else moneyLabel(value).removePrefix("Rp")
+    internal fun number(value: Long) = if (value < 0) "-" + moneyLabel(-value).removePrefix("Rp") else moneyLabel(value).removePrefix("Rp")
 
     private data class Payment(val method: String, val received: Long, val due: Long)
 
@@ -268,12 +294,26 @@ internal object ReceiptRenderer {
 
     /** Cetak tes: penggaris kolom, lalu contoh struk dengan susunan yang sama seperti transaksi asli. */
     private fun Layout.test(width: PaperWidth, test: ReceiptContent.Test) {
+        testHeading(width, test)
+        when (val sample = sample(test)) {
+            is ReceiptContent.SaleNote -> saleReceipt(sample)
+            is ReceiptContent.Service -> serviceReceipt(sample)
+            is ReceiptContent.Combined -> combined(sample)
+            is ReceiptContent.Test -> Unit
+        }
+    }
+
+    internal fun Layout.testHeading(width: PaperWidth, test: ReceiptContent.Test) {
         text("CETAK TES", centered = true, bold = true)
         text("${width.label} / ${width.columns} kolom", centered = true)
         full("0123456789".repeat(5).take(width.columns)) // Penggaris selebar area cetak penuh, tanpa margin.
         text("Angka di atas harus 1 baris", centered = true)
         text("Contoh ${test.kind.label.lowercase()}, ${test.length.label.lowercase()}", centered = true)
         text("Bukan transaksi", centered = true)
+    }
+
+    /** Data contoh untuk cetak tes; ditandai jelas sebagai contoh dan tidak pernah disimpan. */
+    internal fun sample(test: ReceiptContent.Test): ReceiptContent {
         val at = 1_767_229_200_000L // 01/01/2026 08:00 WIB
         val lines = sampleItems.take(test.length.items).mapIndexed { i, (name, quantity, unit, price) ->
             SaleLine("c$i", "contoh", "c$i", name, quantity, unit, price, 0, quantity * price / 100)
@@ -293,10 +333,10 @@ internal object ReceiptRenderer {
             price = price, cash = roundUp(price), pickedAt = at, paymentMethod = CASH_METHOD)
         val note = ReceiptContent.SaleNote(sale, lines, "CONTOH-001")
         val service = ReceiptContent.Service(ticket, true, "Contoh")
-        when (test.kind) {
-            TestKind.SALE -> saleReceipt(note)
-            TestKind.SERVICE -> serviceReceipt(service)
-            TestKind.BOTH -> combined(ReceiptContent.Combined(note, service))
+        return when (test.kind) {
+            TestKind.SALE -> note
+            TestKind.SERVICE -> service
+            TestKind.BOTH -> ReceiptContent.Combined(note, service)
         }
     }
 
@@ -317,11 +357,11 @@ internal object ReceiptRenderer {
     private data class SampleItem(val name: String, val quantity: Long, val unit: String, val price: Long)
 
     /** [columns] = kolom kertas; isi memakai [columns] dikurangi [margin] di kiri dan kanan. */
-    private class Layout(private val columns: Int, private val margin: Int) {
-        private val width = columns - 2 * margin
+    internal class Layout(val columns: Int, val margin: Int) {
+        val width = columns - 2 * margin
         val lines = mutableListOf<ReceiptLine>()
 
-        private fun add(text: String, centered: Boolean = false, bold: Boolean = false, tall: Boolean = false, wide: Boolean = false) {
+        fun add(text: String, centered: Boolean = false, bold: Boolean = false, tall: Boolean = false, wide: Boolean = false) {
             lines += ReceiptLine(text, centered, bold, tall, indent = if (centered) 0 else margin, wide = wide)
         }
 
@@ -358,7 +398,7 @@ internal object ReceiptRenderer {
                 .replace(marks, "").replace(unsafe, "?").trim().replace(words, " ")
         }
 
-        private fun wrap(value: String, room: Int): List<String> {
+        fun wrap(value: String, room: Int): List<String> {
             val out = mutableListOf<String>()
             var remaining = value
             while (remaining.length > room) {

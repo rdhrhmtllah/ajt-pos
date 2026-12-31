@@ -24,9 +24,13 @@ data class ReceiptSettings(
     @ColumnInfo(defaultValue = "") val serviceWarranty: String = "",
     /** Batas retur barang (hari), diatur di web admin. */
     @ColumnInfo(defaultValue = "7") val returnDays: Long = DEFAULT_RETURN_DAYS,
+    /** Gaya struk: GARIS (v13, lengkap) atau RINGKAS (hemat kertas). */
+    @ColumnInfo(defaultValue = "GARIS") val receiptStyle: String = ReceiptStyle.LINES.code,
+    @ColumnInfo(defaultValue = "") val website: String = "",
 ) {
     internal val width get() = if (paperColumns == 48) PaperWidth.MM80 else PaperWidth.MM58
-    internal val header get() = ReceiptHeader(storeName, address, phone, footer, openHours, serviceWarranty)
+    internal val header get() = ReceiptHeader(storeName, address, phone, footer, openHours, serviceWarranty,
+        ReceiptStyle.of(receiptStyle), website)
 }
 
 internal enum class PrintPhase(val message: String) {

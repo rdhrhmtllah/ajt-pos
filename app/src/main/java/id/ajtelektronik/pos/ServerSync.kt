@@ -639,7 +639,9 @@ internal class ServerSync(
 
     private fun pullAll(server: String, token: String) {
         val db = database.openHelper.writableDatabase
-        var since = prefs.getLong(KEY_SINCE, 0)
+        // Setelan toko yang ditarik versi lama belum memuat gaya struk dan situs: tarik penuh sekali lagi.
+        val stale = prefs.getInt(KEY_PROFILE_FIELDS, 0) < PROFILE_FIELDS
+        var since = if (stale) 0L else prefs.getLong(KEY_SINCE, 0)
         val full = since == 0L
         if (full) status = status.copy(loading = true)
         val changes = mutableListOf<JSONObject>()
@@ -664,7 +666,7 @@ internal class ServerSync(
             }
             if (full) reportLocalOnly(db, seen)
         }
-        prefs.edit().putLong(KEY_SINCE, since).apply()
+        prefs.edit().putLong(KEY_SINCE, since).putInt(KEY_PROFILE_FIELDS, PROFILE_FIELDS).apply()
     }
 
     /** Baris resmi dari jawaban kirim (null = tidak ada di server). [keepMissing]: data lama yang tidak diterima server tetap disimpan di HP. */
@@ -813,9 +815,10 @@ internal class ServerSync(
     private fun applyStoreProfile(db: SupportSQLiteDatabase, row: JSONObject) {
         db.execSQL("INSERT OR IGNORE INTO ReceiptSettings(id, paperColumns, autoPrint, cutPaper, storeName, address, phone, footer, openHours, serviceWarranty) " +
             "VALUES (1, 32, 0, 0, '', '', '', '', '', '')")
-        db.execSQL("UPDATE ReceiptSettings SET storeName = ?, address = ?, phone = ?, footer = ?, openHours = ?, serviceWarranty = ?, returnDays = ? WHERE id = 1",
+        db.execSQL("UPDATE ReceiptSettings SET storeName = ?, address = ?, phone = ?, footer = ?, openHours = ?, serviceWarranty = ?, returnDays = ?, receiptStyle = ?, website = ? WHERE id = 1",
             arrayOf<Any?>(row.text("storeName").ifBlank { DEFAULT_RECEIPT_NAME }, row.text("address"), row.text("phone"),
-                row.text("footer"), row.text("openHours"), row.text("serviceWarranty"), row.optLong("returnDays", DEFAULT_RETURN_DAYS)))
+                row.text("footer"), row.text("openHours"), row.text("serviceWarranty"), row.optLong("returnDays", DEFAULT_RETURN_DAYS),
+                ReceiptStyle.ofServer(row.text("receiptStyle")).code, row.text("website")))
         prefs.edit().putBoolean(KEY_SHARED_PROFILE, true).apply()
     }
 
@@ -1005,6 +1008,10 @@ internal class ServerSync(
         private const val KEY_DEVICE_CODE = "kode-hp"
         private const val KEY_TEMP_SEQ = "urut-sementara"
         private const val KEY_SHARED_PROFILE = "setelan-toko-pusat"
+        private const val KEY_PROFILE_FIELDS = "isi-setelan-toko"
+
+        /** Naikkan bila [applyStoreProfile] membaca kolom baru. */
+        private const val PROFILE_FIELDS = 2
         private const val PULL_EVERY_MS = 30_000L
         private val RETRY_STEPS = longArrayOf(5_000, 15_000, 30_000, 60_000, 120_000, 300_000)
 

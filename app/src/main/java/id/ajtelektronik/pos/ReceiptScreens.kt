@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +71,7 @@ private fun PrinterHelp(problem: PrinterProblem?, refresh: () -> Unit = {}) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
     val saved by model.receiptSettings.collectAsStateWithLifecycle()
@@ -84,10 +86,12 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
     var footer by rememberSaveable(saved) { mutableStateOf(saved.footer) }
     var hours by rememberSaveable(saved) { mutableStateOf(saved.openHours) }
     var warranty by rememberSaveable(saved) { mutableStateOf(saved.serviceWarranty) }
+    var style by rememberSaveable(saved) { mutableStateOf(saved.receiptStyle) }
+    var website by rememberSaveable(saved) { mutableStateOf(saved.website) }
     var logo by rememberSaveable(model.receiptLogo) { mutableStateOf(model.receiptLogo) }
     val draft = ReceiptSettings(printerAddress = printerAddress, printerName = printerName, paperColumns = columns,
         autoPrint = auto, cutPaper = cutter, storeName = name, address = address, phone = phone, footer = footer,
-        openHours = hours, serviceWarranty = warranty)
+        openHours = hours, serviceWarranty = warranty, receiptStyle = style, website = website)
     var availability by remember { mutableStateOf(model.printerAvailability()) }
     val refresh = { availability = model.printerAvailability() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -138,6 +142,18 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                         FilterChip(selected = columns == width.columns, onClick = { columns = width.columns }, label = { Text(width.label) })
                     }
                 }
+                val shared = model.serverSync?.sharedProfile == true
+                SectionHeader("Gaya struk")
+                if (shared) Text("${ReceiptStyle.of(style).label} (dipilih di web admin, Pengaturan › Toko)", style = MaterialTheme.typography.bodyLarge)
+                else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    ReceiptStyle.entries.forEach { s ->
+                        FilterChip(selected = ReceiptStyle.of(style) == s, onClick = { style = s.code }, label = { Text(s.label, maxLines = 1) })
+                    }
+                }
+                Text(when (ReceiptStyle.of(style)) {
+                    ReceiptStyle.LINES -> "Garis: logo, judul bagian BELANJA/SERVIS, dan subtotal. Paling lengkap."
+                    ReceiptStyle.COMPACT -> "Ringkas: hemat kertas. Logo kecil, tanpa judul bagian dan subtotal, jumlah x harga huruf kecil."
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ReceiptSwitch("Cetak struk otomatis setelah bayar", auto) { auto = it }
                 ReceiptSwitch("Printer memiliki pemotong otomatis", cutter) { cutter = it }
                 ReceiptSwitch("Cetak logo AJT di kepala struk", logo) { logo = it }
@@ -171,8 +187,7 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                     Text(if (testState?.problem != null) "Coba lagi" else "Cetak tes")
                 }
                 SectionHeader("Identitas toko")
-                val shared = model.serverSync?.sharedProfile == true
-                if (shared) InlineBanner("Identitas toko, penutup struk, dan garansi diatur di web admin (Pengaturan › Toko) dan sama di semua HP. " +
+                if (shared) InlineBanner("Identitas toko, gaya dan penutup struk, serta garansi diatur di web admin (Pengaturan › Toko) dan sama di semua HP. " +
                     "Ukuran kertas, printer, dan logo tetap diatur per HP.", tone = Tone.Info)
                 if (!shared) {
                 Field("Nama toko", name) { name = it.take(120) }
@@ -180,6 +195,9 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Field("Alamat", address) { address = it.take(200) }
                 Field("Nomor WA", phone) { phone = it.take(60) }
+                Field("Website", website) { website = it.take(80) }
+                Text("Dicetak di struk ringkas setelah nomor WA. Kosongkan bila tidak ada.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Field("Jam buka", hours) { hours = it.take(60) }
                 Text("Contoh: 08.00-17.00. Dicetak di kepala struk setelah nomor WA. Kosongkan bila tidak perlu.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -193,6 +211,7 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                     AmountRow("Nama toko", name.ifBlank { "—" })
                     AmountRow("Alamat", address.ifBlank { "—" })
                     AmountRow("Nomor WA", phone.ifBlank { "—" })
+                    AmountRow("Website", website.ifBlank { "—" })
                     AmountRow("Jam buka", hours.ifBlank { "—" })
                     AmountRow("Garansi servis", warranty.ifBlank { "—" })
                 }

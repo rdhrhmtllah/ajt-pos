@@ -14,10 +14,11 @@ import json
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import ImageChops, Image, ImageDraw, ImageFont
 
 FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 20)
 CW, CH, LS = 12, 24, 30
+SCW, SCH = 9, 17  # Font B (ESC M 1)
 
 
 def cell(ch, bold):
@@ -32,38 +33,44 @@ def emulate(data: bytes, dots: int):
     """Hasil: (gambar, teks polos). Perintah yang tidak dikenal menghentikan proses (supaya tidak diam-diam salah)."""
     img = Image.new("L", (dots, 8000), 255)
     y, i = 6, 0
-    align = bold = tall = wide = reverse = 0
+    align = bold = tall = wide = reverse = small = 0
     spacing = None  # None = jarak baris bawaan (30 titik); angka = ESC 3 n
     line, text_lines, cut = [], [], False  # line: daftar (huruf, tebal, tinggi, lebar, terbalik)
 
     def flush():
         nonlocal y, line
-        any_tall = any(t for _, _, t, _, _ in line)
+        any_tall = any(t for _, _, t, _, _, _ in line)
         h = CH * 2 if any_tall else CH
-        width = sum(CW * (2 if w else 1) for _, _, _, w, _ in line)
+        if line and all(sm for *_, sm in line if _[0] != " ") and any(sm for *_, sm in line):
+            h = SCH
+        cwid = lambda w, sm: SCW if sm else CW * (2 if w else 1)
+        width = sum(cwid(w, sm) for _, _, _, w, _, sm in line)
         x = {0: 0, 1: (dots - width) // 2, 2: dots - width}[align]
         shown = ""
-        for ch, b, t, w, r in line:
-            cw = CW * (2 if w else 1)
-            ch_h = CH * 2 if t else CH
+        for ch, b, t, w, r, sm in line:
+            cw = cwid(w, sm)
+            ch_h = SCH if sm else (CH * 2 if t else CH)
             c = cell(ch, b) if ch != " " else Image.new("L", (CW, CH), 255)
-            if t or w:
-                c = c.resize((cw, ch_h), Image.NEAREST)
+            if t or w or sm:
+                c = c.resize((cw, ch_h), Image.LANCZOS if sm else Image.NEAREST)
             if r:
                 c = c.point(lambda v: 255 - v)
-            img.paste(c, (x, y + h - ch_h))
+            # Printer termal hanya menambah titik hitam, tidak pernah menghapus: gabung dengan "lebih gelap".
+            box = (x, y + h - ch_h, x + c.width, y + h - ch_h + c.height)
+            img.paste(ImageChops.darker(img.crop(box), c), box[:2])
             x += cw
             shown += ch + (" " if w else "")
         lead = {0: 0, 1: (dots - width) // 2, 2: dots - width}[align] // CW
         text_lines.append(" " * lead + shown)
-        y += max(spacing, h) if spacing is not None else LS + (CH if any_tall else 0)
+        # Seperti printer: dengan ESC 3 n, umpan baris tepat n titik walau huruf lebih tinggi (bisa menimpa).
+        y += spacing if spacing is not None else LS + (CH if any_tall else 0)
         line = []
 
     while i < len(data):
         b = data[i]
         if b == 0x1B:
             op = data[i + 1]
-            if op == 0x40: align = bold = tall = wide = reverse = 0; spacing = None; i += 2
+            if op == 0x40: align = bold = tall = wide = reverse = small = 0; spacing = None; i += 2
             elif op == 0x74: i += 3
             elif op == 0x61: align = data[i + 2]; i += 3
             elif op == 0x45: bold = data[i + 2]; i += 3
@@ -71,6 +78,7 @@ def emulate(data: bytes, dots: int):
             elif op == 0x4A: y += data[i + 2]; i += 3
             elif op == 0x33: spacing = data[i + 2]; i += 3
             elif op == 0x32: spacing = None; i += 2
+            elif op == 0x4D: small = data[i + 2] & 1; i += 3
             else: raise ValueError(f"ESC {op:#x} di byte {i}")
         elif b == 0x1D:
             op = data[i + 1]
@@ -90,7 +98,7 @@ def emulate(data: bytes, dots: int):
                         if raster[r * xb + c // 8] & (0x80 >> (c % 8)):
                             px[x0 + c, y + r] = 0
                 y += rows
-                label = "[LOGO AJT]" if rows > 16 else ("=" * (dots // CW) if rows == 7 else None)
+                label = "[LOGO AJT]" if rows > 16 else ("=" * (dots // CW) if rows == 7 else ("-" * (dots // CW) if rows == 2 else None))
                 if label and (not text_lines or text_lines[-1] != label or label.startswith("=")):
                     text_lines.append(label)
                 i += 8 + xb * rows
@@ -98,7 +106,7 @@ def emulate(data: bytes, dots: int):
         elif b == 0x0A:
             flush(); i += 1
         elif 0x20 <= b <= 0x7E:
-            line.append((chr(b), bold, tall, wide, reverse)); i += 1
+            line.append((chr(b), bold, tall, wide, reverse, small)); i += 1
         else:
             raise ValueError(f"byte {b:#x} di {i}")
     return img.crop((0, 0, dots, y + 10)), "\n".join(text_lines), cut
@@ -122,7 +130,7 @@ def main():
     pick = {"Nota dengan diskon, barang meter, nama panjang": "penjualan", "Nota biasa": "penjualan-biasa",
             "Tanda terima servis": "servis-penerimaan", "Bukti pengambilan servis": "servis-pengambilan",
 "Salinan nota": "salinan-nota", "Nota dibatalkan": "nota-batal",
-            "Belanja dan servis": "gabungan"}
+            "Belanja dan servis": "gabungan", "Mock ringkas": "mock"}
     kinds = {"Belanja": "belanja", "Servis": "servis", "Keduanya": "keduanya"}
     for kind, slug in kinds.items():
         for length, short in (("pendek", "pendek"), ("sedang", "sedang"), ("panjang", "panjang")):
@@ -132,7 +140,9 @@ def main():
             continue
         dots = 576 if r["columns"] >= 48 else 384
         img, text, _ = emulate(base64.b64decode(r["escpos"]), dots)
-        base = out / f"{pick[r['name']]}-{r['paper'].replace(' ', '')}-setelan-{r.get('setelan', 'kosong')}"
+        gaya = r.get("gaya", "garis")
+        prefix = "" if gaya == "garis" else f"{gaya.replace('_', '-')}-"
+        base = out / f"{prefix}{pick[r['name']]}-{r['paper'].replace(' ', '')}-setelan-{r.get('setelan', 'kosong')}"
         on_paper(img.convert("1", dither=Image.NONE).convert("L"), dots).save(base.with_suffix(".png"))
         base.with_suffix(".txt").write_text(text + "\n")
         print(base.name, img.size, f"{r['bytes']} byte")

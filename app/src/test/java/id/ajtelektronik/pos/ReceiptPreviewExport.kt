@@ -22,6 +22,7 @@ class ReceiptPreviewExport {
         footer = "Terima kasih sudah belanja\ndan servis di AJT",
         hours = "08.00-17.00",
         warranty = "14 hari",
+        website = "www.contoh.id",
     )
 
     private fun line(id: String, name: String, unit: String, quantity: Long, price: Long, cost: Long) =
@@ -63,8 +64,8 @@ class ReceiptPreviewExport {
     @Test fun exportAllReceipts() {
         val out = StringBuilder("[")
         var first = true
-        for ((setting, chosen) in listOf("kosong" to empty, "diisi" to filled)) for (width in PaperWidth.entries) {
-          header = chosen
+        for (style in ReceiptStyle.entries) for ((setting, chosen) in listOf("kosong" to empty, "diisi" to filled)) for (width in PaperWidth.entries) {
+          header = chosen.copy(style = style)
           for ((name, receipt) in cases(width)) {
             assertTrue("$name ${width.label}: baris melebihi kertas", receipt.lines.all { it.span <= receipt.columns })
             assertTrue("$name ${width.label}: karakter di luar ASCII", receipt.lines.all { l -> l.text.all { it in ' '..'~' } })
@@ -72,12 +73,38 @@ class ReceiptPreviewExport {
             first = false
             // Byte ESC/POS yang sungguh dikirim aplikasi ke printer.
             val escpos = Base64.getEncoder().encodeToString(EscPos.encode(receipt, false))
-            out.append("{\"name\":${name.json()},\"setelan\":\"$setting\",\"paper\":${width.label.json()},\"columns\":${receipt.columns},\"bytes\":${EscPos.encode(receipt, false).size},\"escpos\":\"$escpos\",\"lines\":[")
+            out.append("{\"name\":${name.json()},\"gaya\":\"${style.code.lowercase()}\",\"setelan\":\"$setting\",\"paper\":${width.label.json()},\"columns\":${receipt.columns},\"bytes\":${EscPos.encode(receipt, false).size},\"escpos\":\"$escpos\",\"lines\":[")
             out.append(receipt.lines.joinToString(",") { "{\"t\":${it.text.json()},\"c\":${it.centered},\"b\":${it.bold},\"h\":${it.tall}}" })
             out.append("]}")
           }
         }
         out.append("]\n")
         File("build/receipt-preview").apply { mkdirs() }.resolve("receipts.json").writeText(out.toString())
+    }
+
+    /**
+     * Isi mock-struk-ringkas-final, hanya untuk pratinjau berdampingan (data uji, bukan kode aplikasi):
+     * struk ringkas dengan isi yang sama harus tampil sama dengan mock pada lebar yang sama.
+     */
+    @Test fun exportMockReplica() {
+        val header = ReceiptHeader(address = "Jl. H. Matnur No.560, Lubuklinggau Barat I", phone = "0853-6733-7008",
+            footer = "Terima kasih", warranty = "30 hari", website = "www.ajt.my.id", style = ReceiptStyle.COMPACT)
+        val when_ = Instant.parse("2026-12-27T03:50:00Z").toEpochMilli() // 27/12/2026 10:50 WIB
+        val items = listOf(line("a", "Kabel NYM 2x1,5", "PCS", 1000, 9_500, 0), line("b", "Stop kontak broco", "PCS", 400, 18_000, 0),
+            line("c", "MCB 6A", "PCS", 100, 48_000, 0))
+        val sale = Sale("s", "o", "Admin", when_, 215_000, 0, null, 215_000, 215_000)
+        val ticket = Ticket("SV-0017", "Budi", "", "", "TV LED 32\"", "Mati total, ganti power supply", when_,
+            price = 200_000, cash = 285_000, pickedAt = when_, paymentMethod = CASH_METHOD)
+        val content = ReceiptContent.Combined(ReceiptContent.SaleNote(sale, items, "PJ-2512-0043"), ReceiptContent.Service(ticket, true, "Admin"))
+        val out = StringBuilder("[")
+        for ((i, width) in PaperWidth.entries.withIndex()) {
+            val receipt = ReceiptRenderer.render(header, width, content, logo = true)
+            assertTrue(receipt.lines.all { it.span <= receipt.columns })
+            if (i > 0) out.append(",\n")
+            val escpos = Base64.getEncoder().encodeToString(EscPos.encode(receipt, false))
+            out.append("{\"name\":\"Mock ringkas\",\"gaya\":\"ringkas\",\"setelan\":\"mock\",\"paper\":${width.label.json()},\"columns\":${receipt.columns},\"bytes\":0,\"escpos\":\"$escpos\",\"lines\":[]}")
+        }
+        out.append("]\n")
+        File("build/receipt-preview").apply { mkdirs() }.resolve("mock.json").writeText(out.toString())
     }
 }

@@ -294,7 +294,7 @@ interface StoreDao {
     entities = [Operator::class, Product::class, StockMovement::class, StockReceipt::class,
         Sale::class, SaleLine::class, AuditEvent::class, Ticket::class, RepairPart::class, PinAttempts::class,
         Category::class, UnitDef::class, ReceiptSettings::class, CashEntry::class, CashCount::class, SaleReturn::class],
-    version = 9,
+    version = 10,
 )
 abstract class StoreDatabase : RoomDatabase() {
     abstract fun repairs(): RepairDao

@@ -183,6 +183,81 @@ class ReceiptRendererTest {
         assertTrue("$bytes byte", SendPacing.millis(bytes) < 15_000)
     }
 
+    @Test fun compactStyleFollowsTheFinalMockAndOnlyPrintsWhatExists() {
+        val compact = header.copy(style = ReceiptStyle.COMPACT, website = "www.uji.id")
+        val sale = sale.copy(operatorName = "Rina")
+        val both = ReceiptContent.Combined(ReceiptContent.SaleNote(sale, listOf(line), "N-1"), ReceiptContent.Service(ticket, true, "Rina"))
+        for (width in PaperWidth.entries) {
+            val r = ReceiptRenderer.render(compact, width, both, logo = true)
+            val text = r.preview()
+            assertTrue(width.label, r.fits())
+            assertTrue(r.logo && r.smallLogo && r.lineSpacing == CompactReceipt.LINE)
+            // Tanpa judul bagian dan subtotal; garis putus-putus selebar isi.
+            for (absent in listOf("BELANJA", "Subtotal", "TOTAL BAYAR", DEFAULT_RECEIPT_NAME)) assertFalse("$absent ${width.label}", text.contains(absent))
+            assertTrue(r.lines.any { it.style == LineStyle.DASHED && it.indent == width.margin })
+            for (value in listOf("No. N-1", "Kasir: Rina", "Pelanggan: Dewi", "Servis: Radio", "No. SV-9 | Tidak menyala", "TOTAL",
+                "Kembali", "Terima kasih | Garansi servis 7 hari", "www.uji.id", "WA 012345"))
+                assertTrue("$value ${width.label}\n$text", text.contains(value))
+            // Kepala dan jumlah x harga memakai huruf kecil, menjorok dari tepi.
+            assertTrue(r.lines.first { it.text.contains("2,5 m x") }.let { it.small && it.indent == width.margin + 1 })
+            assertTrue(r.lines.first { it.text.startsWith("No. SV-9") }.let { it.small && it.indent == width.margin + 2 })
+            val total = r.lines.first { it.text.startsWith("TOTAL") }
+            assertTrue(total.tall && total.bold && total.text.endsWith(moneyLabel(sale.total + 10_000)))
+        }
+        // Setelan kosong: tanpa logo nama toko jadi kepala; alamat/WA/website/penutup tidak dicetak.
+        val bare = ReceiptRenderer.render(ReceiptHeader(style = ReceiptStyle.COMPACT), PaperWidth.MM58,
+            ReceiptContent.SaleNote(sale, listOf(line), "N-1"))
+        val text = bare.preview()
+        assertTrue(text.contains(DEFAULT_RECEIPT_NAME))
+        for (absent in listOf("WA", "Garansi", "|", "Pelanggan")) assertFalse(absent, text.contains(absent))
+        // Servis saja: nomor servis hanya di detail, tidak ada baris "No." terpisah di kepala.
+        val service = ReceiptRenderer.render(compact, PaperWidth.MM58, ReceiptContent.Service(ticket, true, "Rina"))
+        assertEquals(1, Regex("No\\. SV-9").findAll(service.preview()).count())
+        assertFalse(service.preview().lines().any { it.trim().startsWith("No. ") && !it.contains("SV-9") })
+    }
+
+    @Test fun compactStyleShowsTemporaryNumbersDepositsAndReturns() {
+        val compact = header.copy(style = ReceiptStyle.COMPACT)
+        fun text(content: ReceiptContent, width: PaperWidth) = ReceiptRenderer.render(compact, width, content, logo = true)
+            .also { assertTrue(width.label, it.fits()) }.preview().replace(Regex(" +"), " ").replace(Regex("\n "), "\n")
+        for (width in PaperWidth.entries) {
+            val offline = text(ReceiptContent.SaleNote(sale.copy(tempNumber = "S-Z2-0007"), listOf(line), "S-Z2-0007"), width)
+            assertTrue(offline, "NOTA SEMENTARA" in offline && "No. S-Z2-0007" in offline && "Nomor nota resmi menyusul." in offline)
+            val official = text(ReceiptContent.SaleNote(sale.copy(number = "PJ-2612-0042", tempNumber = "S-Z2-0007"), listOf(line),
+                "PJ-2612-0042", replaces = "S-Z2-0007"), width)
+            assertTrue(official, "No. PJ-2612-0042" in official && "Pengganti nota sementara S-Z2-0007" in official && "NOTA SEMENTARA" !in official)
+
+            val numbered = ticket.copy(number = "SV-00017", price = 200_000, cash = 200_000)
+            val intake = text(ReceiptContent.Service(numbered.copy(pickedAt = null, price = null, cash = null), false, "Rina", deposit = 50_000), width)
+            assertTrue(intake, "No. SV-00017" in intake && "DP diterima 50.000" in intake)
+            val pickup = text(ReceiptContent.Service(numbered, true, "Rina", deposit = 50_000), width)
+            assertTrue(pickup, "DP sudah dibayar -50.000" in pickup && "TOTAL Rp150.000" in pickup && "Kembali 50.000" in pickup)
+            val back = text(ReceiptContent.Service(numbered.copy(price = 20_000, cash = 0), true, "Rina", deposit = 50_000), width)
+            assertTrue(back, "DP dikembalikan 30.000" in back && "TOTAL Rp0" in back)
+            val waiting = text(ReceiptContent.Service(numbered.copy(number = null, tempNumber = "S-Z2-0009"), true, "Rina"), width)
+            assertTrue(waiting, "No. S-Z2-0009" in waiting && "Nomor servis sementara" in waiting)
+
+            val returns = listOf(SaleReturn("r", "g", "sale", "line", "product", "Kabel", 100, 25_000, true, "Salah ukuran", "staff", "Rina", created))
+            val returned = text(ReceiptContent.SaleNote(sale, listOf(line), "N-1", returns = returns), width)
+            assertTrue(returned, "RETUR" in returned && "Kabel -25.000" in returned && "Salah ukuran" in returned && "Uang kembali 25.000" in returned)
+        }
+        assertEquals(ReceiptStyle.COMPACT, ReceiptStyle.ofServer("COMPACT"))
+        assertEquals(ReceiptStyle.LINES, ReceiptStyle.ofServer("STANDARD"))
+    }
+
+    @Test fun compactEscPosUsesSmallFontTightSpacingAndDashedImages() {
+        val r = ReceiptRenderer.render(header.copy(style = ReceiptStyle.COMPACT), PaperWidth.MM58,
+            ReceiptContent.SaleNote(sale, listOf(line), "N-1"), logo = true)
+        val bytes = EscPos.encode(r, false)
+        fun has(vararg b: Int) = bytes.toList().windowed(b.size).any { w -> w.map { it.toInt() and 0xff } == b.toList() }
+        assertTrue(has(0x1b, 0x33, CompactReceipt.LINE)) // ESC 3 n jarak baris ringkas
+        assertTrue(has(0x1b, 0x4d, 1) && has(0x1b, 0x4d, 0)) // Font B lalu kembali
+        assertTrue(has(0x1d, 0x76, 0x30, 0, 48, 0, 2, 0)) // garis putus-putus 2 baris selebar kertas 58 mm
+        assertTrue(has(0x1d, 0x76, 0x30, 0, 48, 0, 24, 0)) // logo kecil per 24 baris
+        assertEquals(36, ReceiptLogo.height(384, small = true))
+        assertEquals(54, ReceiptLogo.height(576, small = true))
+    }
+
     @Test fun otherPaymentMethodsShowNoChange() {
         val cash = ReceiptRenderer.render(ReceiptHeader(), PaperWidth.MM58, ReceiptContent.SaleNote(sale, listOf(line), "1")).preview()
         assertTrue(cash.contains("Kembali"))
@@ -214,7 +289,8 @@ class ReceiptRendererTest {
         val withoutCut = byteArrayOf(
             0x1b, 0x40, 0x1b, 0x74, 0, 0x1b, 0x4a, 20, 0x1b, 0x61, 1, 0x1b, 0x45, 1,
             0x1d, 0x21, 1, 0x41, 0x4a, 0x54, 0x0a, 0x1b, 0x61, 0, 0x1b, 0x45, 0,
-            0x1d, 0x21, 0, 0x1b, 0x4a, 20, 0x1b, 0x64, 4,
+            // Akhir struk: kembali ke Font A dan jarak baris bawaan (ESC M 0, ESC 2) agar cetakan berikut tidak terbawa gaya ringkas.
+            0x1d, 0x21, 0, 0x1b, 0x4d, 0, 0x1b, 0x32, 0x1b, 0x4a, 20, 0x1b, 0x64, 4,
         )
         assertArrayEquals(withoutCut, EscPos.encode(receipt, cut = false))
         assertArrayEquals(withoutCut + byteArrayOf(0x1d, 0x56, 1), EscPos.encode(receipt, cut = true))

@@ -42,7 +42,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
         output.write(salt)
         output.write(prefix)
         DataOutputStream(BufferedOutputStream(BackupFrames.encrypt(output, secret, prefix))).use { out ->
-            out.writeInt(9)
+            out.writeInt(10)
             out.writeUTF("0.7.0")
             db.withTransaction {
                 val sql = db.openHelper.writableDatabase
@@ -92,7 +92,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                 var schema = 4
                 if (framed) {
                     schema = data.readInt()
-                    require(schema in 3..9) { "Versi skema cadangan belum didukung." }
+                    require(schema in 3..10) { "Versi skema cadangan belum didukung." }
                     data.readUTF()
                 }
                 val incoming = tables.filter {
@@ -143,7 +143,7 @@ internal class OperationalBackup(private val db: StoreDatabase, private val stor
                         "Operator" -> listOf("recoverySalt", "recoveryHash")
                         "RepairPart" -> listOf("unitCost")
                         "StockReceipt" -> listOf("priorCost", "reversalReason")
-                        "ReceiptSettings" -> listOf("openHours", "serviceWarranty", "returnDays")
+                        "ReceiptSettings" -> listOf("openHours", "serviceWarranty", "returnDays", "receiptStyle", "website")
                         else -> emptyList()
                     }
                     val required = columns - additions.toSet()
