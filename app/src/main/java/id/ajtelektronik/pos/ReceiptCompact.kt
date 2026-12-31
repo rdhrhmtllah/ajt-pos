@@ -1,7 +1,7 @@
 package id.ajtelektronik.pos
 
 /**
- * Struk ringkas hemat kertas, mengikuti mock-struk-ringkas-final: logo kecil di tengah (ikut saklar logo), alamat dan
+ * Struk ringkas hemat kertas, mengikuti mock-struk-ringkas-final: logo di tengah (ikut saklar logo), alamat dan
  * "WA | website" huruf kecil di tengah, nomor nota kiri + tanggal kanan, kasir kiri + pelanggan kanan, barang nama +
  * nominal dengan jumlah x harga huruf kecil menjorok, servis tebal + nominal dengan "No. servis | keluhan" menjorok,
  * TOTAL besar, Tunai/Kembali kiri-kanan, penutup di tengah. Isi memenuhi lebar cetak dari tepi ke tepi dan dikirim

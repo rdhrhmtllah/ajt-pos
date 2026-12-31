@@ -15,7 +15,7 @@ internal object EscPos {
         if (receipt.image) {
             // Gaya ringkas: seluruh isi berupa gambar.
             command(0x1b, 0x61, 0)
-            if (receipt.logo) logo(output, dots, small = true)
+            if (receipt.logo) logo(output, dots)
             ReceiptImage.write(output, receipt)
             ReceiptImage.blank(output, ReceiptImage.TEAR) // Ruang sobek; ESC d di RPP02N mengumpan lebih panjang dari seharusnya.
             if (cut) command(0x1d, 0x56, 1)
@@ -72,10 +72,10 @@ internal object EscPos {
     }
 
     /** Logo sebagai gambar raster (GS v 0), dikirim per 24 baris supaya muat di buffer printer kecil. */
-    private fun logo(output: ByteArrayOutputStream, dots: Int, small: Boolean = false) {
+    private fun logo(output: ByteArrayOutputStream, dots: Int) {
         val rowBytes = dots / 8
-        val raster = ReceiptLogo.raster(dots, small)
-        val height = ReceiptLogo.height(dots, small)
+        val raster = ReceiptLogo.raster(dots)
+        val height = ReceiptLogo.height(dots)
         output.write(byteArrayOf(0x1b, 0x61, 0)) // Rata kiri: logo sudah ditengahkan di dalam gambar.
         var row = 0
         while (row < height) {

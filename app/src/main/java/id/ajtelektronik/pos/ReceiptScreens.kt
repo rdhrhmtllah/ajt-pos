@@ -152,7 +152,7 @@ internal fun PrinterSettingsScreen(model: StoreViewModel, close: () -> Unit) {
                 }
                 Text(when (ReceiptStyle.of(style)) {
                     ReceiptStyle.LINES -> "Garis: logo, judul bagian BELANJA/SERVIS, dan subtotal. Paling lengkap."
-                    ReceiptStyle.COMPACT -> "Ringkas: hemat kertas. Logo kecil, tanpa judul bagian dan subtotal, jumlah x harga huruf kecil."
+                    ReceiptStyle.COMPACT -> "Ringkas: hemat kertas. Tanpa judul bagian dan subtotal, jumlah x harga huruf kecil."
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ReceiptSwitch("Cetak struk otomatis setelah bayar", auto) { auto = it }
                 ReceiptSwitch("Printer memiliki pemotong otomatis", cutter) { cutter = it }

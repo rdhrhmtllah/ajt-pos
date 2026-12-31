@@ -92,7 +92,7 @@ internal data class ReceiptLine(
 }
 
 /** [logo] = cetak logo AJT (gambar 1-bit, [ReceiptLogo]) di atas baris pertama. */
-/** [image] = seluruh isi dikirim sebagai gambar dengan logo kecil (gaya ringkas, [ReceiptImage]); [dots] = lebar cetak printer. */
+/** [image] = seluruh isi dikirim sebagai gambar (gaya ringkas, [ReceiptImage]); [dots] = lebar cetak printer. */
 internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLine>, val logo: Boolean = false, val margin: Int = 0,
                                     val image: Boolean = false, val dots: Int = columns * ReceiptLine.CELL) {
     val contentWidth get() = columns - 2 * margin

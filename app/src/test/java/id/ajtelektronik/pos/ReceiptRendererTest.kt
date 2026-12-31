@@ -277,6 +277,9 @@ class ReceiptRendererTest {
             assertTrue(width.label, r.lines.any { it.text.startsWith("No. PJ-2612-0043") && it.text.endsWith("08/12/2026 01:21") && !it.small })
             assertTrue(width.label, r.lines.any { it.text == "Jl. H. Matnur No 560, Lubuklinggau Barat 1" })
             val image = dots(EscPos.encode(r, false), r.dots)
+            // Logo di kepala struk sebesar logo gaya lain, supaya tulisannya terbaca.
+            val logo = image.take(ReceiptLogo.height(r.dots)).flatMap { row -> row.indices.filter { row[it] } }
+            assertTrue(width.label, logo.max() - logo.min() + 1 >= r.dots * 3 / 4)
             // Garis putus-putus dan nominal menyentuh tepi isi kiri dan kanan.
             val rule = image.filter { row -> row.count { it } > r.dots / 2 && row[ReceiptImage.INSET] && row[r.dots - ReceiptImage.INSET - 1] }
             assertEquals(width.label, 2 * r.lines.count { it.style == LineStyle.DASHED }, rule.size)
