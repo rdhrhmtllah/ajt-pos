@@ -80,23 +80,25 @@ internal data class ReceiptLine(
     val indent: Int = 0,
     val wide: Boolean = false,
     val style: LineStyle = LineStyle.TEXT,
-    /** Huruf kecil (Font B, 9 titik per huruf) untuk baris kedua kepala struk ringkas. */
+    /** Huruf kecil untuk keterangan di struk ringkas. */
     val small: Boolean = false,
+    /** Banyaknya huruf terakhir yang menempel di tepi kanan (struk ringkas). */
+    val right: Int = 0,
 ) {
     /** Kolom kertas (Font A, 12 titik) yang dipakai baris ini. */
-    val span get() = indent + if (small) (text.length * SMALL_CELL + CELL - 1) / CELL else text.length * (if (wide) 2 else 1)
+    val span get() = indent + text.length * (if (wide) 2 else 1)
 
-    companion object {
-        const val CELL = 12
-        const val SMALL_CELL = 9
-    }
+    companion object { const val CELL = 12 }
 }
 
 /** [logo] = cetak logo AJT (gambar 1-bit, [ReceiptLogo]) di atas baris pertama. */
-/** [smallLogo] = logo versi kecil (gaya ringkas); [lineSpacing] = jarak baris teks biasa dalam titik (null = bawaan printer). */
+/** [image] = seluruh isi dikirim sebagai gambar dengan logo kecil (gaya ringkas, [ReceiptImage]); [dots] = lebar cetak printer. */
 internal data class RenderedReceipt(val columns: Int, val lines: List<ReceiptLine>, val logo: Boolean = false, val margin: Int = 0,
-                                    val smallLogo: Boolean = false, val lineSpacing: Int? = null) {
+                                    val image: Boolean = false, val dots: Int = columns * ReceiptLine.CELL) {
     val contentWidth get() = columns - 2 * margin
+
+    /** Baris tidak melewati lebar cetak. */
+    fun fits(line: ReceiptLine) = if (image) ReceiptImage.used(line) <= ReceiptImage.width(dots) else line.span <= columns
 
     /** Tampilan teks polos untuk layar (pratinjau di aplikasi dan test). */
     fun preview(): String = lines.joinToString("\n") { line ->
@@ -303,7 +305,7 @@ internal object ReceiptRenderer {
         }
     }
 
-    internal fun Layout.testHeading(width: PaperWidth, test: ReceiptContent.Test) {
+    private fun Layout.testHeading(width: PaperWidth, test: ReceiptContent.Test) {
         text("CETAK TES", centered = true, bold = true)
         text("${width.label} / ${width.columns} kolom", centered = true)
         full("0123456789".repeat(5).take(width.columns)) // Penggaris selebar area cetak penuh, tanpa margin.
@@ -357,7 +359,7 @@ internal object ReceiptRenderer {
     private data class SampleItem(val name: String, val quantity: Long, val unit: String, val price: Long)
 
     /** [columns] = kolom kertas; isi memakai [columns] dikurangi [margin] di kiri dan kanan. */
-    internal class Layout(val columns: Int, val margin: Int) {
+    internal class Layout(val columns: Int, val margin: Int, val contentDots: Int = columns * ReceiptLine.CELL) {
         val width = columns - 2 * margin
         val lines = mutableListOf<ReceiptLine>()
 

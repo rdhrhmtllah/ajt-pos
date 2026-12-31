@@ -287,7 +287,7 @@ class OperationsTest {
         var calls = 0
         val printer = object : ReceiptPrinter {
             override fun availability() = PrinterAvailability()
-            override suspend fun send(address: String?, data: ByteArray, onConnected: () -> Unit) { calls++ }
+            override suspend fun send(address: String?, data: ByteArray, pause: Long, onConnected: () -> Unit) { calls++ }
         }
         assertEquals(PrintPhase.SENT, ReceiptPrinting(db.dao(), printer).print(request, staff, null) {}.phase)
         assertEquals(PrintPhase.SENT, ReceiptPrinting(db.dao(), printer).print(request, staff, null) {}.phase)

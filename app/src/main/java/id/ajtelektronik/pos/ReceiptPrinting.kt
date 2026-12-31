@@ -97,7 +97,7 @@ internal class ReceiptPrinting(
                 "$description · hasil belum diketahui", System.currentTimeMillis())
             if (!test && dao.claimPrint(event) == -1L) return@withContext previous(request.key) ?: PrintState(problem = PrinterProblem.AUDIT)
             try {
-                printer.send(settings.printerAddress, bytes, onConnected)
+                printer.send(settings.printerAddress, bytes, if (rendered.image) SendPacing.IMAGE_PAUSE else SendPacing.PAUSE, onConnected)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: PrinterFailure) {

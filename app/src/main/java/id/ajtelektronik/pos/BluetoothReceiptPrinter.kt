@@ -48,11 +48,11 @@ internal class BluetoothReceiptPrinter(private val context: Context) : ReceiptPr
         PrinterAvailability(problem = failure.problem)
     }
 
-    override suspend fun send(address: String?, data: ByteArray, onConnected: () -> Unit) {
+    override suspend fun send(address: String?, data: ByteArray, pause: Long, onConnected: () -> Unit) {
         if (address == null) throw PrinterFailure(PrinterProblem.NO_PRINTER)
         val writing = AtomicBoolean(false)
         try {
-            val completed = withTimeoutOrNull(CONNECT_LIMIT + SendPacing.millis(data.size)) {
+            val completed = withTimeoutOrNull(CONNECT_LIMIT + SendPacing.millis(data.size, pause)) {
                 coroutineScope {
                     val socket = checkAdapter { bluetooth ->
                         val device = bluetooth.bondedDevices.firstOrNull { it.address == address }
@@ -76,7 +76,7 @@ internal class BluetoothReceiptPrinter(private val context: Context) : ReceiptPr
                                     for (start in data.indices step SendPacing.CHUNK) {
                                         socket.outputStream.write(data, start, minOf(SendPacing.CHUNK, data.size - start))
                                         socket.outputStream.flush()
-                                        delay(SendPacing.PAUSE)
+                                        delay(pause)
                                     }
                                     delay(SendPacing.LINGER)
                                     continuation.resume(Unit)
@@ -125,8 +125,10 @@ internal class BluetoothReceiptPrinter(private val context: Context) : ReceiptPr
 internal object SendPacing {
     const val CHUNK = 256
     const val PAUSE = 80L
+    /** Struk gambar: sekitar 10 KB/detik. Satu detik cetak memakai sampai 19 KB gambar, jadi buffer printer tidak menumpuk. */
+    const val IMAGE_PAUSE = 25L
     const val LINGER = 1_500L
 
     /** Lama pengiriman [bytes] byte termasuk jeda akhir, untuk batas waktu. */
-    fun millis(bytes: Int): Long = (bytes + CHUNK - 1) / CHUNK * PAUSE + LINGER
+    fun millis(bytes: Int, pause: Long = PAUSE): Long = (bytes + CHUNK - 1) / CHUNK * pause + LINGER
 }

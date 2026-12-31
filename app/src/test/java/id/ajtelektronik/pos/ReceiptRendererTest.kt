@@ -17,9 +17,9 @@ class ReceiptRendererTest {
         warranty = "7 hari")
 
     private fun RenderedReceipt.fits() = lines.all { row ->
-        row.span <= columns && row.text.all { it in ' '..'~' } &&
+        fits(row) && row.text.all { it in ' '..'~' } &&
             // Selain penggaris Cetak tes, isi tidak melewati margin kanan.
-            (row.text.startsWith("0123") || row.style != LineStyle.TEXT || row.centered || row.span <= columns - margin)
+            (row.text.startsWith("0123") || row.style != LineStyle.TEXT || row.centered || image || row.span <= columns - margin)
     }
 
     @Test fun narrowAndWideReceiptsWrapAndPreserveIndonesianAmounts() {
@@ -191,16 +191,16 @@ class ReceiptRendererTest {
             val r = ReceiptRenderer.render(compact, width, both, logo = true)
             val text = r.preview()
             assertTrue(width.label, r.fits())
-            assertTrue(r.logo && r.smallLogo && r.lineSpacing == CompactReceipt.LINE)
+            assertTrue(r.logo && r.image && r.dots == width.columns * ReceiptLine.CELL)
             // Tanpa judul bagian dan subtotal; garis putus-putus selebar isi.
             for (absent in listOf("BELANJA", "Subtotal", "TOTAL BAYAR", DEFAULT_RECEIPT_NAME)) assertFalse("$absent ${width.label}", text.contains(absent))
-            assertTrue(r.lines.any { it.style == LineStyle.DASHED && it.indent == width.margin })
+            assertTrue(r.lines.any { it.style == LineStyle.DASHED })
             for (value in listOf("No. N-1", "Kasir: Rina", "Pelanggan: Dewi", "Servis: Radio", "No. SV-9 | Tidak menyala", "TOTAL",
                 "Kembali", "Terima kasih | Garansi servis 7 hari", "www.uji.id", "WA 012345"))
                 assertTrue("$value ${width.label}\n$text", text.contains(value))
             // Kepala dan jumlah x harga memakai huruf kecil, menjorok dari tepi.
-            assertTrue(r.lines.first { it.text.contains("2,5 m x") }.let { it.small && it.indent == width.margin + 1 })
-            assertTrue(r.lines.first { it.text.startsWith("No. SV-9") }.let { it.small && it.indent == width.margin + 2 })
+            assertTrue(r.lines.first { it.text.contains("2,5 m x") }.let { it.small && it.indent == 1 })
+            assertTrue(r.lines.first { it.text.startsWith("No. SV-9") }.let { it.small && it.indent == 2 })
             val total = r.lines.first { it.text.startsWith("TOTAL") }
             assertTrue(total.tall && total.bold && total.text.endsWith(moneyLabel(sale.total + 10_000)))
         }
@@ -245,17 +245,48 @@ class ReceiptRendererTest {
         assertEquals(ReceiptStyle.LINES, ReceiptStyle.ofServer("STANDARD"))
     }
 
-    @Test fun compactEscPosUsesSmallFontTightSpacingAndDashedImages() {
-        val r = ReceiptRenderer.render(header.copy(style = ReceiptStyle.COMPACT), PaperWidth.MM58,
-            ReceiptContent.SaleNote(sale, listOf(line), "N-1"), logo = true)
-        val bytes = EscPos.encode(r, false)
-        fun has(vararg b: Int) = bytes.toList().windowed(b.size).any { w -> w.map { it.toInt() and 0xff } == b.toList() }
-        assertTrue(has(0x1b, 0x33, CompactReceipt.LINE)) // ESC 3 n jarak baris ringkas
-        assertTrue(has(0x1b, 0x4d, 1) && has(0x1b, 0x4d, 0)) // Font B lalu kembali
-        assertTrue(has(0x1d, 0x76, 0x30, 0, 48, 0, 2, 0)) // garis putus-putus 2 baris selebar kertas 58 mm
-        assertTrue(has(0x1d, 0x76, 0x30, 0, 48, 0, 24, 0)) // logo kecil per 24 baris
-        assertEquals(36, ReceiptLogo.height(384, small = true))
-        assertEquals(54, ReceiptLogo.height(576, small = true))
+    /** Gambar struk (GS v 0) dari byte printer: baris-baris titik hitam. Perintah teks tidak boleh ada. */
+    private fun dots(bytes: ByteArray, width: Int): List<BooleanArray> {
+        val rows = mutableListOf<BooleanArray>()
+        fun at(i: Int) = bytes[i].toInt() and 0xff
+        var i = 0
+        while (i < bytes.size) when {
+            at(i) == 0x1b && at(i + 1) == 0x40 -> i += 2
+            at(i) == 0x1b && at(i + 1) in listOf(0x74, 0x61) -> i += 3
+            at(i) == 0x1d && at(i + 1) == 0x76 -> {
+                val w = at(i + 4) or (at(i + 5) shl 8)
+                val h = at(i + 6) or (at(i + 7) shl 8)
+                assertTrue("lebar gambar", w * 8 <= width)
+                for (y in 0 until h) rows += BooleanArray(width) { x -> x < w * 8 && at(i + 8 + y * w + x / 8) and (0x80 ushr (x % 8)) != 0 }
+                i += 8 + w * h
+            }
+            else -> fail("perintah ${at(i)} di byte $i bukan gambar")
+        }
+        return rows
+    }
+
+    /** Printer RPP02N mengabaikan huruf kecil (ESC M) dan melebarkan jarak baris (ESC 3), jadi struk ringkas harus berupa gambar. */
+    @Test fun compactReceiptIsAnImageThatFillsThePaperWidth() {
+        val compact = ReceiptHeader(address = "Jl. H. Matnur No 560, Lubuklinggau Barat 1", phone = "085367337008", website = "www.ajt.my.id",
+            footer = "Terima Kasih", warranty = "7 Hari", style = ReceiptStyle.COMPACT)
+        val items = listOf(SaleLine("a", "s", "a", "Kabel NYM 2x1,5", 1000, "PCS", 9_500, 0, 95_000), SaleLine("b", "s", "b", "MCB 6A", 100, "PCS", 48_000, 0, 48_000))
+        val note = ReceiptContent.SaleNote(Sale("s", "o", "Ridho", created, 143_000, 0, null, 143_000, 150_000), items, "PJ-2612-0043")
+        for (width in PaperWidth.entries) {
+            val r = ReceiptRenderer.render(compact, width, note, logo = true)
+            // Nomor dan tanggal sebaris, alamat toko sebaris.
+            assertTrue(width.label, r.lines.any { it.text.startsWith("No. PJ-2612-0043") && it.text.endsWith("08/12/2026 01:21") && !it.small })
+            assertTrue(width.label, r.lines.any { it.text == "Jl. H. Matnur No 560, Lubuklinggau Barat 1" })
+            val image = dots(EscPos.encode(r, false), r.dots)
+            // Garis putus-putus dan nominal menyentuh tepi isi kiri dan kanan.
+            val rule = image.filter { row -> row.count { it } > r.dots / 2 && row[ReceiptImage.INSET] && row[r.dots - ReceiptImage.INSET - 1] }
+            assertEquals(width.label, 2 * r.lines.count { it.style == LineStyle.DASHED }, rule.size)
+            assertTrue(width.label, image.all { row -> row.indices.none { x -> row[x] && (x < ReceiptImage.INSET || x >= r.dots - ReceiptImage.INSET) } })
+            // Hemat kertas: 2 barang di bawah 7 cm termasuk ruang sobek (8 titik per mm).
+            assertTrue("${width.label} ${image.size} titik", image.size < 70 * 8)
+            assertTrue(width.label, image.takeLast(ReceiptImage.TEAR).all { row -> row.none { it } })
+        }
+        val longest = EscPos.encode(ReceiptRenderer.render(compact, PaperWidth.MM80, ReceiptContent.Test(TestKind.BOTH, TestLength.LONG), logo = true), true)
+        assertTrue("${longest.size} byte", SendPacing.millis(longest.size, SendPacing.IMAGE_PAUSE) < 15_000)
     }
 
     @Test fun otherPaymentMethodsShowNoChange() {
@@ -289,8 +320,7 @@ class ReceiptRendererTest {
         val withoutCut = byteArrayOf(
             0x1b, 0x40, 0x1b, 0x74, 0, 0x1b, 0x4a, 20, 0x1b, 0x61, 1, 0x1b, 0x45, 1,
             0x1d, 0x21, 1, 0x41, 0x4a, 0x54, 0x0a, 0x1b, 0x61, 0, 0x1b, 0x45, 0,
-            // Akhir struk: kembali ke Font A dan jarak baris bawaan (ESC M 0, ESC 2) agar cetakan berikut tidak terbawa gaya ringkas.
-            0x1d, 0x21, 0, 0x1b, 0x4d, 0, 0x1b, 0x32, 0x1b, 0x4a, 20, 0x1b, 0x64, 4,
+            0x1d, 0x21, 0, 0x1b, 0x4a, 20, 0x1b, 0x64, 4,
         )
         assertArrayEquals(withoutCut, EscPos.encode(receipt, cut = false))
         assertArrayEquals(withoutCut + byteArrayOf(0x1d, 0x56, 1), EscPos.encode(receipt, cut = true))

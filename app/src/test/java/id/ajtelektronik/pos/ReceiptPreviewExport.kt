@@ -67,7 +67,7 @@ class ReceiptPreviewExport {
         for (style in ReceiptStyle.entries) for ((setting, chosen) in listOf("kosong" to empty, "diisi" to filled)) for (width in PaperWidth.entries) {
           header = chosen.copy(style = style)
           for ((name, receipt) in cases(width)) {
-            assertTrue("$name ${width.label}: baris melebihi kertas", receipt.lines.all { it.span <= receipt.columns })
+            assertTrue("$name ${width.label}: baris melebihi kertas", receipt.lines.all { receipt.fits(it) })
             assertTrue("$name ${width.label}: karakter di luar ASCII", receipt.lines.all { l -> l.text.all { it in ' '..'~' } })
             if (!first) out.append(",\n")
             first = false
@@ -99,7 +99,7 @@ class ReceiptPreviewExport {
         val out = StringBuilder("[")
         for ((i, width) in PaperWidth.entries.withIndex()) {
             val receipt = ReceiptRenderer.render(header, width, content, logo = true)
-            assertTrue(receipt.lines.all { it.span <= receipt.columns })
+            assertTrue(receipt.lines.all { receipt.fits(it) })
             if (i > 0) out.append(",\n")
             val escpos = Base64.getEncoder().encodeToString(EscPos.encode(receipt, false))
             out.append("{\"name\":\"Mock ringkas\",\"gaya\":\"ringkas\",\"setelan\":\"mock\",\"paper\":${width.label.json()},\"columns\":${receipt.columns},\"bytes\":0,\"escpos\":\"$escpos\",\"lines\":[]}")

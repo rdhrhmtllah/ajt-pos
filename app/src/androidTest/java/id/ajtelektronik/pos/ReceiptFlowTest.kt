@@ -153,7 +153,7 @@ class ReceiptFlowTest {
         val documents = CopyOnWriteArrayList<String>()
         private val failFirstSale = AtomicBoolean(true)
         override fun availability() = PrinterAvailability(listOf(device))
-        override suspend fun send(address: String?, data: ByteArray, onConnected: () -> Unit) {
+        override suspend fun send(address: String?, data: ByteArray, pause: Long, onConnected: () -> Unit) {
             check(address == device.address)
             onConnected()
             val document = data.toString(Charsets.US_ASCII)

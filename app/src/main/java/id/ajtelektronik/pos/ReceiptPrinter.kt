@@ -9,16 +9,22 @@ internal object EscPos {
     fun encode(receipt: RenderedReceipt, cut: Boolean): ByteArray {
         val output = ByteArrayOutputStream()
         fun command(vararg bytes: Int) { bytes.forEach(output::write) }
-        val dots = receipt.columns * CELL
+        val dots = receipt.dots
         command(0x1b, 0x40) // Initialize.
         command(0x1b, 0x74, 0) // PC437; receipt text uses the common ASCII range.
-        val spacing = receipt.lineSpacing
-        // Ruang kosong di atas isi: 2,5 mm; gaya ringkas 1,5 mm seperti mock.
-        command(0x1b, 0x4a, if (spacing != null) COMPACT_TOP_FEED else EDGE_FEED)
-        if (spacing != null) command(0x1b, 0x33, spacing) // ESC 3 n: jarak baris gaya ringkas.
+        if (receipt.image) {
+            // Gaya ringkas: seluruh isi berupa gambar.
+            command(0x1b, 0x61, 0)
+            if (receipt.logo) logo(output, dots, small = true)
+            ReceiptImage.write(output, receipt)
+            ReceiptImage.blank(output, ReceiptImage.TEAR) // Ruang sobek; ESC d di RPP02N mengumpan lebih panjang dari seharusnya.
+            if (cut) command(0x1d, 0x56, 1)
+            return output.toByteArray()
+        }
+        command(0x1b, 0x4a, EDGE_FEED) // Ruang kosong 2,5 mm di atas isi.
         if (receipt.logo) {
-            logo(output, dots, receipt.smallLogo)
-            command(0x1b, 0x4a, if (receipt.smallLogo) SMALL_LOGO_GAP else 12) // Jarak logo ke baris berikutnya.
+            logo(output, dots)
+            command(0x1b, 0x4a, 12) // Jarak logo ke baris berikutnya.
         }
         val left = receipt.margin * CELL
         val width = receipt.contentWidth * CELL
@@ -29,10 +35,7 @@ internal object EscPos {
                     command(0x1b, 0x61, 0)
                     raster(output, dots, left, width, listOf(true, true, false, false, false, true, true))
                 }
-                LineStyle.DASHED -> {
-                    command(0x1b, 0x61, 0)
-                    dashed(output, dots, left, width)
-                }
+                LineStyle.DASHED -> Unit // Hanya dipakai struk ringkas (gambar).
                 LineStyle.THICK_RULE -> {
                     command(0x1b, 0x61, 0)
                     raster(output, dots, left, width, List(THICK_ROWS) { true })
@@ -44,22 +47,14 @@ internal object EscPos {
                         command(0x1d, 0x21, 0) // Margin selalu selebar huruf biasa.
                         output.write(" ".repeat(line.indent).toByteArray(Charsets.US_ASCII))
                     }
-                    // ESC M 1: huruf kecil (Font B) untuk keterangan, dengan jarak baris rapat (ESC 3 22) supaya hemat kertas.
-                    if (line.small) command(0x1b, 0x4d, 1, 0x1b, 0x33, SMALL_LINE)
                     command(0x1d, 0x21, (if (line.wide) 0x10 else 0) or (if (line.tall) 1 else 0))
                     output.write(line.text.toByteArray(Charsets.US_ASCII))
                     command(0x0a)
-                    // Huruf tinggi ganda (48 titik) dengan jarak baris rapat: tambah umpan agar baris berikut tidak menimpa.
-                    if (line.tall && spacing != null && spacing < TALL) command(0x1b, 0x4a, TALL - spacing)
-                    if (line.small) {
-                        command(0x1b, 0x4d, 0)
-                        if (spacing != null) command(0x1b, 0x33, spacing) else command(0x1b, 0x32)
-                    }
                 }
             }
             if (line.after > 0) command(0x1b, 0x4a, line.after.coerceAtMost(255))
         }
-        command(0x1b, 0x61, 0, 0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x4d, 0, 0x1b, 0x32)
+        command(0x1b, 0x61, 0, 0x1b, 0x45, 0, 0x1d, 0x21, 0)
         command(0x1b, 0x4a, EDGE_FEED) // Ruang kosong 2,5 mm di bawah isi, sebanding dengan atas.
         command(0x1b, 0x64, 4) // Feed to the manual tear bar or auto cutter.
         if (cut) command(0x1d, 0x56, 1)
@@ -74,17 +69,6 @@ internal object EscPos {
         output.write(byteArrayOf(0x1d, 0x76, 0x30, 0, (rowBytes and 0xff).toByte(), (rowBytes shr 8).toByte(),
             (rows.size and 0xff).toByte(), (rows.size shr 8).toByte()))
         for (filled in rows) output.write(if (filled) ink else ByteArray(rowBytes))
-    }
-
-    /** Garis putus-putus 2 titik tebal (gaya ringkas, diukur dari mock): mulai di tepi kiri isi, 9 titik hitam, 5 kosong, sebanyak yang muat. */
-    private fun dashed(output: ByteArrayOutputStream, dots: Int, left: Int, width: Int) {
-        val rowBytes = dots / 8
-        val ink = ByteArray(rowBytes)
-        val dashes = (width + DASH_GAP) / (DASH + DASH_GAP)
-        for (d in 0 until dashes) for (x in left + d * (DASH + DASH_GAP) until left + d * (DASH + DASH_GAP) + DASH)
-            ink[x / 8] = (ink[x / 8].toInt() or (0x80 ushr (x % 8))).toByte()
-        output.write(byteArrayOf(0x1d, 0x76, 0x30, 0, (rowBytes and 0xff).toByte(), (rowBytes shr 8).toByte(), 2, 0))
-        output.write(ink); output.write(ink)
     }
 
     /** Logo sebagai gambar raster (GS v 0), dikirim per 24 baris supaya muat di buffer printer kecil. */
@@ -104,14 +88,6 @@ internal object EscPos {
     }
 
     private const val LOGO_BAND = 24
-    /** Jarak baris huruf kecil: 17 titik (setinggi Font B), seperti mock struk ringkas. */
-    private const val SMALL_LINE = 17
-    private const val COMPACT_TOP_FEED = 12
-    private const val DASH = 9
-    private const val DASH_GAP = 5
-    private const val TALL = 48
-    /** Logo kecil ke alamat: 19 titik, diukur dari mock-struk-ringkas-final. */
-    private const val SMALL_LOGO_GAP = 13
     /** Garis tebal di bawah judul bagian: 5 titik (0,6 mm). */
     private const val THICK_ROWS = 5
     /** 2,5 mm (8 titik per mm) di atas dan di bawah isi struk. */
@@ -141,5 +117,5 @@ internal class PrinterFailure(val problem: PrinterProblem) : Exception(problem.m
 
 internal interface ReceiptPrinter {
     fun availability(): PrinterAvailability
-    suspend fun send(address: String?, data: ByteArray, onConnected: () -> Unit)
+    suspend fun send(address: String?, data: ByteArray, pause: Long, onConnected: () -> Unit)
 }
